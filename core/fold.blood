@@ -1,0 +1,62 @@
+namespace liste
+
+// ASCII stand-ins for U+00C0..U+00DF; the lower case letters repeat them. '-' keeps the letter.
+const LATIN: [u8; 32] = b"aaaaaa-ceeeeiiii-nooooo-ouuuuy--"
+
+// Stand-in for the two bytes of a Latin letter, or 0.
+fn plain(a: u8, b: u8) -> u8 {
+    if a == 0xC3 {
+        let p = LATIN[(b & 0x1F).to_u64()]
+        return if p == '-' { 0 } else { p }
+    }
+    if a == 0xC4 {
+        return match b {
+            0xB0 | 0xB1 => 'i'
+            0x9E | 0x9F => 'g'
+            0x86 | 0x87 | 0x8C | 0x8D => 'c'
+            0x90 | 0x91 => 'd'
+            0x84 | 0x85 => 'a'
+            0x98 | 0x99 => 'e'
+            _ => 0
+        }
+    }
+    if a == 0xC5 {
+        return match b {
+            0x9E | 0x9F | 0xA0 | 0xA1 | 0x9A | 0x9B => 's'
+            0x81 | 0x82 => 'l'
+            0x83 | 0x84 => 'n'
+            0xB9 | 0xBA | 0xBB | 0xBC | 0xBD | 0xBE => 'z'
+            _ => 0
+        }
+    }
+    0
+}
+
+/// Appends src without case, Turkish letters, hats and combining marks. Never longer than src.
+pub fn fold(src: [u8], mut dst: std.bytes.Bytes) {
+    let i: u64 = 0
+    while i < src.len() {
+        let c = src[i]
+        if c < 0x80 {
+            dst.push_byte(if c >= 'A' && c <= 'Z' { c + 32 } else { c })
+            i += 1
+            continue
+        }
+        if c >= 0xC3 && c <= 0xCD && i + 1 < src.len() {
+            let next = src[i + 1]
+            // U+0300..U+036F
+            if c == 0xCC || (c == 0xCD && next < 0xB0) {
+                i += 2
+                continue
+            }
+            let p = plain(c, next)
+            if p != 0 {
+                dst.push_byte(p)
+                i += 2
+                continue
+            }
+        }
+        dst.push_byte(c)
+        i += 1
+    }
+}

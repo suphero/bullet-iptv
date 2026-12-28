@@ -1,0 +1,55 @@
+#!/bin/bash
+# build|install|push-list|launch|log|clean  android|emu|ios|sim|mac     (ids come from the ignored devices.env)
+set -euo pipefail
+cd "$(dirname "$0")"; . ./devices.env
+APP=ev.iptv.app; SDK=$HOME/Library/Android/sdk; ADB=$SDK/platform-tools/adb
+export ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358
+LIST=${LIST:-$(ls ../*.m3u | head -1)}
+what=$1 on=$2
+case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos;; sim) D=$SIM; T=sim; SDKN=iphonesimulator;; esac
+MAC=macos/DerivedData/Build/Products/Release/ZIPTV.app
+case $what:$on in
+build:android|build:emu)
+    cp native/pictures.c native/shell.h ../core/native/list_store.[ch] droid/android/
+    mkdir -p android/app/src/main/jniLibs/arm64-v8a
+    blood build phonedroid --emit cdylib --target android-arm64 -o android/app/src/main/jniLibs/arm64-v8a/libapp.so
+    (cd android && ./gradlew -q assembleRelease ${MEASURE:+-Pmeasure=true});;
+build:ios|build:sim)
+    triple=ios-arm64; dest="generic/platform=iOS"
+    [ $on = sim ] && triple=ios-sim-arm64 && dest="generic/platform=iOS Simulator"
+    mkdir -p ios/lib; blood build phoneapple --emit staticlib --target $triple -o ios/lib/$T.a
+    cd ios; xcodegen generate -q
+    xcodebuild -quiet -project Iptv.xcodeproj -clonedSourcePackagesDirPath vendor/packages -scheme Iptv -configuration Release -destination "$dest" \
+        -derivedDataPath DerivedData-$on -allowProvisioningUpdates build;;
+build:mac)
+    # Blood's own macos target would bring its window shell along; see tools/macplatform.py.
+    mkdir -p macos/lib; blood build phoneapple --emit staticlib --target maccatalyst-arm64 -o macos/lib/catalyst.a
+    python3 -I ../tools/macplatform.py macos/lib/catalyst.a macos/lib/mac.a
+    cd macos; xcodegen generate -q
+    xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme ZIPTV -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
+install:mac) rm -rf /Applications/ZIPTV.app; ditto $MAC /Applications/ZIPTV.app;;
+push-list:mac) mkdir -p ~/Library/Caches/ZIPTV; cp "$LIST" ~/Library/Caches/ZIPTV/list.m3u; echo pushed;;
+launch:mac) open -n $MAC --args "${@:3}";;
+log:mac) cat ~/Library/Caches/ZIPTV/app.log;;
+install:android|install:emu) $ADB -s $D install -r android/app/build/outputs/apk/release/app-release.apk | tail -1;;
+install:ios) xcrun devicectl -q device install app --device $D ios/DerivedData-ios/Build/Products/Release-iphoneos/Iptv.app;;
+install:sim) xcrun simctl install $D ios/DerivedData-sim/Build/Products/Release-iphonesimulator/Iptv.app;;
+push-list:android|push-list:emu)
+    $ADB -s $D shell mkdir -p /sdcard/Android/data/$APP/files
+    $ADB -s $D push "$LIST" /sdcard/Android/data/$APP/files/list.m3u >/dev/null; echo pushed;;
+push-list:ios)
+    xcrun devicectl -q device copy to --device $D --domain-type appDataContainer --domain-identifier $APP \
+        --source "$LIST" --destination Library/Caches/list.m3u; echo pushed;;
+push-list:sim) cp "$LIST" "$(xcrun simctl get_app_container $D $APP data)/Library/Caches/list.m3u"; echo pushed;;
+launch:android|launch:emu) $ADB -s $D shell am force-stop $APP; $ADB -s $D shell am start -W -n $APP/.MainActivity "${@:3}" | grep TotalTime;;
+launch:ios) xcrun devicectl -q device process launch --terminate-existing --device $D $APP "${@:3}";;
+launch:sim) xcrun simctl launch --terminate-running-process $D $APP "${@:3}" >/dev/null;;
+log:android|log:emu) $ADB -s $D logcat -d -v raw -s IPTV | tail -${3:-20};;
+log:ios) f=$(mktemp); xcrun devicectl -q device copy from --device $D --domain-type appDataContainer --domain-identifier $APP \
+        --source Library/Caches/app.log --destination $f; cat $f; rm -f $f;;
+log:sim) cat "$(xcrun simctl get_app_container $D $APP data)/Library/Caches/app.log";;
+clean:android|clean:emu) $ADB -s $D uninstall $APP;;
+clean:ios) xcrun devicectl -q device uninstall app --device $D $APP;;
+clean:sim) xcrun simctl uninstall $D $APP;;
+*) echo "unknown: $what $on" >&2; exit 2;;
+esac

@@ -1,0 +1,121 @@
+namespace phoneapp
+
+fn many() -> liste.Catalog {
+    let t = "#EXTM3U\n"
+    for i in 0..90u64 { t.push("#EXTINF:-1 tvg-logo=\"http://p/$i.jpg\" group-title=\"TR FİLM\",Film $i\nhttp://h/movie/u/p/$i.mkv\n") }
+    for i in 0..40u64 { t.push("#EXTINF:-1 group-title=\"TR ULUSAL\",Kanal $i\nhttp://h/live/u/p/${1000 + i}.ts\n") }
+    t.push("#EXTINF:-1 group-title=\"TR SPOR\",Maç\nhttp://h/live/u/p/1100.ts\n")
+    // One show in two groups; its first picture is in the hidden one.
+    t.push("#EXTINF:-1 tvg-logo=\"http://p/a.jpg\" group-title=\"XXX DİZİ\",Gece Treni S01 E01\nhttp://h/series/u/p/2001.mkv\n")
+    t.push("#EXTINF:-1 tvg-logo=\"http://p/b.jpg\" group-title=\"TR DİZİ\",Gece Treni S01 E02\nhttp://h/series/u/p/2002.mkv\n")
+    t.push("#EXTINF:-1 group-title=\"XXX DİZİ\",Yalnız Gizli S01 E01\nhttp://h/series/u/p/2003.mkv\n")
+    list(t)
+}
+
+fn wide(w: f32, h: f32) -> State {
+    let s = State.new()
+    s.resize(w, h)
+    let _ = s.attach(many(), 1)
+    s
+}
+
+test "a_tab_shows_its_own_kind_and_its_first_group" {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page: .Live })
+    assert s.shown_group(.Live) == s.cat.find_group(.Live, "TR ULUSAL")
+    assert s.items().len() == 40
+    apply(mut s, .Tab { page: .Films })
+    assert s.items().len() == 90
+}
+
+test "adult_groups_start_hidden" {
+    let s = wide(390.0, 844.0)
+    assert s.visible(.Episode).len() == 1
+    assert s.cat.groups(.Episode).len() == 2
+}
+
+test "hidden_groups_leave_home_and_browse" {
+    let s = wide(390.0, 844.0)
+    let g = s.cat.find_group(.Live, "TR ULUSAL") ?? 99
+    apply(mut s, .Tab { page: .Live })
+    apply(mut s, .Hide { group: g, on: true })
+    assert s.shown_group(.Live) == s.cat.find_group(.Live, "TR SPOR")
+    let f = s.cat.find_group(.Film, "TR FİLM") ?? 99
+    let rows = s.rows.len()
+    apply(mut s, .Hide { group: f, on: true })
+    assert s.rows.len() == rows - 1
+    apply(mut s, .Tab { page: .Films })
+    assert s.shown_group(.Film).is_none() && s.items().is_empty()
+}
+
+test "a_hidden_poster_is_not_shown_for_a_show" {
+    let s = wide(390.0, 844.0)
+    let show = s.cat.find_show("Gece Treni", 0) ?? 99
+    let rec = s.show_picture(show)
+    assert rec != liste.NONE
+    assert !s.hidden.has(s.cat.rec(rec).group)
+}
+
+test "turning_keeps_group_and_place" {
+    let s = wide(800.0, 1280.0)
+    apply(mut s, .Tab { page: .Films })
+    s.touch(500.0, 700.0, 0)
+    s.moved(0.0, -10.0)
+    s.moved(0.0, -900.0)
+    // The first poster seen stays the first seen.
+    let before = s.first_seen()
+    assert before > 0
+    s.resize(1280.0, 800.0)
+    let after = s.first_seen()
+    let (n, _) = s.grid()
+    assert after <= before && before - after < n
+}
+
+test "groups_and_posters_scroll_apart" {
+    let s = wide(1280.0, 800.0)
+    apply(mut s, .Tab { page: .Films })
+    s.touch(600.0, 400.0, 0)
+    s.moved(0.0, -10.0)
+    s.moved(0.0, -300.0)
+    assert s.y_of(GRID) == 300.0
+    assert s.y_of(GROUPS) == 0.0
+}
+
+test "back_returns_to_the_same_place" {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page: .Films })
+    s.touch(100.0, 500.0, 0)
+    s.moved(0.0, -10.0)
+    s.moved(0.0, -400.0)
+    let film = s.items()[12]
+    apply(mut s, .Film { rec: film })
+    assert s.nav.page() == .Film { rec: film }
+    assert s.nav.back()
+    assert s.nav.page() == .Films
+    assert s.y_of(GRID) == 400.0
+    // The first page of a tab leads to the home page, and from there out of the app.
+    assert s.nav.back()
+    assert s.nav.page() == .Home
+    assert !s.nav.back()
+}
+
+test "a_new_list_keeps_an_open_page_or_closes_it" {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page: .Films })
+    let group = s.shown_group(.Film)
+    apply(mut s, .Film { rec: s.items()[5] })
+    let _ = s.attach(many(), 2)
+    assert s.nav.page() is .Film { rec } && s.cat.name(rec) == "Film 5"
+    assert s.shown_group(.Film) == group
+    let _ = s.attach(sample(), 3)
+    assert s.nav.page() is .Film { rec } && s.cat.name(rec) == "Film 5"
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/movie/u/p/1.mkv\n"), 4)
+    assert s.nav.page() == .Films
+}
+
+test "only_the_seen_posters_and_a_row_more_are_drawn" {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page: .Films })
+    let at = s.grid_window()
+    assert at.first == 0 && at.end >= 5 && at.end <= 7
+}

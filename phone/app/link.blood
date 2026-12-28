@@ -1,0 +1,442 @@
+/// The connection to the box: pairing, staying connected, commands and what is playing there.
+/// Pure: `on` takes what happened and says what the shell has to do. docs/protocol.md has the language.
+namespace phoneapp
+
+/// A box this phone is paired with. The token is secret: it goes to the vault and into `hello` only.
+pub struct KnownBox { pub host: str, pub port: u32, pub print: str, pub id: str, pub token: str }
+
+@derive(Copy, Eq)
+pub enum LinkPhase { Off, Dialing, Greeting, Up, Waiting }
+
+/// What the person has to know when it did not work.
+@derive(Copy, Eq)
+pub enum Trouble { None, WrongCode, OldCode, NoAnswer, Unpaired }
+
+pub enum LinkEvent {
+    /// The box read from the vault at the start.
+    Open { to: KnownBox }
+    /// The text of a code from the TV, and what the phone is called.
+    Pair { code: str, name: str }
+    Connected { gen: u32 }
+    Bytes { gen: u32, data: Vec<u8> }
+    Closed { gen: u32 }
+    /// A box seen on the network.
+    Found { id: str, host: str, port: u32 }
+    /// About once a second.
+    Tick
+    Leave
+    Peek
+    Join
+    Sleep
+    Wake
+}
+
+/// For the shell. `gen` tells one connection from the next; what an old one still says is dropped.
+pub enum Order {
+    Dial { gen: u32, host: str, port: u32, print: str }
+    Send { gen: u32, body: str }
+    HangUp { gen: u32 }
+    Browse { id: str }
+    Keep { it: KnownBox }
+    Forget
+    /// For the player of this phone.
+    Own { turn: u32, body: str }
+    /// This phone's file with what the house shares.
+    House { body: str }
+    /// Something to do about the list, one of the `LIST_` numbers. The body may hold the token or the address.
+    List { what: u32, body: str }
+    /// To a Chromecast, which the shell knows by its id. A message is for a part of it (`to`), in a language (`ns`).
+    CastDial { gen: u32, id: str }
+    CastSend { gen: u32, to: str, ns: str, body: str }
+    CastHangUp { gen: u32 }
+    /// Looks for them on the network, for as long as the app is in front.
+    CastFind
+    /// A text for the system's own sheet, where the person says whom to give it.
+    Share { body: str }
+    /// To the server here that gives the Chromecast its stream. The body may hold the address.
+    Serve { turn: u32, body: str }
+}
+
+/// The answer to command `n`. `why` is empty when it was done, "lost" when no answer can come any more.
+@derive(Eq)
+pub struct Reply { pub n: u32, pub why: str }
+
+@derive(Copy, Eq)
+pub enum PlayPhase { Idle, Opening, Playing, Paused, Waiting, Ended, Failed }
+
+pub struct Track { pub id: i64, pub lang: str, pub name: str, pub on: bool }
+
+/// What the box plays. Times are in milliseconds.
+pub struct BoxState {
+    pub phase: PlayPhase = .Idle
+    pub why: str = ""
+    pub key: str = ""
+    pub title: str = ""
+    pub sub: str = ""
+    pub live: bool = false
+    /// There is no picture, as with a radio station.
+    pub sound: bool = false
+    pub pos: u64 = 0
+    pub dur: u64 = 0
+    pub vol: u32 = 0
+    pub size: u32 = 1
+    pub audio: Vec<Track> = []
+    pub subs: Vec<Track> = []
+    pub next: str = ""
+    pub countdown: u32 = 0
+}
+
+pub struct Link {
+    pub phase: LinkPhase = .Off
+    pub trouble: Trouble = .None
+    pub known: Option<KnownBox> = .None
+    pub state: BoxState
+    /// When `state` came, to move the position on between two of them.
+    pub state_at: u64 = 0
+    pub gen: u32 = 0
+    /// Answers nobody has read yet.
+    pub replies: Vec<Reply> = []
+    /// What the box said about favourites, groups and places, as it came.
+    pub shared: Vec<str> = []
+    pub places: Vec<str> = []
+    pub lists: Vec<str> = []
+    pending: Vec<u32> = []
+    asked_at: u64 = 0
+    /// The box of a code being tried, with the key and this phone's name.
+    pairing: Option<KnownBox> = .None
+    key: str = ""
+    name: str = ""
+    left: bool = false
+    /// Only looks at what the TV does, for a phone that left the box.
+    peek: bool = false
+    /// The state came over this connection; before that it says nothing.
+    heard_state: bool = false
+    /// What the TV did when it was last heard, also on a phone that shows its own state.
+    tv: PlayPhase = .Idle
+    asleep: bool = false
+    inbox: std.bytes.Bytes
+    number: u32 = 0
+    tries: u32 = 0
+    /// When this phase began, when something was last heard, when the last ping went.
+    since: u64 = 0
+    heard: u64 = 0
+    pinged: u64 = 0
+}
+
+const MAX_MESSAGE: u32 = 1048576
+const PING_MS: u64 = 20000
+const SILENT_MS: u64 = 30000
+/// The box answers within a fraction of a second.
+const ANSWER_MS: u64 = 8000
+const GREET_MS: u64 = 5000
+/// The first time, the system asks about the local network, and the person has to read it.
+const ASKED_MS: u64 = 25000
+
+pub fn Link.new() -> Link { Link { state: BoxState {}, inbox: std.bytes.Bytes.new() } }
+
+pub fn Link.on(mut l: Link, now: u64, move ev: LinkEvent) -> Vec<Order> {
+    let out: Vec<Order> = []
+    match ev {
+        .Open { to } => {
+            l.known = .Some(to.clone())
+            if l.wanted() { l.dial(now, mut out) }
+        }
+        .Pair { code, name } => {
+            let .Some((to, key)) = read_code(code) else {
+                l.trouble = .WrongCode
+                return out
+            }
+            l.drop(now, mut out)
+            l.pairing = .Some(move to)
+            l.key = move key
+            l.name = name.clone()
+            l.left = false
+            l.tries = 0
+            l.dial(now, mut out)
+        }
+        .Connected { gen } => {
+            if gen != l.gen || l.phase != .Dialing { return out }
+            l.phase = .Greeting
+            l.since = now
+            let body = if l.pairing.is_some() { "{\"t\":\"pair\",\"k\":${std.json.encode<str>(l.key)},\"name\":${std.json.encode<str>(l.name)}}" }
+                else if l.known is .Some(b) { "{\"t\":\"hello\",\"token\":${std.json.encode<str>(b.token)}}" } else { "" }
+            out.push(.Send { gen, body })
+        }
+        .Bytes { gen, data } => {
+            if gen != l.gen || (l.phase != .Greeting && l.phase != .Up) { return out }
+            l.heard = now
+            l.inbox.push_bytes(data)
+            l.read(now, mut out)
+        }
+        .Closed { gen } => { if gen == l.gen && l.phase != .Off && l.phase != .Waiting { l.lost(now, mut out) } }
+        .Found { id, host, port } => {
+            let same = if l.known is .Some(b) { b.id == id && (b.host != host || b.port != port) } else { false }
+            if !same { return out }
+            if l.known is .Some(b) {
+                let moved = KnownBox { host: host.clone(), port, print: b.print.clone(), id: b.id.clone(), token: b.token.clone() }
+                out.push(.Keep { it: moved.clone() })
+                l.known = .Some(move moved)
+            }
+            if l.phase == .Waiting && l.wanted() { l.dial(now, mut out) }
+        }
+        .Tick => { l.tick(now, mut out) }
+        .Leave => {
+            l.left = true
+            l.peek = false
+            l.drop(now, mut out)
+        }
+        .Peek => {
+            l.peek = true
+            l.tries = 0
+            if l.phase == .Off || l.phase == .Waiting { l.dial(now, mut out) }
+        }
+        .Join => {
+            l.left = false
+            // What was heard while looking was not kept: ask from the start.
+            if l.peek { l.drop(now, mut out) }
+            l.peek = false
+            l.tries = 0
+            if l.phase == .Off || l.phase == .Waiting { l.dial(now, mut out) }
+        }
+        .Sleep => {
+            l.asleep = true
+            l.drop(now, mut out)
+        }
+        .Wake => {
+            l.asleep = false
+            l.tries = 0
+            if l.wanted() && l.phase == .Off { l.dial(now, mut out) }
+        }
+    }
+    out
+}
+
+/// Sends a command; `more` is the rest of its fields, each with a comma before it. Never sent again: what became of a
+/// lost one is seen in the next state.
+pub fn Link.ask(mut l: Link, now: u64, what: str, more: str) -> (u32, Vec<Order>) {
+    l.number += 1
+    let n = l.number
+    if l.phase != .Up {
+        l.replies.push(Reply { n, why: "lost" })
+        return (n, [])
+    }
+    if l.pending.is_empty() { l.asked_at = now }
+    l.pending.push(n)
+    (n, [Order.Send { gen: l.gen, body: "{\"t\":\"$what\",\"n\":$n$more}" }])
+}
+
+/// Where the film is now, between two states.
+pub fn Link.pos(l: Link, now: u64) -> u64 {
+    let s = l.state.pos
+    if l.state.phase != .Playing || l.state.live || now < l.state_at { return s }
+    let p = s + (now - l.state_at)
+    if l.state.dur > 0 && p > l.state.dur { l.state.dur } else { p }
+}
+
+priv fn Link.wanted(l: Link) -> bool { (!l.left || l.peek) && !l.asleep && (l.known.is_some() || l.pairing.is_some()) }
+
+priv fn Link.dial(mut l: Link, now: u64, mut out: Vec<Order>) {
+    if !l.wanted() { return }
+    l.gen += 1
+    l.phase = .Dialing
+    l.since = now
+    l.inbox.clear()
+    if l.pairing is .Some(b) { out.push(.Dial { gen: l.gen, host: b.host.clone(), port: b.port, print: b.print.clone() }) }
+    else if l.known is .Some(b) { out.push(.Dial { gen: l.gen, host: b.host.clone(), port: b.port, print: b.print.clone() }) }
+}
+
+/// Ends the connection, if there is one, and what depended on it.
+fn Link.drop(mut l: Link, now: u64, mut out: Vec<Order>) {
+    if l.phase == .Dialing || l.phase == .Greeting || l.phase == .Up { out.push(.HangUp { gen: l.gen }) }
+    l.phase = .Off
+    l.since = now
+    l.state = BoxState {}
+    l.heard_state = false
+    l.pairing = .None
+    l.inbox.clear()
+    for n in std.mem.take(mut l.pending) { l.replies.push(Reply { n, why: "lost" }) }
+}
+
+/// The connection failed: a code is not tried again, a known box is.
+priv fn Link.lost(mut l: Link, now: u64, mut out: Vec<Order>) {
+    let was_pairing = l.pairing.is_some()
+    l.drop(now, mut out)
+    if was_pairing {
+        l.trouble = .NoAnswer
+        l.dial(now, mut out)
+        return
+    }
+    if !l.wanted() { return }
+    l.phase = .Waiting
+    l.tries += 1
+    // From the second time on it may have another address.
+    if l.tries >= 2 { if l.known is .Some(b) { out.push(.Browse { id: b.id.clone() }) } }
+}
+
+priv fn Link.tick(mut l: Link, now: u64, mut out: Vec<Order>) {
+    match l.phase {
+        .Off => {}
+        .Dialing => { if now - l.since >= if l.pairing.is_some() { ASKED_MS } else { GREET_MS } { l.lost(now, mut out) } }
+        .Greeting => { if now - l.since >= GREET_MS { l.lost(now, mut out) } }
+        .Waiting => {
+            let wait = 1000u64 << std.num.min<u32>(l.tries - 1, 3).to_u64()
+            if now - l.since >= wait { l.dial(now, mut out) }
+        }
+        .Up => {
+            let answer_due = !l.pending.is_empty() && now - l.asked_at >= ANSWER_MS && now - l.heard >= ANSWER_MS
+            if now - l.heard >= SILENT_MS || answer_due { l.lost(now, mut out) }
+            else if now - l.pinged >= PING_MS {
+                l.pinged = now
+                out.push(.Send { gen: l.gen, body: "{\"t\":\"ping\"}" })
+            }
+        }
+    }
+}
+
+priv fn size_at(b: [u8], at: u64) -> u32 { (b[at].to_u32() << 24) | (b[at + 1].to_u32() << 16) | (b[at + 2].to_u32() << 8) | b[at + 3].to_u32() }
+
+/// Reads every whole message out of the inbox.
+priv fn Link.read(mut l: Link, now: u64, mut out: Vec<Order>) {
+    let at: u64 = 0
+    let gen = l.gen
+    while l.inbox.len() - at >= 4 {
+        let size = size_at(l.inbox.view_of(), at)
+        if size > MAX_MESSAGE {
+            l.lost(now, mut out)
+            return
+        }
+        let end = at + 4 + size.to_u64()
+        if l.inbox.len() < end { break }
+        let body = l.inbox.view_of()[at + 4..end].to_vec()
+        at = end
+        let good = try l.message(now, body, mut out)
+        if good.is_err() { l.lost(now, mut out) }
+        // The message ended this connection: the rest of the inbox is gone.
+        if l.gen != gen || (l.phase != .Up && l.phase != .Greeting) { return }
+    }
+    if at > 0 {
+        let rest = l.inbox.view_of()[at..l.inbox.len()].to_vec()
+        l.inbox.clear()
+        l.inbox.push_bytes(rest)
+    }
+}
+
+priv fn Link.message(mut l: Link, now: u64, body: [u8], mut out: Vec<Order>) fails { std.json.Bad } {
+    let c = std.json.Cursor.new(body)
+    let t = c.str_or("t", "")?
+    if l.phase == .Greeting {
+        if t == "paired" {
+            let .Some(b) = l.pairing else { return }
+            let it = KnownBox { host: b.host.clone(), port: b.port, print: b.print.clone(), id: b.id.clone(), token: c.field("token")?.as_str()? }
+            out.push(.Keep { it: it.clone() })
+            l.known = .Some(move it)
+            l.pairing = .None
+            l.welcome(now)
+        } else if t == "welcome" { l.welcome(now) }
+        else if t == "no" {
+            let was_pairing = l.pairing.is_some()
+            l.drop(now, mut out)
+            if was_pairing {
+                l.trouble = .OldCode
+                l.dial(now, mut out)
+            } else {
+                l.trouble = .Unpaired
+                l.known = .None
+                out.push(.Forget)
+            }
+        }
+        return
+    }
+    if t == "state" {
+        l.state = read_state(c)?
+        l.state_at = now
+        l.heard_state = true
+        l.tv = l.state.phase
+    } else if t == "shared" || t == "positions" || t == "list_info" {
+        let _ = l.answered(now, c.u64_or("n", 0)?.to_u32())
+        let text = std.text.from_utf8_slice(body) catch { std.Malformed => return }
+        if t == "shared" { l.shared.push(text) } else if t == "positions" { l.places.push(text) } else { l.lists.push(text) }
+    } else if t == "invited" {
+        let link = c.str_or("link", "")?
+        if l.answered(now, c.u64_or("n", 0)?.to_u32()) && link.starts_with("iptvbox://pair?") { out.push(.Share { body: link }) }
+    } else if t == "note" { l.replies.push(Reply { n: 0, why: c.str_or("why", "")? })
+    } else if t == "ok" || t == "error" {
+        let n = c.u64_or("n", 0)?.to_u32()
+        if !l.answered(now, n) { return }
+        l.replies.push(Reply { n, why: if t == "ok" { "" } else { c.str_or("why", "unknown")? } })
+    }
+}
+
+/// False when nobody waits for this number.
+priv fn Link.answered(mut l: Link, now: u64, n: u32) -> bool {
+    let left = l.pending.filter { p => p != n }
+    if left.len() == l.pending.len() { return false }
+    l.pending = move left
+    l.asked_at = now
+    true
+}
+
+priv fn Link.welcome(mut l: Link, now: u64) {
+    l.phase = .Up
+    l.heard_state = false
+    l.trouble = .None
+    l.tries = 0
+    l.since = now
+    l.heard = now
+    l.pinged = now
+}
+
+fn read_state(c: std.json.Cursor) -> BoxState fails { std.json.Bad } {
+    let p = c.str_or("phase", "idle")?
+    BoxState {
+        phase: if p == "opening" { PlayPhase.Opening } else if p == "playing" { PlayPhase.Playing } else if p == "paused" { PlayPhase.Paused }
+            else if p == "waiting" { PlayPhase.Waiting } else if p == "ended" { PlayPhase.Ended } else if p == "failed" { PlayPhase.Failed } else { PlayPhase.Idle },
+        why: c.str_or("why", "")?, key: c.str_or("key", "")?, title: c.str_or("title", "")?, sub: c.str_or("sub", "")?,
+        live: c.bool_or("live", false)?, sound: c.bool_or("sound", false)?, pos: c.u64_or("pos", 0)?, dur: c.u64_or("dur", 0)?,
+        vol: c.u64_or("vol", 0)?.to_u32(), size: c.u64_or("size", 1)?.to_u32(),
+        audio: read_tracks(c, "audio")?, subs: read_tracks(c, "subs")?,
+        next: c.str_or("next", "")?, countdown: c.u64_or("countdown", 0)?.to_u32(),
+    }
+}
+
+priv fn read_tracks(c: std.json.Cursor, key: str) -> Vec<Track> fails { std.json.Bad } {
+    let out: Vec<Track> = []
+    let .Some(all) = c.opt_field(key)? else { return out }
+    let list = all
+    while list.next_elem()? is .Some(t) {
+        out.push(Track { id: t.i64_or("id", -1)?, lang: t.str_or("lang", "")?, name: t.str_or("name", "")?, on: t.bool_or("on", false)? })
+    }
+    out
+}
+
+/// The box and the key in the text of a code. Nothing when it is another code or something is missing.
+/// The addresses of a home network. A box is never anywhere else, whatever a code says.
+priv fn at_home(host: str) -> bool {
+    let n: Vec<u64> = []
+    for part in host.split(".") { n.push(std.num.parse_u64(part) catch { _ => return false }) }
+    if n.len() != 4 { return false }
+    for x in n { if x > 255 { return false } }
+    n[0] == 10 || n[0] == 127 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] >= 16 && n[1] <= 31) || (n[0] == 169 && n[1] == 254)
+}
+
+fn read_code(code: str) -> Option<(KnownBox, str)> {
+    let start = "iptvbox://pair?"
+    if !code.starts_with(start) { return .None }
+    let b = KnownBox { host: "", port: 0, print: "", id: "", token: "" }
+    let key = ""
+    let fields = code[start.len()..code.len()].clone()
+    for part in fields.split("&") {
+        if part.len() < 3 || part.byte(1) != '=' { continue }
+        let v = part[2..part.len()].clone()
+        match part.byte(0) {
+            'h' => { b.host = move v }
+            'p' => { b.port = (std.num.parse_u64(v) catch { _ => 0 }).to_u32() }
+            'f' => { b.print = move v }
+            'i' => { b.id = move v }
+            'k' => { key = move v }
+            _ => {}
+        }
+    }
+    if !at_home(b.host) || b.port == 0 || b.port > 65535 || b.print.is_empty() || b.id.is_empty() || key.is_empty() { return .None }
+    .Some((move b, move key))
+}

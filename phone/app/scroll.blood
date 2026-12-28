@@ -1,0 +1,91 @@
+/// Pages that scroll down and rows on them that scroll sideways. Blood itself scrolls only down.
+namespace phoneapp
+
+/// What a finger's movement moves.
+@derive(Copy, Eq, Show)
+pub enum Move { None, Page { dy: f32 }, Row { row: u32, dx: f32 } }
+
+@derive(Copy, Eq)
+priv enum Axis { Open, Page, Row }
+
+/// How far a finger goes before the axis is chosen for good. Both hosts wait for about as much themselves
+/// before they report a movement, and the iPhone then reports all of it, so this is usually the first report.
+const CHOOSE: f32 = 6.0
+
+/// One finger: its first points choose the page or the row under it, and coasting keeps that choice.
+@derive(Copy)
+pub struct Pan {
+    row: Option<u32>
+    axis: Axis
+    dx: f32
+    dy: f32
+}
+
+pub fn Pan.new() -> Pan { Pan { row: .None, axis: .Page, dx: 0.0, dy: 0.0 } }
+
+pub fn Pan.down(mut p: Pan, row: Option<u32>) {
+    p = Pan { row, axis: .Open, dx: 0.0, dy: 0.0 }
+}
+
+/// The finger is up. Coasting goes on the way it went.
+pub fn Pan.up(mut p: Pan) { if p.axis == .Open { p.axis = .Page } }
+
+pub fn Pan.drag(mut p: Pan, dx: f32, dy: f32) -> Move {
+    if p.axis == .Open {
+        p.dx += dx
+        p.dy += dy
+        let wide = std.f32.abs(p.dx)
+        let tall = std.f32.abs(p.dy)
+        if wide >= CHOOSE || tall >= CHOOSE { p.axis = if wide > tall && p.row.is_some() { .Row } else { .Page } }
+        return .None
+    }
+    if p.axis == .Row && p.row is .Some(row) { .Row { row, dx } } else { .Page { dy } }
+}
+
+/// A row of equal items, scrolled by `x` points.
+@derive(Copy)
+pub struct Strip { pub x: f32, pub item: f32, pub gap: f32, pub pad: f32, pub count: u32 }
+
+pub fn Strip.none() -> Strip { Strip { x: 0.0, item: 1.0, gap: 0.0, pad: 0.0, count: 0 } }
+
+priv fn Strip.most(s: Strip, view_w: f32) -> f32 {
+    if s.count == 0 { return 0.0 }
+    let all = 2.0 * s.pad + s.count.to_f32() * (s.item + s.gap) - s.gap
+    std.num.max<f32>(0.0, all - view_w)
+}
+
+/// Moves the items by `dx`, to the right when positive. False when they were at that end already.
+pub fn Strip.shift(mut s: Strip, dx: f32, view_w: f32) -> bool {
+    let to = std.num.clamp<f32>(s.x - dx, 0.0, s.most(view_w))
+    if to == s.x { return false }
+    s.x = to
+    true
+}
+
+pub fn Strip.fit(mut s: Strip, view_w: f32) { let _ = s.shift(0.0, view_w) }
+
+/// The items to declare: those seen and one beyond each edge.
+pub fn Strip.window(s: Strip, view_w: f32) -> (u32, u32) {
+    if s.count == 0 { return (0, 0) }
+    let step = s.item + s.gap
+    let before = std.num.max<f32>(0.0, (s.x - s.pad) / step).to_u32()
+    let first = if before > 0 { before - 1 } else { 0 }
+    let end = std.num.max<f32>(0.0, (s.x + view_w - s.pad) / step).to_u32() + 2
+    (std.num.min<u32>(first, s.count - 1), std.num.min<u32>(end, s.count))
+}
+
+/// Declares the row. The outer box clips and holds its content by the end, so a wider inner one starts left of it.
+pub fn Strip.show<Msg>(s: Strip, mut v: ui.View<Msg>, key: str, w: f32, h: f32, item: |mut ui.View<Msg>, u32| -> ()) {
+    let (first, end) = s.window(w)
+    let at = s.pad + first.to_f32() * (s.item + s.gap) - s.x
+    let clip = v.style(ui.Style { clip_children: true })
+    let left = std.num.max<f32>(0.0, at)
+    v.row(key, ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .End, style: clip }) { mut v =>
+        let pad = ui.Insets { left, top: 0.0, right: 0.0, bottom: 0.0 }
+        v.row("in", ui.Box { w: .Fixed(w + left - at), h: .Fixed(h), gap: s.gap, pad }) { mut v =>
+            for i in first..end {
+                v.col_ix(i.to_u64(), ui.Box { w: .Fixed(s.item), h: .Fixed(h) }) { mut v => item(mut v, i) }
+            }
+        }
+    }
+}

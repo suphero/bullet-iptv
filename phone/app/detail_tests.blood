@@ -1,0 +1,82 @@
+namespace phoneapp
+
+fn series() -> liste.Catalog {
+    let t = "#EXTM3U\n"
+    for e in 1..4u64 { t.push("#EXTINF:-1 group-title=\"TR DİZİ\",Gece Treni S01 E0$e\nhttp://h/series/u/p/${10 + e}.mkv\n") }
+    for e in 1..3u64 { t.push("#EXTINF:-1 group-title=\"TR DİZİ\",Gece Treni S02 E0$e\nhttp://h/series/u/p/${20 + e}.mkv\n") }
+    for n in ["Son", "Baş", "Orta"] { t.push("#EXTINF:-1 group-title=\"TR DİZİ\",Dağ S01 $n\nhttp://h/series/u/p/3${n.len()}.mkv\n") }
+    list(t)
+}
+
+fn seen(done: bool, at: u64) -> Seen { Seen { pos: 60, dur: 3000, at, done } }
+
+test "next_up_is_the_first_episode_of_an_unwatched_show" {
+    let c = series()
+    assert next_up(c, 0, liste.Hidden.nothing(), Map.new()) == .Some(0)
+}
+
+test "next_up_prefers_the_unfinished_episode" {
+    let c = series()
+    let w: Map<u32, Seen> = Map.new()
+    w.insert(0, seen(true, 5))
+    w.insert(1, seen(false, 7))
+    w.insert(2, seen(true, 6))
+    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(1)
+}
+
+test "next_up_after_a_watched_season_end" {
+    let c = series()
+    let w: Map<u32, Seen> = Map.new()
+    w.insert(2, seen(true, 9))
+    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(3)
+}
+
+test "next_up_after_everything_starts_over" {
+    let c = series()
+    let w: Map<u32, Seen> = Map.new()
+    w.insert(4, seen(true, 9))
+    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(0)
+}
+
+test "a_season_without_numbers_keeps_list_order" {
+    let c = series()
+    let show = c.find_show("Dağ", 0) ?? 99
+    let names = c.episodes(show, 1, liste.Hidden.nothing()).map { e => episode_name(c.name(e)) }
+    assert names == ["Son", "Baş", "Orta"]
+}
+
+test "episodes_are_named_by_number_and_title" {
+    assert episode_name("Gece Treni S01 E04 Kar altında") == "4. Kar altında"
+    assert episode_name("Gece Treni S01 E04") == "4. bölüm"
+}
+
+test "a_show_page_lists_the_season_of_the_next_episode" {
+    let s = State.new()
+    s.resize(390.0, 844.0)
+    let _ = s.attach(series(), 1)
+    s.seen.insert(2, seen(true, 9))
+    apply(mut s, .Show { show: 0 })
+    assert s.season == 2
+    assert s.episodes_shown().len() == 2
+    apply(mut s, .Season { season: 1 })
+    assert s.episodes_shown().len() == 3
+}
+
+test "a_wide_screen_shows_the_first_one_beside_the_list" {
+    let s = wide(1280.0, 800.0)
+    apply(mut s, .Tab { page: .Films })
+    assert s.beside() == .Some(.Film { rec: s.items()[0] })
+    apply(mut s, .Film { rec: s.items()[3] })
+    assert s.beside() == .Some(.Film { rec: s.items()[3] })
+    apply(mut s, .Tab { page: .Live })
+    assert s.beside().is_none() && s.frame().detail_w == 0.0
+}
+
+test "the_big_picture_plays_a_film_or_the_episode_that_is_next" {
+    let s = ready()
+    assert s.first_play(0) == .Some(0)
+    let t = ready()
+    let _ = t.attach(series(), 2)
+    let show = t.cat.show_of(0) ?? 0
+    assert t.first_play(0) == next_up(t.cat, show, t.hidden, t.seen)
+}

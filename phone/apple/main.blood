@@ -1,0 +1,136 @@
+/// The functions BloodViewController and the shell call on the iPhone.
+namespace phoneapple
+
+struct Root {
+    app: phoneapp.State
+    surface: ui.ios.Surface<phoneapp.Msg>
+    /// UTF-16 selection UIKit last reported for the search box.
+    sel_from: u32 = 0
+    sel_to: u32 = 0
+}
+
+const EDITOR_BYTES: u32 = 256
+
+/// Tells the hidden UITextField what the focused box holds.
+priv fn mirror(r: Root, handle: u64) needs { ui.WindowHost } {
+    let bytes = std.bytes.of_str(r.app.query)
+    let node = ui.engine.A11yNode {
+        id: phoneapp.search_id().bits, parent: 0, x: 0.0, y: 0.0, w: 0.0, h: 0.0,
+        label_at: 0, label_len: 0, value_at: 0, value_len: bytes.len().to_u32(),
+        pos_in_set: r.sel_from, set_size: r.sel_to,
+        role: 8, flags: 0, reserved: 0, pad: 0,
+    }
+    let _ = ui.WindowHost.a11y_update(handle, [node], [], bytes, 0, 0)
+}
+
+const FONTS: [str; 3] = ["HankenGrotesk-Regular", "HankenGrotesk-SemiBold", "BricolageGrotesque-24ptBold"]
+
+@export("blood_ios_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    let surface = ui.ios.Surface.new<phoneapp.Msg>(4096, ui.tokens.Theme.Dark)
+    std.hot.box_new<Root>(Root { app: phoneapp.State.new(), surface: move surface })
+}
+
+@export("blood_ios_close")
+pub fn close(handle: u64) -> bool {
+    std.hot.box_drop<Root>(handle)
+    true
+}
+
+@export("blood_ios_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
+    let _ = reduce_motion
+    let r = std.hot.box_take<Root>(handle)
+    r.app.now = std.perf.now_ns() / 1000000
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    if kind == ui.engine.EV_COMMIT || kind == ui.engine.EV_PREEDIT {
+        // The host sends the whole box, not the inserted part.
+        let whole = std.text.from_utf8_slice(text) catch { std.Malformed => r.app.query.clone() }
+        phoneapp.apply(mut r.app, .Query { text: whole })
+        r.sel_from = a.to_u32()
+        r.sel_to = b.to_u32()
+        r.surface.window.invalidate()
+    } else if kind == ui.android.EV_EXTERNAL {
+        provide { ui.WindowHost } { phoneapp.external(mut r.app, a, text, handle) }
+        r.surface.window.invalidate()
+    } else {
+        if kind == ui.ios.EV_SELECT {
+            r.sel_from = a.to_u32()
+            r.sel_to = b.to_u32()
+        }
+        let caught = r.app.sense(ev)
+        ui.ios.route(mut r.surface.window, mut r.app, ev)
+        if caught { ui.ios.route(mut r.surface.window, mut r.app, ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0, t_ns: now_ns }) }
+        if kind == ui.engine.EV_SCROLL { r.surface.window.invalidate() }
+    }
+    let editing = r.surface.window.focused() == phoneapp.search_id()
+    let more = false
+    let began = std.perf.now_ns()
+    provide { phoneapp.Shell } {
+        if kind == ui.engine.EV_TICK { more = r.app.step(now_ns) }
+        if more { r.surface.window.invalidate() }
+        r.app.fetch()
+    }
+    if kind == ui.engine.EV_TICK || kind == ui.engine.EV_RESIZE {
+        // One frame per display tick: drawing after every event would queue several and wait for Metal.
+        provide { ui.WindowHost } {
+            r.app.dress(handle, FONTS)
+            r.surface.frame(r.app, handle)
+        }
+    }
+    // With every answer, not only with a drawing: until then the box would go back to the text before the last
+    // letter, and a quick next letter would land in it.
+    if editing { provide { ui.WindowHost } { mirror(r, handle) } }
+    // Drawing cleared the request; a running measurement needs the next frame as well.
+    if more { r.surface.window.invalidate() }
+    if kind == ui.engine.EV_TICK { r.app.frames.work(std.perf.now_ns() - began) }
+    let reply = r.surface.requests(if editing { EDITOR_BYTES } else { 0 }, false)
+    std.hot.box_put<Root>(handle, move r)
+    reply
+}
+
+@export("blood_ios_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = (handle, out.len())
+    0
+}
+
+/// The words of the buttons on the lock screen; both need no open screen.
+@export("app_lock_command")
+pub fn c_lock_command(message: [u8], what: [u8], key: [u8], mut out: [u8]) -> u64 {
+    give(phoneapp.lock_command(text_of(message), text_of(what), text_of(key)), mut out)
+}
+@export("app_lock_news")
+pub fn c_lock_news(message: [u8], mut out: [u8]) -> u64 { give(phoneapp.lock_news(text_of(message)), mut out) }
+
+priv fn text_of(b: [u8]) -> str { std.text.from_utf8_slice(b) catch { std.Malformed => "" } }
+priv fn give(s: str, mut out: [u8]) -> u64 {
+    let b = std.bytes.of_str(s)
+    if b.len() > out.len() { return 0 }
+    for i in 0..b.len() { out[i] = b[i] }
+    b.len()
+}
+
+/// How far the finger pulled the page past its end since the last question.
+@export("app_past")
+pub fn c_past(handle: u64) -> f32 {
+    let r = std.hot.box_take<Root>(handle)
+    let far = r.app.take_past()
+    std.hot.box_put<Root>(handle, move r)
+    far
+}
+
+/// How much larger the screen is drawn for the system's letters. Asked before there is a screen.
+@export("app_zoom")
+pub fn c_zoom(percent: u32, side: f32) -> f32 { phoneapp.zoom(percent, side) }
+
+@export("app_catalog")
+pub fn catalog(index: [u8], source_len: u64) -> u64 { phoneapp.boxed_list(index, source_len) }
+
+@export("liste_index")
+pub fn c_index(src: [u8], mut out: [u8]) -> u64 { liste.index_into(src, mut out) }
+@export("liste_count")
+pub fn c_count(index: [u8], source_len: u64) -> u64 { liste.count_in(index, source_len) }
+@export("liste_judge")
+pub fn c_judge(before: u64, index: [u8], source_len: u64) -> u32 { liste.verdict_code(before, index, source_len) }

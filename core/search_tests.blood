@@ -1,0 +1,110 @@
+namespace liste
+
+fn find_in(c: Catalog, q: str, h: Hidden) -> Found {
+    let out = Found.new()
+    c.search(q, h, mut out)
+    out
+}
+
+fn films_for(c: Catalog, q: str) -> str { names(c, find_in(c, q, Hidden.nothing()).films) }
+
+fn many_films(rows: Vec<str>) -> Catalog {
+    let s = ""
+    for i in 0..rows.len() { s.push(film(rows[i], "TR", 100 + i)) }
+    catalog(s)
+}
+
+test "turkish_letters_do_not_matter" {
+    let c = many_films(["Şoför", "Mahkûm", "Işık"])
+    assert films_for(c, "sofor") == "Şoför"
+    assert films_for(c, "ŞOFÖR") == "Şoför"
+    assert films_for(c, "Mahkum") == "Mahkûm"
+    assert films_for(c, "ışık") == "Işık"
+    assert films_for(c, "ISIK") == "Işık"
+}
+
+test "all_words_any_order" {
+    let c = many_films(["Kara Gece", "Gece Yolu", "Kara Yol"])
+    assert films_for(c, "gece kara") == "Kara Gece"
+    assert films_for(c, "  kara   yo ") == "Kara Yol"
+}
+
+test "a_word_never_crosses_two_names" {
+    assert films_for(many_films(["Kar", "Gece"]), "karg") == ""
+}
+
+test "prefix_then_word_then_inside" {
+    let c = many_films(["Makara", "Büyük Kara", "Kara Gece", "Kara"])
+    assert films_for(c, "kara") == "Kara Gece, Kara, Büyük Kara, Makara"
+}
+
+test "word_start_anywhere_in_the_name_counts" {
+    // "kara" first shows up inside "Makara"
+    let c = many_films(["Makarada", "Makara Kara"])
+    assert films_for(c, "kara") == "Makara Kara, Makarada"
+}
+
+test "show_comes_once" {
+    let c = catalog(list_of(["Kara TR S01 Bölüm 1", "Kara TR S01 Bölüm 2", "Mor TR S01 Bölüm 1"], "TR"))
+    let f = find_in(c, "kara", Hidden.nothing())
+    assert f.shows == [0u32]
+    assert f.show_total == 1
+}
+
+test "episode_title_finds_its_show_after_titles" {
+    let c = catalog(list_of(["Mor TR S01 Kara Gün", "Kara TR S01 Bölüm 1"], "TR"))
+    assert find_in(c, "kara", Hidden.nothing()).shows == [1u32, 0]
+    assert find_in(c, "mor gün", Hidden.nothing()).shows == [0u32]
+}
+
+test "hidden_group_never_appears" {
+    let s = film("Kara", "XXX", 1)
+    s.push(live("Kara", "XXX L", 2))
+    s.push(episode("Kara TR S01 Bölüm 1", "XXX D", 3))
+    let c = catalog(s)
+    let f = find_in(c, "kara", Hidden.defaults(c))
+    assert f.films.len() + f.live.len() + f.shows.len() == 0
+    assert f.film_total + f.live_total + f.show_total == 0
+    assert find_in(c, "kara", Hidden.nothing()).film_total == 1
+}
+
+test "show_with_one_visible_group_appears" {
+    let s = episode("Kara TR S01 Bölüm 1", "XXX", 1)
+    s.push(episode("Kara TR S01 Gizem", "TR", 2))
+    s.push(episode("Kara TR S01 Sır", "XXX", 3))
+    let c = catalog(s)
+    let h = Hidden.defaults(c)
+    assert find_in(c, "kara", h).shows == [0u32]
+    assert find_in(c, "gizem", h).shows == [0u32]
+    assert find_in(c, "sır", h).shows.len() == 0
+}
+
+test "limit_200_and_true_total" {
+    let rows: Vec<str> = []
+    for i in 0..300u64 { rows.push("Ada $i") }
+    rows.push("Adana")
+    let c = many_films(rows)
+    let f = find_in(c, "ada", Hidden.nothing())
+    assert f.films.len() == 200
+    assert f.film_total == 301
+}
+
+test "found_is_used_again" {
+    let c = many_films(["Kara", "Mor"])
+    let out = Found.new()
+    c.search("kara", Hidden.nothing(), mut out)
+    c.search("mor", Hidden.nothing(), mut out)
+    assert names(c, out.films) == "Mor"
+    assert out.film_total == 1
+}
+
+test "strange_queries" {
+    let c = many_films(["Kara", "Mor"])
+    let long = "kara ".repeat(100)
+    long.push("x")
+    for q in ["", "   ", "%", "\"", "🎬", "\0", "\u{301}", "a".repeat(500), long] {
+        assert films_for(c, q) == ""
+    }
+    assert films_for(c, "kara ".repeat(100)) == "Kara"
+    assert films_for(catalog(""), "a") == ""
+}

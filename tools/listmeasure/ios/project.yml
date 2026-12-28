@@ -1,0 +1,27 @@
+name: Measure
+options: { bundleIdPrefix: ev.iptv, deploymentTarget: { iOS: "17.0" } }
+configFiles: { Debug: ../../../phone/ios/local.xcconfig, Release: ../../../phone/ios/local.xcconfig }
+targets:
+  Measure:
+    type: application
+    platform: iOS
+    sources: [main.m, ../measure.c, ../measure.h, ../../../core/native/list_store.c, ../../../core/native/list_store.h]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: IPTV Ölçüm
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - { UISceneConfigurationName: Main, UISceneDelegateClassName: Scene }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: ev.iptv.trial
+        CODE_SIGN_STYLE: Automatic
+        GCC_C_LANGUAGE_STANDARD: c23
+        CLANG_ENABLE_OBJC_ARC: YES
+        ENABLE_DEBUG_DYLIB: NO
+        OTHER_LDFLAGS: ["$(SRCROOT)/lib/core.a"]
+        ARCHS: arm64

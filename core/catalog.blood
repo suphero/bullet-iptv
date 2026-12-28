@@ -1,0 +1,132 @@
+namespace liste
+
+/// No record, show or group.
+pub const NONE: u32 = 0xFFFFFFFF
+
+/// count is the number of items: channels, films or shows.
+pub struct Group { pub name: str, pub kind: Kind, pub count: u32, pub hidden_by_default: bool }
+
+/// The finished list. Everything the screens ask for, without the file, the network or the user's choices.
+pub struct Catalog {
+    recs: Vec<Rec>
+    names: str
+    folded: std.bytes.Bytes
+    groups_: Vec<Group>
+    // Items of group g: items_[starts[g]..starts[g + 1]]
+    starts: Vec<u32>
+    items_: Vec<u32>
+    shows_: Vec<Show>
+    show_folds: std.bytes.Bytes
+    // Episodes of a show, in playing order: eps[show.first..show.first + show.episodes]
+    eps: Vec<u32>
+    // By record; 0 and NONE for channels and films. The number is NONE when the season goes by the list.
+    seasons_: Vec<u32>
+    numbers_: Vec<u32>
+    show_: Vec<u32>
+    skipped: u64
+    open_end: bool
+    odd_end: bool
+}
+
+/// The groups the user does not want to see, by number.
+pub struct Hidden { on: Vec<bool> }
+
+pub fn Hidden.nothing() -> Hidden { Hidden { on: [] } }
+
+pub fn Hidden.defaults(c: Catalog) -> Hidden {
+    let on: Vec<bool> = []
+    for g in 0..c.groups_.len() { on.push(c.groups_[g].hidden_by_default) }
+    Hidden { on: on }
+}
+
+pub fn Hidden.set(mut h: Hidden, g: u32, on: bool) {
+    while h.on.len() <= g.to_u64() { h.on.push(false) }
+    h.on[g.to_u64()] = on
+}
+
+pub fn Hidden.has(h: Hidden, g: u32) -> bool { g.to_u64() < h.on.len() && h.on[g.to_u64()] }
+
+fn begins(name: [u8], w: [u8]) -> bool {
+    if name.len() < w.len() { return false }
+    for i in 0..w.len() { if (name[i] & 0xDF) != w[i] { return false } }
+    name.len() == w.len() || !wordy(name[w.len()])
+}
+
+// Turkish groups come first and adult ones last.
+fn rank(g: Group) -> u64 { if begins(g.name, b"TR") { 0 } else if g.hidden_by_default { 2 } else { 1 } }
+
+pub fn finish(move b: Builder) -> Catalog {
+    let c = Catalog {
+        recs: std.mem.take(mut b.recs), names: std.mem.take(mut b.names), folded: std.mem.take(mut b.folded),
+        groups_: [], starts: [], items_: [], shows_: [], show_folds: std.bytes.Bytes.new(), eps: [], seasons_: [], numbers_: [], show_: [],
+        skipped: b.skipped, open_end: b.open_end, odd_end: b.odd_end,
+    }
+    for g in 0..b.group_names.len() {
+        let name = b.group_names[g].clone()
+        let adult = begins(name, b"XXX")
+        c.groups_.push(Group { name: name, kind: b.group_kinds[g], count: 0, hidden_by_default: adult })
+    }
+    join_shows(mut c)
+    fill_groups(mut c)
+    c
+}
+
+// Item lists by counting, so that each group keeps the order of the list.
+fn fill_groups(mut c: Catalog) {
+    let n = c.groups_.len()
+    for r in 0..c.recs.len() {
+        if c.recs[r].kind != .Episode { c.groups_[c.recs[r].group.to_u64()].count += 1 }
+    }
+    for s in 0..c.shows_.len() {
+        for k in 0..c.shows_[s].groups.len() { c.groups_[c.shows_[s].groups[k].to_u64()].count += 1 }
+    }
+    let at = Vec.with_capacity<u32>(n)
+    let sum: u32 = 0
+    for g in 0..n {
+        c.starts.push(sum)
+        at.push(sum)
+        sum += c.groups_[g].count
+    }
+    c.starts.push(sum)
+    c.items_ = Vec.filled<u32>(sum.to_u64(), 0)
+    for r in 0..c.recs.len() {
+        if c.recs[r].kind == .Episode { continue }
+        let g = c.recs[r].group.to_u64()
+        c.items_[at[g].to_u64()] = r.to_u32()
+        at[g] += 1
+    }
+    for s in 0..c.shows_.len() {
+        for k in 0..c.shows_[s].groups.len() {
+            let g = c.shows_[s].groups[k].to_u64()
+            c.items_[at[g].to_u64()] = s.to_u32()
+            at[g] += 1
+        }
+    }
+}
+
+pub fn Catalog.count(c: Catalog) -> u64 { c.recs.len() }
+
+/// Groups of one kind in the order to show them, hidden ones included.
+pub fn Catalog.groups(c: Catalog, kind: Kind) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for want in 0..3u64 {
+        for g in 0..c.groups_.len() {
+            if c.groups_[g].kind == kind && rank(c.groups_[g]) == want { out.push(g.to_u32()) }
+        }
+    }
+    out
+}
+
+pub fn Catalog.group(c: Catalog, g: u32) -> view Group { c.groups_[g.to_u64()] }
+
+/// Records of a group of channels or films, shows of a group of series.
+pub fn Catalog.items(c: Catalog, g: u32) -> [u32] {
+    c.items_[c.starts[g.to_u64()].to_u64()..c.starts[g.to_u64() + 1].to_u64()]
+}
+
+pub fn Catalog.rec(c: Catalog, r: u32) -> Rec { c.recs[r.to_u64()] }
+
+pub fn Catalog.name(c: Catalog, r: u32) -> view str {
+    let x = c.recs[r.to_u64()]
+    c.names[x.name_at.to_u64()..x.name_at.to_u64() + x.name_len.to_u64()]
+}

@@ -1,0 +1,86 @@
+namespace liste
+
+fn catalog(src: str) -> Catalog { finish(read(src)) }
+
+fn live(name: str, group: str, id: u64) -> str { entry(name, group, "http://h/u/p/$id") }
+fn film(name: str, group: str, id: u64) -> str { entry(name, group, "http://h/movie/u/p/$id.mkv") }
+fn episode(name: str, group: str, id: u64) -> str { entry(name, group, "http://h/series/u/p/$id.mkv") }
+
+fn group_list(c: Catalog, kind: Kind) -> str {
+    let out = ""
+    for g in c.groups(kind) {
+        if out.len() > 0 { out.push(", ") }
+        out.push(c.group(g).name)
+    }
+    out
+}
+
+fn names(c: Catalog, recs: [u32]) -> str {
+    let out = ""
+    for i in 0..recs.len() {
+        if i > 0 { out.push(", ") }
+        out.push(c.name(recs[i]))
+    }
+    out
+}
+
+test "turkish_groups_first" {
+    let s = live("a", "XXX C", 1)
+    s.push(live("b", "DE A", 2))
+    s.push(live("c", "TR B", 3))
+    s.push(live("d", "TR A", 4))
+    assert group_list(catalog(s), .Live) == "TR B, TR A, DE A, XXX C"
+}
+
+test "adult_hidden_by_default" {
+    let s = film("a", "XXX | A", 1)
+    s.push(film("b", "TR | B", 2))
+    s.push(film("c", "xxx c", 3))
+    let c = catalog(s)
+    let h = Hidden.defaults(c)
+    assert h.has(0)
+    assert !h.has(1)
+    assert h.has(2)
+    h.set(0, false)
+    h.set(1, true)
+    assert !h.has(0)
+    assert h.has(1)
+}
+
+test "items_keep_list_order" {
+    let s = film("a", "TR 1", 1)
+    s.push(film("b", "TR 2", 2))
+    s.push(film("c", "TR 1", 3))
+    s.push(film("d", "TR 2", 4))
+    s.push(film("e", "TR 1", 5))
+    let c = catalog(s)
+    assert names(c, c.items(0)) == "a, c, e"
+    assert names(c, c.items(1)) == "b, d"
+    assert c.group(0).count == 3
+}
+
+test "same_group_name_in_two_kinds_is_two_groups" {
+    let s = live("a", "TR X", 1)
+    s.push(film("b", "TR X", 2))
+    let c = catalog(s)
+    assert c.groups(.Live).len() == 1
+    assert c.groups(.Film).len() == 1
+    assert names(c, c.items(c.groups(.Film)[0])) == "b"
+}
+
+test "no_films_at_all" {
+    let c = catalog(live("a", "TR", 1))
+    assert c.groups(.Film).len() == 0
+    assert c.groups(.Episode).len() == 0
+}
+
+test "empty_list" {
+    let c = catalog("")
+    assert c.count() == 0
+    assert c.groups(.Live).len() == 0
+}
+
+test "no_group_name" {
+    let c = catalog("#EXTINF:-1,A\nhttp://h/1\n")
+    assert group_list(c, .Live) == "Diğer"
+}

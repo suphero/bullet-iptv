@@ -1,0 +1,59 @@
+namespace phoneapp
+
+priv fn img(n: u64) -> ui.ImageId { ui.ImageId { raw: n.to_u32() } }
+
+test "a full cache gives back the image unused for longest" {
+    let p = Posters.new(3)
+    for r in 1..4u32 { assert p.put(r, img(r.to_u64())) is .None }
+    let _ = p.get(1)
+    let out = p.put(4, img(4))
+    assert out is .Some(i) && i == img(2)
+    assert p.get(1) == img(1) && p.get(2) == ui.ImageId.none() && p.get(4) == img(4)
+}
+
+test "a poster is asked for once, also after it failed" {
+    let p = Posters.new(3)
+    assert p.want(7, 0)
+    assert !p.want(7, 0)
+    p.failed(7, 0)
+    assert !p.want(7, 0)
+    let _ = p.put(8, img(8))
+    assert !p.want(8, 0)
+}
+
+test "an evicted or dropped poster can be asked for again" {
+    let p = Posters.new(1)
+    assert p.want(1, 0)
+    let _ = p.put(1, img(1))
+    let _ = p.put(2, img(2))
+    assert p.want(1, 0)
+    p.dropped(1)
+    assert p.want(1, 0)
+}
+
+test "a late poster never changes another record" {
+    let p = Posters.new(3)
+    let _ = p.want(1, 0)
+    let _ = p.want(2, 0)
+    let _ = p.put(2, img(20))
+    let _ = p.put(1, img(10))
+    assert p.get(2) == img(20) && p.get(1) == img(10)
+}
+
+test "a second image for a record gives the first one back" {
+    let p = Posters.new(3)
+    let _ = p.put(1, img(10))
+    let out = p.put(1, img(11))
+    assert out is .Some(i) && i == img(10)
+    assert p.get(1) == img(11)
+}
+
+test "after a reset everything is asked for again" {
+    let p = Posters.new(3)
+    let _ = p.want(1, 0)
+    p.failed(1, 0)
+    let _ = p.put(2, img(2))
+    p.reset()
+    assert p.want(1, 0) && p.want(2, 0)
+    assert p.get(2) == ui.ImageId.none()
+}

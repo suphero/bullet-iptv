@@ -1,0 +1,361 @@
+/// One stream at a time, also when the way between TV and phone is cut short, and when the list changes meanwhile.
+namespace phoneapp
+
+priv fn films_of(order: [u32]) -> liste.Catalog {
+    let t = "#EXTM3U\n"
+    for i in order { t.push("#EXTINF:-1 group-title=\"TR FILM\",Film $i\nhttp://h/movie/u/p/$i.mkv\n") }
+    list(t)
+}
+fn handed(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) { out.push(s.own_open(w, "http://127.0.0.1/${w.rec}")) }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() { if orders[i] is .Own { body, .. } { out.push(body.clone()) } }
+    out
+}
+fn own_says(mut s: State, body: str) { s.linked(text_event(LINK_OWN, s.own.turn, body)) }
+fn playing_here(rec: u32) -> State {
+    let s = ready()
+    let _ = s.attach(films_of([1, 2, 3]), 2)
+    apply(mut s, .Play { rec })
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    s
+}
+
+test "coming_back_to_a_box_is_no_proof_that_the_tv_stopped" {
+    let s = watching(FILM)
+    s.on_tv = .Some(1)
+    apply(mut s, .Bring)
+    s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+    s.now += 1500
+    s.linked(text_event(LINK_TICK, 0, ""))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    // The TV still plays: its state only comes now. Nothing may have been opened here.
+    assert s.own_opening().is_none() && s.on_box()
+}
+
+test "what_waits_to_open_stays_itself_in_a_new_list" {
+    let s = playing_here(0)
+    apply(mut s, .Play { rec: 2 })
+    let _ = handed(mut s)
+    let _ = s.attach(films_of([3, 9, 8, 1]), 3)
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert s.own_opening().is_some()
+    let .Some(w) = s.own_opening() else { return }
+    assert s.cat.name(w.rec) == "Film 3"
+}
+
+test "trying_again_after_the_film_left_the_list" {
+    let s = playing_here(1)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"failed\",\"why\":\"not_found\",\"pos\":61000,\"dur\":600000}")
+    let _ = s.attach(films_of([3, 1]), 3)
+    apply(mut s, .Toggle)
+    assert true
+}
+
+test "news_of_a_film_that_left_the_list" {
+    let s = playing_here(1)
+    let _ = s.attach(films_of([3, 1]), 3)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":62000,\"dur\":600000}")
+    assert true
+}
+
+test "a_favourite_goes_after_the_provider_renumbered" {
+    let s = ready()
+    let _ = s.attach(films_of([1, 2, 3]), 2)
+    s.turn_mine(1)
+    assert s.has(1)
+    // The same film under another number.
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR FILM\",Film 1\nhttp://h/movie/u/p/1.mkv\n#EXTINF:-1 group-title=\"TR FILM\",Film 2\nhttp://h/movie/u/p/77.mkv\n"), 3)
+    assert s.has(1)
+    s.turn_mine(1)
+    assert !s.has(1)
+}
+
+test "a_favourite_goes_after_a_second_one_of_its_name_came" {
+    let s = ready()
+    let _ = s.attach(films_of([1, 2, 3]), 2)
+    s.turn_mine(1)
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR FILM\",Film 2\nhttp://h/movie/u/p/2.mkv\n#EXTINF:-1 group-title=\"YENI\",Film 2\nhttp://h/movie/u/p/2.mkv\n"), 3)
+    assert s.has(0)
+    s.turn_mine(0)
+    assert !s.has(0)
+}
+
+test "choosing_while_it_closes_for_the_tv" {
+    let s = paired()
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 0 })
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    apply(mut s, .JoinBox)
+    let _ = handed(mut s)
+    apply(mut s, .Play { rec: 1 })
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert !(s.own_opening().is_some() && s.want.is_some())
+}
+
+test "two_touches_on_the_box_keep_the_film" {
+    let s = paired()
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 0 })
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    apply(mut s, .JoinBox)
+    apply(mut s, .JoinBox)
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert s.want.is_some()
+}
+
+test "a_cut_list_of_the_box_is_not_fetched_for_ever" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("bbb", ""))
+    for _ in 0..5u64 {
+        listed(mut s, "done\n1\ncut")
+        s.now += 61000
+        from_box(mut s, info("bbb", ""))
+    }
+    assert jobs(s).len() < 4
+}
+
+test "a_list_the_box_refuses_is_not_sent_for_ever" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, "{\"t\":\"list_info\",\"version\":0,\"sha\":\"\"}")
+    for _ in 0..5u64 {
+        listed(mut s, "done\n2\nnot_a_list")
+        s.now += 61000
+        from_box(mut s, "{\"t\":\"list_info\",\"version\":0,\"sha\":\"\"}")
+    }
+    assert jobs(s).len() < 4
+}
+
+test "the_choice_of_this_phone_is_remembered" {
+    let s = paired()
+    apply(mut s, .LeaveBox)
+    let kept = s.house.write()
+    let t = ready()
+    t.linked(text_event(LINK_HOUSE, 0, "1000000000000\n$kept"))
+    t.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    assert !t.on_box() && t.link.phase == .Off
+}
+
+
+test "pairing_takes_along_what_plays_here" {
+    let s = playing_here(0)
+    apply(mut s, .Devices)
+    s.linked(text_event(LINK_CODE, 0, "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC&i=box7&k=K1\nTelefon"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    assert s.own.stage == .Open
+    told(mut s, "{\"t\":\"paired\",\"id\":\"p\",\"token\":\"t\"}")
+    let closed = false
+    for b in handed(mut s) { if b.contains("close") { closed = true } }
+    assert closed && !s.want_due()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert s.on_box() && s.want_due() && s.on_tv == .Some(0) && s.nav.page() == .Remote
+}
+
+test "nothing_goes_to_the_tv_before_the_stream_here_is_closed" {
+    let s = playing_here(0)
+    s.linked(text_event(LINK_CODE, 0, "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC&i=box7&k=K1\nTelefon"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"paired\",\"id\":\"p\",\"token\":\"t\"}")
+    apply(mut s, .Play { rec: 1 })
+    assert !s.want_due()
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert s.want_due() && s.on_tv == .Some(1)
+}
+
+/// The TV plays, the person left it and plays something here: the box is asked first.
+priv fn left_playing() -> State {
+    let s = watching(FILM)
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 1 })
+    s
+}
+
+priv fn answers(mut s: State, phase: str) {
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    told(mut s, "{\"t\":\"state\",\"phase\":\"$phase\"}")
+    // The box says more than that right after a greeting.
+    told(mut s, "{\"t\":\"shared\",\"rev\":1,\"fav\":[],\"recent\":[],\"hidden\":[]}")
+}
+
+test "playing_here_asks_while_the_tv_still_plays" {
+    let s = left_playing()
+    assert s.own_opening().is_none() && !s.on_box()
+    answers(mut s, "playing")
+    assert s.own_opening().is_none() && s.notice() is .Some(n) && n.here
+    let _ = sent(mut s)
+    apply(mut s, .StopTv { yes: true })
+    let stops: u64 = 0
+    for c in sent(mut s) { if c.contains("\"stop\"") { stops += 1 } }
+    assert stops == 1 && s.own_opening().is_none() && s.notice().is_none()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.own_opening() is .Some(w) && w.rec == 1
+    assert !s.on_box() && s.link.phase == .Off
+}
+
+test "playing_here_opens_at_once_when_the_tv_has_stopped_meanwhile" {
+    let s = left_playing()
+    answers(mut s, "idle")
+    assert s.own_opening() is .Some(w) && w.rec == 1
+    assert !s.on_box() && s.link.phase == .Off && s.nav.page() == .Watch
+}
+
+test "the_tv_goes_on_when_the_person_says_no" {
+    let s = left_playing()
+    answers(mut s, "playing")
+    apply(mut s, .StopTv { yes: false })
+    assert s.own_opening().is_none() && s.notice().is_none() && !s.on_box() && s.link.phase == .Off
+    apply(mut s, .Play { rec: 1 })
+    assert s.own_opening().is_none()
+}
+
+test "a_box_that_does_not_answer_holds_it_up_only_once" {
+    let s = left_playing()
+    s.now += 6000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.own_opening().is_none() && s.toast_.contains("TV") && s.link.phase == .Off
+    apply(mut s, .Play { rec: 1 })
+    assert s.own_opening().is_some()
+}
+
+test "after_forgetting_a_playing_box_it_says_so_once" {
+    let s = watching(FILM)
+    apply(mut s, .Unpair)
+    apply(mut s, .Unpair)
+    apply(mut s, .Play { rec: 1 })
+    assert s.own_opening().is_none() && s.toast_.contains("TV")
+    apply(mut s, .Play { rec: 1 })
+    assert s.own_opening().is_some()
+}
+
+test "leaving_an_idle_box_needs_no_question" {
+    let s = paired()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 1 })
+    assert s.own_opening().is_some()
+}
+
+test "a_playing_tv_is_remembered_over_a_restart" {
+    let s = watching(FILM)
+    apply(mut s, .LeaveBox)
+    let kept = s.house.write()
+    let t = ready()
+    t.linked(text_event(LINK_HOUSE, 0, "1000000000000\n$kept"))
+    t.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    apply(mut t, .Play { rec: 1 })
+    assert t.own_opening().is_none() && t.link.phase == .Dialing
+}
+
+test "joining_again_is_remembered_too" {
+    let s = paired()
+    apply(mut s, .LeaveBox)
+    apply(mut s, .JoinBox)
+    let t = ready()
+    t.linked(text_event(LINK_HOUSE, 0, "1000000000000\n${s.house.write()}"))
+    t.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    assert t.on_box() && t.link.phase == .Dialing
+}
+
+test "another_film_while_the_tv_stops_comes_here" {
+    let s = watching(FILM)
+    s.on_tv = .Some(1)
+    apply(mut s, .Bring)
+    apply(mut s, .Play { rec: 2 })
+    assert s.want.is_none()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.own_opening() is .Some(w) && w.rec == 2
+}
+
+test "a_countdown_to_a_gone_episode_ends" {
+    let s = playing_here(1)
+    s.link.state.countdown = 5
+    let _ = s.attach(films_of([3, 1]), 3)
+    s.now += 11000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.link.state.countdown == 0
+}
+
+test "leaving_the_app_lets_go_of_the_stream" {
+    let s = playing_here(0)
+    let _ = handed(mut s)
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    let all = handed(mut s)
+    let parks: u64 = 0
+    for b in all { if b.contains("park") { parks += 1 } }
+    assert parks == 1 && s.link.state.phase == .Paused
+    // One that was paused before lets go too, and going on opens it again.
+    let t = playing_here(0)
+    own_says(mut t, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":60000,\"dur\":600000}")
+    let _ = handed(mut t)
+    t.linked(text_event(LINK_SLEEP, 0, ""))
+    assert handed(mut t).len() == 1
+    t.linked(text_event(LINK_WAKE, 0, "1000000000000"))
+    apply(mut t, .Toggle)
+    assert t.own.stage == .Closing && t.own.then is .Some(w) && w.from == .Some(60000)
+}
+
+test "a_download_of_the_list_ends_before_the_stream_opens" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    listed(mut s, "address\nhttp://h/a")
+    assert jobs(s).contains(LIST_FETCH)
+    apply(mut s, .Play { rec: 0 })
+    assert s.own_opening().is_none()
+    s.renew()
+    assert jobs(s).contains(LIST_STOP)
+    listed(mut s, "done\n3\nstopped")
+    assert s.own_opening().is_some()
+}
+
+test "the_box_is_told_the_place_kept_under_an_older_key" {
+    let s = paired()
+    let old = key_text(s.cat.key(0))
+    s.seen.insert(0, Seen { pos: 90000, dur: 600000, at: 5, done: false })
+    s.house.places.clear()
+    assert s.place_for_box(0) == .Some(90000)
+    s.house.places.insert(old, Place { pos: 90000, dur: 600000, at: 5 })
+    assert s.place_for_box(0) == .None
+}
+
+test "the_tv_waits_for_every_stream_here" {
+    let s = paired()
+    apply(mut s, .Play { rec: 1 })
+    s.link.phase = .Up
+    s.own.stage = .Closing
+    assert !s.want_due()
+    s.own.stage = .Shut
+    assert s.want_due()
+}
+
+test "measuring_plays_one_after_another" {
+    let s = playing_here(0)
+    s.probe = ["1", "stop"]
+    s.probed()
+    assert s.on_tv == .Some(1) && s.probe_at > 0
+    s.now += 10000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.own.then.is_none() && s.probe.is_empty()
+    let notes: u64 = 0
+    for t in s.times { if t.contains("probe") { notes += 1 } }
+    assert notes == 1
+}
+
+test "measuring_on_this_device_leaves_the_box_first" {
+    let s = paired()
+    s.probe = ["leave", "1"]
+    s.probed()
+    s.now += 1000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !s.on_box() && s.own_opening() is .Some(w) && w.rec == 1
+}

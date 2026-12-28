@@ -1,0 +1,124 @@
+namespace phoneapp
+
+priv fn film_here_on_a_mac() -> State {
+    let s = ready()
+    s.framed([28])
+    apply(mut s, .Play { rec: 0 })
+    let _ = orders_here(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
+    s
+}
+priv fn orders_here(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) { out.push(s.own_open(w, "http://127.0.0.1/${w.rec}")) }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() { if orders[i] is .Own { body, .. } { out.push(body.clone()) } }
+    out
+}
+
+test "space_pauses" {
+    let s = film_here_on_a_mac()
+    s.press("key space")
+    assert commands(orders_here(mut s), "pause").len() == 1
+    s.press("key space")
+    assert commands(orders_here(mut s), "resume").len() == 1
+    let t = ready()
+    t.press("key space") // nothing plays
+    assert orders_here(mut t).is_empty()
+}
+
+test "arrows_seek_and_change_the_volume" {
+    let s = film_here_on_a_mac()
+    s.press("key right")
+    let on = commands(orders_here(mut s), "seek")
+    assert on.len() == 1 && on[0].contains("\"pos\":70")
+    s.press("key down")
+    let quieter = commands(orders_here(mut s), "volume")
+    assert quieter.len() == 1 && quieter[0].contains("\"level\":95") && s.toast_now() == .Some("Ses %95")
+    s.press("key up")
+    s.press("key up") // 100 is all there is
+    let louder = commands(orders_here(mut s), "volume")
+    assert louder[louder.len() - 1].contains("\"level\":100")
+}
+
+test "the_next_film_is_as_loud_as_the_last" {
+    let s = film_here_on_a_mac()
+    s.press("key down")
+    let _ = orders_here(mut s)
+    apply(mut s, .Command { what: "stop" })
+    apply(mut s, .Play { rec: 1 })
+    let _ = orders_here(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    let all = orders_here(mut s)
+    assert commands(all, "open").len() == 1 && commands(all, "open")[0].contains("\"level\":95")
+}
+
+test "escape_goes_back_one_step" {
+    let s = film_here_on_a_mac()
+    apply(mut s, .Tab { page: .Settings })
+    let before = s.nav.over.len()
+    s.press("key escape")
+    assert s.nav.over.len() + 1 == before || !s.can_go_back()
+    for i in 0..5u64 { s.press("key escape") }
+    assert !s.can_go_back() && s.nav.page() == .Home
+    s.press("key escape") // at home it does nothing
+    assert s.nav.page() == .Home
+}
+
+test "the_mouse_brings_the_controls" {
+    let s = film_here_on_a_mac()
+    s.now += 60000
+    assert !s.controls_shown()
+    mouse(mut s, ui.engine.EV_MOVE, 0, 300.0, 200.0)
+    assert s.controls_shown()
+    s.now += 60000
+    mouse(mut s, ui.engine.EV_MOVE, 0, 300.0, 200.0) // it rests: the system says where it is all the same
+    assert !s.controls_shown()
+    mouse(mut s, ui.engine.EV_MOVE, 0, -16.0, -16.0) // it left the window
+    assert !s.controls_shown()
+}
+
+test "a_click_on_the_picture_pauses_on_a_mac" {
+    // The window says "click" once it knows that no second one follows; the touch itself only shows the controls.
+    let s = film_here_on_a_mac()
+    s.now += 60000
+    apply(mut s, .Wake)
+    assert commands(orders_here(mut s), "pause").is_empty() && s.controls_shown()
+    s.press("key click")
+    assert commands(orders_here(mut s), "pause").len() == 1
+    s.press("key click")
+    assert commands(orders_here(mut s), "resume").len() == 1
+}
+
+test "a_click_starts_nothing_after_the_end" {
+    let s = film_here_on_a_mac()
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":600000,\"dur\":600000}"))
+    let _ = orders_here(mut s)
+    let stage = s.link.state.phase
+    s.press("key click")
+    assert orders_here(mut s).is_empty() && s.link.state.phase == stage
+}
+
+test "leaving_by_key_or_menu_ends_the_stream" {
+    let keys: Vec<str> = ["key escape", "stop"]
+    for k in keys {
+        let s = film_here_on_a_mac()
+        assert s.nav.page() == .Watch
+        s.linked(text_event(LINK_PRESS, 0, k))
+        assert s.nav.page() != .Watch
+        assert commands(orders_here(mut s), "close").len() == 1
+    }
+}
+
+test "find_by_key_opens_the_search_but_leaves_a_film_alone" {
+    for page in [Page.Settings, Page.Device, Page.Film { rec: 1 }] {
+        let s = ready()
+        s.framed([28])
+        s.nav.over = [page]
+        s.linked(text_event(LINK_PRESS, 0, "key find"))
+        assert s.nav.page() == .Find
+    }
+    let s = film_here_on_a_mac()
+    s.linked(text_event(LINK_PRESS, 0, "key find"))
+    assert s.nav.page() == .Watch && commands(orders_here(mut s), "close").is_empty()
+}

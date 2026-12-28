@@ -1,0 +1,153 @@
+/// Playing on a Chromecast: choosing one, and what comes from it. This phone gives it the stream, so for the rest
+/// of the app it is this phone's own player that happens to show its picture elsewhere.
+namespace phoneapp
+
+/// Whether a Chromecast is chosen. The box and a Chromecast are never chosen together.
+pub fn State.casting(s: State) -> bool { !s.house.cast.id.is_empty() && !s.on_box() }
+
+/// The picture is on a TV, not on this screen.
+fn State.far(s: State) -> bool { s.on_box() || s.casting() }
+
+fn State.why_text(s: State, why: str) -> str {
+    if !s.casting() { return failure_text(why, !s.on_box()) }
+    if why == "no_cast" { "Chromecast'e ulaşılamadı. Açık ve aynı Wi-Fi'da olduğuna bak, sonra yeniden dene." }
+    else if why == "unsupported" { "Chromecast bu yayının biçimini açamıyor. Başka birini seç." }
+    else { failure_text(why, true) }
+}
+
+/// The box can take a Chromecast's part too, but it plays better as itself.
+fn State.cast_found(mut s: State, id: str, name: str, host: str) {
+    if id.is_empty() || name.is_empty() { return }
+    if s.link.known is .Some(b) { if b.host == host { return } }
+    if s.house.cast.id == id { s.house.cast.name = name.clone() }
+    for i in 0..s.casts.len() {
+        if s.casts[i].id == id {
+            s.casts[i].name = name.clone()
+            return
+        }
+    }
+    s.casts.push(CastSpot { id: id.clone(), name: name.clone() })
+}
+
+/// The found ones, and the chosen one even while it is not found.
+fn State.cast_choices(s: State) -> Vec<CastSpot> {
+    let all = s.casts.clone()
+    let chosen = all.filter { c => c.id == s.house.cast.id }
+    if s.casting() && chosen.is_empty() { all.push(s.house.cast.clone()) }
+    all
+}
+
+/// Remembers the choice, also for the next start.
+fn State.cast_choose(mut s: State, spot: CastSpot) {
+    if s.house.cast.id == spot.id { return }
+    s.house.cast = spot.clone()
+    s.house.dirty = true
+    s.house_write()
+}
+
+fn State.use_cast(mut s: State, id: str) {
+    let at = s.casts.len()
+    for i in 0..s.casts.len() { if s.casts[i].id == id { at = i } }
+    if at == s.casts.len() { return }
+    let same = s.casting() && s.house.cast.id == id
+    let going: Option<u64> = if same { .None } else { s.own_going() }
+    if s.on_box() { s.leave_box() }
+    s.own.check = .None
+    s.cast_choose(s.casts[at].clone())
+    s.close_pages()
+    s.own_on(going)
+    if going.is_none() {
+        s.cast_fresh()
+        for o in s.cast.warm(s.now) { s.orders.push(o.clone()) }
+    }
+}
+
+/// What plays on this phone's player, here or on a Chromecast, and where it is.
+fn State.own_going(s: State) -> Option<u64> {
+    if s.on_box() || s.own.leave || s.on_tv.is_none() || !streams(s.link.state.phase) { return .None }
+    .Some(if s.link.state.live { 0 } else { s.link.pos(s.now) })
+}
+
+/// Goes on with it where it plays from now on.
+fn State.own_on(mut s: State, at: Option<u64>) {
+    if at.is_some() { s.own_start(at) } else {
+        if s.own.stage == .Open { s.own_stop() }
+        s.cast_rest()
+    }
+}
+
+fn State.close_pages(mut s: State) { s.nav.over.retain { p => p != .Remote && p != .Device && p != .Watch && !(p is .Tracks { .. }) } }
+
+/// The box plays on; this phone lets go of it.
+fn State.leave_box(mut s: State) {
+    s.want = .None
+    s.own.leave = false
+    s.own.bring = .None
+    s.link.pending.clear()
+    s.nav.over.retain { p => p != .Remote && !(p is .Tracks { .. }) }
+    s.happen(.Leave)
+}
+
+/// This phone instead of the Chromecast.
+fn State.leave_cast(mut s: State) {
+    let going = s.own_going()
+    s.close_pages()
+    s.cast_choose(CastSpot { id: "", name: "" })
+    s.own_on(going)
+}
+
+/// A TV nothing is played on gets its own screen back.
+fn State.cast_rest(mut s: State) {
+    if s.cast.phase == .Off || s.own.stage != .Shut || (s.own.then.is_some() && s.casting()) { return }
+    for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
+}
+
+/// The one that is chosen now.
+fn State.cast_fresh(mut s: State) {
+    if s.cast.spot.id == s.house.cast.id { return }
+    for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
+    let gen = s.cast.gen
+    s.cast = Cast.new(s.house.cast)
+    s.cast.gen = gen
+}
+
+fn State.cast_open(mut s: State, address: str, from: u64) {
+    s.cast_fresh()
+    let x = s.link.state.clone()
+    let film = CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone() }
+    for o in s.cast.open(s.now, s.own.turn, film) { s.orders.push(o.clone()) }
+}
+
+fn State.cast_on(mut s: State, move ev: CastEvent) {
+    for o in s.cast.on(s.now, move ev) { s.orders.push(o.clone()) }
+    if s.cast.taken && s.own.there && s.own.stage == .Open {
+        s.own.stage = .Closing
+        s.own.then = .None
+        s.link.state = BoxState { size: s.link.state.size }
+        s.on_tv = .None
+        s.scrub = .None
+        s.toast("Yayın Chromecast'te kapatıldı.")
+    }
+    let news = std.mem.take(mut s.cast.news)
+    for i in 0..news.len() { s.own_told(news[i].turn, news[i].state.clone()) }
+}
+
+/// "served", "broke" or "dropped", and what belongs to it.
+fn State.served(mut s: State, turn: u32, body: str) {
+    let f = body.split("\n")
+    if f[0] == "served" && f.len() >= 4 {
+        let audio: Vec<Track> = []
+        let subs: Vec<Track> = []
+        for i in 4..f.len() {
+            let t = f[i].split("\t")
+            if t.len() != 5 { continue }
+            let one = Track { id: std.num.parse_i64(t[1]) catch { _ => continue }, lang: t[2].clone(), name: t[3].clone(), on: t[4] == "1" }
+            if t[0] == "a" { audio.push(one) } else { subs.push(one) }
+        }
+        s.cast.size = s.house.size
+        s.cast_on(.Served { turn, url: f[1].clone(), length: std.num.parse_u64(f[2]) catch { _ => 0 }, worded: f[3] == "1", audio, subs })
+    }
+    else if f[0] == "from" && f.len() == 2 { s.cast_on(.From { turn, pos: std.num.parse_u64(f[1]) catch { _ => return } }) }
+    else if f[0] == "broke" && f.len() == 2 { s.cast_on(.Broke { turn, why: f[1].clone() }) }
+    else if f[0] == "dropped" { s.cast_on(.Dropped { turn }) }
+}

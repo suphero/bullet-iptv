@@ -1,0 +1,24 @@
+/// Colours, letters and distances of the approved drawings.
+namespace phoneapp
+
+pub const REGULAR: u8 = 16
+pub const SEMIBOLD: u8 = 17
+pub const TITLE: u8 = 18
+
+fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
+
+pub fn ground() -> ui.Color { rgb(0x0F1E27) }
+pub fn raised() -> ui.Color { rgb(0x1B303C) }
+pub fn raised_more() -> ui.Color { rgb(0x2A4553) }
+pub fn ink() -> ui.Color { rgb(0xF3F6F4) }
+pub fn muted() -> ui.Color { rgb(0xA9BCC4) }
+/// The connection, progress and what is chosen.
+pub fn amber() -> ui.Color { rgb(0xFFB547) }
+pub fn on_amber() -> ui.Color { rgb(0x231400) }
+
+/// Space at the sides of a page.
+pub const SIDE: f32 = 16.0
+
+pub fn words(size: f32, face: u8, color: ui.Color) -> ui.Style {
+    ui.Style { color: .Some(color), font: ui.Font.sized(size, face) }
+}

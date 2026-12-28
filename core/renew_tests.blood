@@ -1,0 +1,233 @@
+namespace liste
+
+fn numbered(n: u64) -> str {
+    let s = "#EXTM3U\n"
+    for i in 0..n { s.push(film("Film $i", "TR", 1000 + i)) }
+    s
+}
+
+test "first_list_is_taken" { assert judge(0, catalog(numbered(3))) == .Take }
+
+test "half_is_taken" { assert judge(100, catalog(numbered(50))) == .Take }
+
+test "less_than_half_asks" { assert judge(100, catalog(numbered(49))) == .Ask }
+
+test "more_is_taken" { assert judge(100, catalog(numbered(300))) == .Take }
+
+test "empty_file" {
+    assert judge(100, catalog("")) == .Reject(.Empty)
+    assert judge(0, catalog("#EXTM3U\n")) == .Reject(.Empty)
+}
+
+test "html_page_is_not_a_list" {
+    let page = "<!DOCTYPE html>\n<html><body>\n<a href=\"http://h/x\">403</a>\n</body></html>\n"
+    assert judge(100, catalog(page)) == .Reject(.NotAList)
+}
+
+test "cut_in_the_middle" {
+    let s = numbered(60)
+    // Inside the last entry's name, then right after its line
+    let last = std.bytes.find(s, 0, s.len(), b"Film 59")
+    assert judge(60, catalog(s[0..last + 3].clone())) == .Reject(.Cut)
+    let line = std.bytes.find(s, last, s.len(), b"\n")
+    assert judge(60, catalog(s[0..line + 1].clone())) == .Reject(.Cut)
+}
+
+test "cut_inside_the_last_address" {
+    let s = numbered(60)
+    let at = std.bytes.find(s, 0, s.len(), b"/1059.mkv")
+    for k in 1..9u64 { assert judge(60, catalog(s[0..at + k].clone())) == .Ask }
+    // Nothing but the last line end is missing
+    assert judge(60, catalog(s[0..s.len() - 1].clone())) == .Take
+}
+
+test "addresses_without_an_ending_are_no_cut" {
+    let s = "#EXTM3U\n#EXTINF:-1,A\nhttp://h/movie/1\n#EXTINF:-1,B\nhttp://h/movie/2"
+    assert judge(2, catalog(s)) == .Take
+}
+
+test "id_and_name" {
+    let a = many_films(["Kara", "Mor"])
+    assert many_films(["Kara", "Mor"]).find(a.key(1)) == .Some(1)
+}
+
+test "new_id_same_name" {
+    let old = catalog(film("Kara", "TR", 1))
+    let s = film("Mor", "TR", 1)
+    s.push(film("Kara", "TR", 2))
+    assert catalog(s).find(old.key(0)) == .Some(1)
+}
+
+test "new_id_name_twice_is_none" {
+    let old = catalog(film("Kara", "TR", 1))
+    let s = film("Kara", "TR 3", 5)
+    s.push(film("Kara", "TR 2", 6))
+    assert catalog(s).find(old.key(0)).is_none()
+}
+
+test "id_now_another_film_is_none" {
+    let old = catalog(film("Kara", "TR", 1))
+    assert catalog(film("Mor", "TR", 1)).find(old.key(0)).is_none()
+}
+
+test "a_channel_is_not_a_film" {
+    let old = catalog(film("Kara", "TR", 1))
+    assert catalog(live("Kara", "TR", 1)).find(old.key(0)).is_none()
+}
+
+test "show_by_title_and_year" {
+    let old = catalog(list_of(["Ad (2023) TR S01 Bölüm 1"], "TR"))
+    let new = catalog(list_of(["Ad (2025) TR S01 Bölüm 1", "AD (2023) S01 Bölüm 1"], "TR"))
+    assert new.find_show(old.show(0).title, old.show(0).year) == .Some(1)
+    assert new.find_show("Ad", 0).is_none()
+}
+
+test "group_by_kind_and_name" {
+    let s = live("a", "TR X", 1)
+    s.push(film("b", "TR X", 2))
+    let c = catalog(s)
+    assert c.find_group(.Film, "TR X") == .Some(1)
+    assert c.find_group(.Episode, "TR X").is_none()
+}
+
+test "added_films_and_shows" {
+    let a = film("Kara", "TR", 1)
+    a.push(episode("Ad TR S01 Bölüm 1", "TR", 2))
+    a.push(episode("Eski TR S01 Bölüm 1", "TR", 3))
+    let b = film("Yeni", "TR", 7)
+    b.push(film("Kara", "TR", 8))
+    b.push(film("Gizli", "XXX", 9))
+    b.push(episode("Ad TR S01 Bölüm 1", "TR", 10))
+    b.push(episode("Ad TR S01 Bölüm 2", "TR", 11))
+    b.push(episode("Ad TR S01 Bölüm 3", "TR", 12))
+    b.push(episode("Eski TR S01 Bölüm 1", "TR", 13))
+    let new = catalog(b)
+    let x = added(catalog(a), new, Hidden.defaults(new), 10)
+    assert names(new, x.films) == "Yeni"
+    assert x.shows == [0u32]
+}
+
+test "added_limit" {
+    let new = many_films(["A", "B", "C"])
+    assert added(many_films(["A"]), new, Hidden.nothing(), 1).films == [1u32]
+}
+
+fn hamlets() -> Catalog {
+    let s = film("Hamlet", "TR", 10)
+    s.push(film("Hamlet", "EU", 11))
+    catalog(s)
+}
+
+test "one_name_in_two_groups_keeps_its_group_after_renumbering" {
+    let s = film("Mor", "TR", 10)
+    s.push(film("Hamlet", "TR", 11))
+    s.push(film("Hamlet", "EU", 12))
+    let new = catalog(s)
+    assert new.find(hamlets().key(1)) == .Some(2)
+    assert new.find(hamlets().key(0)) == .Some(1)
+}
+
+test "the_other_film_of_the_same_name_is_not_taken" {
+    assert catalog(film("Hamlet", "TR", 57)).find(hamlets().key(1)).is_none()
+    // Not even with the old number
+    assert catalog(film("Hamlet", "TR", 11)).find(hamlets().key(1)).is_none()
+}
+
+test "a_name_that_only_looks_alike_is_not_taken" {
+    assert catalog(film("Kir", "TR", 1)).find(catalog(film("Kır", "TR", 1)).key(0)).is_none()
+}
+
+test "a_unique_film_may_change_its_group" {
+    assert catalog(film("Kara", "TR YENİ", 9)).find(catalog(film("Kara", "TR", 1)).key(0)) == .Some(0)
+}
+
+test "twice_in_one_group_goes_by_number" {
+    let s = film("Kara", "TR", 1)
+    s.push(film("Kara", "TR", 2))
+    let c = catalog(s)
+    assert c.find(c.key(1)) == .Some(1)
+    assert c.find(c.key(0)) == .Some(0)
+}
+
+test "a_strange_last_line_asks" {
+    let s = numbered(60)
+    s.push("#EXTIN")
+    assert judge(60, catalog(s)) == .Ask
+}
+
+test "a_radio_at_the_end_is_not_refused" {
+    let s = "#EXTM3U\n"
+    for i in 0..60u64 { s.push(live("Kanal $i", "TR", 100 + i)) }
+    s.push("#EXTINF:-1 group-title=\"TR\",Radyo\nhttp://radyo.invalid/canli")
+    assert judge(61, catalog(s)) == .Ask
+}
+
+test "a_short_list_is_not_judged_by_its_last_line" {
+    let s = "#EXTM3U\n"
+    for i in 0..5u64 { s.push(film("F$i", "TR", 100 + i)) }
+    s.push("#EXTINF:-1,Son\nhttp://h/movie/u/p/9")
+    assert judge(6, catalog(s)) == .Take
+}
+
+test "many_keys_are_the_same_as_one_by_one" {
+    let b = Builder.new()
+    feed(mut b, std.bytes.of_str("#EXTM3U\n#EXTINF:-1 group-title=\"A\",Bir\nhttp://h/movie/u/p/1.mkv\n#EXTINF:-1 group-title=\"B\",Bir\nhttp://h/movie/u/p/2.mkv\n#EXTINF:-1 group-title=\"B\",İki\nhttp://h/movie/u/p/3.mkv\n#EXTINF:-1 group-title=\"C\",Bir\nhttp://h/live/u/p/4.ts\n"), true)
+    let c = finish(b)
+    for rs in [[0u32, 1, 2], [2, 3, 0]] {
+        let all = c.keys(rs)
+        for i in 0..rs.len() {
+            let one = c.key(rs[i])
+            assert all[i].only == one.only && all[i].name == one.name && all[i].group == one.group && all[i].id == one.id
+        }
+    }
+}
+
+test "finding_many_is_finding_each" {
+    let t = "#EXTM3U\n"
+    for g in ["A", "B"] { for i in 0..5u64 { t.push(film("Film $i", g, 100 + i)) } }
+    t.push(film("Film 1", "A", 900))
+    t.push(film("Tek", "A", 901))
+    let c = catalog(t)
+    let keys: Vec<Key> = []
+    for r in 0..c.count().to_u32() { keys.push(c.key(r)) }
+    keys.push(Key { kind: .Film, id: 1, name: "Tek", group: "Eski", only: true })
+    keys.push(Key { kind: .Film, id: 1, name: "Tek", group: "Eski", only: false })
+    keys.push(Key { kind: .Live, id: 901, name: "Tek", group: "A", only: true })
+    keys.push(Key { kind: .Film, id: 7, name: "Film 1", group: "A", only: false })
+    keys.push(Key { kind: .Film, id: 100, name: "Yok", group: "A", only: true })
+    let all = c.find_all(keys)
+    assert all.len() == keys.len()
+    for i in 0..keys.len() { assert all[i] == c.find(keys[i]) }
+}
+
+fn films_of(names: [str]) -> str {
+    let t = "#EXTM3U\n"
+    for i in 0..names.len() { t.push(film(names[i], "A", 100 + i)) }
+    t
+}
+
+test "arrivals_are_what_the_old_list_did_not_have" {
+    let old = catalog(films_of(["Bir", "İki", "Üç", "Dört"]))
+    let new = catalog(films_of(["Yeni", "Bir", "İki", "Üç", "Dört", "Yeni", "Sonra"]))
+    let a = new.arrivals(old)
+    assert a.films.len() == 2
+    assert new.name(a.films[0]) == "Yeni"
+    assert new.name(a.films[1]) == "Sonra"
+    assert a.shows.len() == 0
+}
+
+test "the_same_list_brings_nothing" {
+    let c = catalog(films_of(["Bir", "İki"]))
+    assert c.arrivals(c).films.len() == 0
+}
+
+test "another_provider_is_not_news" {
+    let old = catalog(films_of(["A", "B", "C", "D"]))
+    let new = catalog(films_of(["K", "L", "M", "A"]))
+    assert new.arrivals(old).films.len() == 0
+}
+
+test "the_first_list_is_not_news" {
+    let old = catalog("#EXTM3U\n")
+    assert catalog(films_of(["A", "B"])).arrivals(old).films.len() == 0
+}

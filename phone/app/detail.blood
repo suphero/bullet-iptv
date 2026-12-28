@@ -1,0 +1,256 @@
+/// The page of a film or a series.
+namespace phoneapp
+
+/// How far an entry was watched, in seconds. `at` tells which was watched last.
+@derive(Copy, Eq)
+pub struct Seen { pub pos: u32, pub dur: u32, pub at: u64, pub done: bool }
+
+/// The episode to go on with: the last one watched if it was left in the middle, else the one after it.
+/// The first one when nothing was watched yet, or everything.
+pub fn next_up(c: liste.Catalog, show: u32, h: liste.Hidden, seen: Map<u32, Seen>) -> Option<u32> {
+    let first: Option<u32> = .None
+    let last: Option<u32> = .None
+    let half: Option<u32> = .None
+    let last_at: u64 = 0
+    let half_at: u64 = 0
+    for season in c.seasons(show, h) {
+        for e in c.episodes(show, season, h) {
+            if first.is_none() { first = .Some(e) }
+            let .Some(w) = seen.lookup(e) else { continue }
+            if !w.done && w.at >= half_at {
+                half = .Some(e)
+                half_at = w.at
+            }
+            if w.at >= last_at {
+                last = .Some(e)
+                last_at = w.at
+            }
+        }
+    }
+    if half.is_some() { return half }
+    let .Some(e) = last else { return first }
+    let after = c.after(e, h)
+    if after.is_some() { after } else { first }
+}
+
+/// "4. Kar altında" from an episode's whole name.
+pub fn episode_name(name: str) -> str {
+    let t = liste.split(name)
+    let rest = t.rest.trim()
+    if t.number is .Some(n) { return if rest.is_empty() { "$n. bölüm" } else { "$n. $rest" } }
+    if rest.is_empty() { name.trim() } else { rest }
+}
+
+fn State.show_name(s: State, show: u32) -> str {
+    let x = s.cat.show(show)
+    if x.year == 0 { x.title.clone() } else { "${x.title} (${x.year})" }
+}
+
+fn is_detail(p: Page) -> bool { match p { .Film { .. } => true, .Show { .. } => true, _ => false } }
+
+/// The page of a film or series as the right column: the one opened, or the first of the list.
+pub fn State.beside(s: State) -> Option<Page> {
+    if columns(s.view_w) < 3 || s.status != .Ready || !(s.nav.tab == .Films || s.nav.tab == .Shows) { return .None }
+    let p = s.nav.page()
+    if is_detail(p) { return .Some(p) }
+    if p is .Groups { .. } || p == .Device || p == .Remote || p is .Tracks { .. } { return .None }
+    let items = s.items()
+    if items.is_empty() { return .None }
+    .Some(if s.nav.tab == .Shows { Page.Show { show: items[0] } } else { Page.Film { rec: items[0] } })
+}
+
+/// The film or series that is on the screen, beside a list or alone.
+fn State.detail_page(s: State) -> Option<Page> {
+    let p = s.nav.page()
+    if is_detail(p) { .Some(p) } else { s.beside() }
+}
+
+/// Fits the page to what is shown now: its season, what is like it, its place.
+fn State.settle(mut s: State) {
+    let now = s.detail_page()
+    if now == s.detailed { return }
+    s.detailed = now
+    s.places.insert(DETAIL, 0.0)
+    s.alike.strip.x = 0.0
+    if now is .Some(.Show { show }) {
+        let seasons = s.cat.seasons(show, s.hidden)
+        s.season = if next_up(s.cat, show, s.hidden, s.seen) is .Some(e) { s.season_of(show, e) } else { 0 }
+        s.seasons = Strip { x: 0.0, item: 108.0, gap: 8.0, pad: SIDE, count: seasons.len().to_u32() }
+    } else if now is .Some(.Film { rec }) {
+        let group = s.cat.items(s.cat.rec(rec).group)
+        let from: u64 = 0
+        while from < group.len() && group[from] != rec { from += 1 }
+        let items: Vec<u32> = []
+        for k in 1..std.num.min<u64>(21, group.len()) { items.push(group[(from + k) % group.len()]) }
+        s.alike.strip = Strip { x: 0.0, item: 108.0, gap: GAP, pad: SIDE, count: items.len().to_u32() }
+        s.alike.items = move items
+    }
+}
+
+fn State.season_of(s: State, show: u32, rec: u32) -> u32 {
+    for season in s.cat.seasons(show, s.hidden) { if s.cat.episodes(show, season, s.hidden).contains(rec) { return season } }
+    0
+}
+
+pub fn State.episodes_shown(s: State) -> Vec<u32> {
+    if s.detailed is .Some(.Show { show }) { s.cat.episodes(show, s.season, s.hidden) } else { [] }
+}
+
+const EPISODE_H: f32 = 84.0
+const STRIP_LINE_H: f32 = 64.0
+
+fn State.detail_w(s: State) -> f32 { if s.beside().is_some() { s.frame().detail_w - 24.0 } else { s.view_w } }
+
+/// Side by side with a list there is no status bar above it.
+fn State.detail_head_h(s: State) -> f32 {
+    // Alone on the screen, the way back and the device button lie over its upper edge.
+    448.0 + if s.beside().is_some() { 0.0 } else { s.edges.top + 44.0 }
+}
+
+/// Line 0 is the picture, the name and the buttons; line 1 the seasons or what is like this film; then episodes.
+fn State.detail_ladder(s: State) -> Ladder {
+    let l = Ladder.new()
+    l.add(s.detail_head_h())
+    if s.detailed is .Some(.Show { .. }) {
+        l.add(STRIP_LINE_H)
+        for e in s.episodes_shown() { let _ = e
+            l.add(EPISODE_H) }
+    } else if s.alike.strip.count > 0 { l.add(HEAD_H + 162.0 + SIDE) }
+    l
+}
+
+fn State.fetch_detail(mut s: State) needs { Shell } {
+    let .Some(page) = s.detailed else { return }
+    match page {
+        .Film { rec } => {
+            s.need(rec, .Tall)
+            let (first, end) = s.alike.strip.window(s.detail_w())
+            for i in first..end { s.need(s.alike.items[i.to_u64()], .Tall) }
+        }
+        .Show { show } => {
+            s.need(s.show_picture(show), .Tall)
+            let at = s.detail_ladder().window(s.y_of(DETAIL), s.room(DETAIL))
+            let all = s.episodes_shown()
+            for i in at.first..at.end { if i >= 2 { s.need(all[i - 2], .Wide) } }
+        }
+        _ => {}
+    }
+}
+
+fn detail(s: State, mut v: ui.View<Msg>) {
+    let .Some(page) = s.detailed else { return }
+    let w = s.detail_w()
+    let at = s.detail_ladder().window(s.y_of(DETAIL), s.room(DETAIL))
+    let all = s.episodes_shown()
+    v.list("detail", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            if i == 0 { detail_head(s, mut v, page, w) }
+            else if i > 1 { episode(s, mut v, i, all[i - 2]) }
+            else if page is .Show { show } { season_line(s, mut v, show, w) }
+            else { alike_line(s, mut v, w) }
+        }
+    }
+}
+
+priv fn detail_head(s: State, mut v: ui.View<Msg>, page: Page, w: f32) {
+    let h = s.detail_head_h()
+    let clip = v.style(ui.Style { clip_children: true })
+    let (rec, name, about) = match page {
+        .Show { show } => (s.show_picture(show), s.show_name(show), "${s.cat.seasons(show, s.hidden).len()} sezon, ${s.cat.show(show).episodes} bölüm")
+        .Film { rec } => (rec, s.cat.name(rec).to_owned(), s.about(rec))
+        _ => (liste.NONE, "", "")
+    }
+    let next: Option<u32> = if page is .Show { show } { next_up(s.cat, show, s.hidden, s.seen) } else { .Some(rec) }
+    v.stack_ix(0, ui.Box { h: .Fixed(h), style: clip }) { mut v =>
+        ground_picture(s, mut v, rec, w, h, if s.beside().is_some() { raised() } else { ground() })
+        let pad = ui.Insets { left: SIDE, top: h - 436.0, right: SIDE, bottom: 0.0 }
+        v.col("front", ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad }) { mut v =>
+            picture(s, mut v, rec, .Tall, 150.0, 225.0, "")
+            let words_box = v.style(ui.Style { clip_children: true })
+            v.col("words", ui.Box { h: .Fixed(104.0), gap: 4.0, align: .Center, justify: .Center, style: words_box }) { mut v =>
+                let big = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(if name.len() > 40 { 21.0 } else { 27.0 }, TITLE, .Center) })
+                let quiet = v.style(ui.Style { color: .Some(muted()), font: ui.Font.aligned(15.0, REGULAR, .Center) })
+                v.text("name", lines_of(name, w - 2.0 * SIDE, if name.len() > 40 { 21.0 } else { 26.0 }, 3), big)
+                v.describe_heading()
+                v.text("about", about, quiet)
+            }
+            // On a wide page a button from edge to edge looks like a bar.
+            v.row("buttons", ui.Box { w: .Fixed(std.num.min<f32>(w - 2.0 * SIDE, 460.0)), h: .Hug, gap: 10.0 }) { mut v =>
+                if next is .Some(e) { v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => play_button(s, mut v, e, page) } }
+                if rec != liste.NONE { list_button(s, mut v, rec, false) }
+            }
+        }
+    }
+}
+
+priv fn play_button(s: State, mut v: ui.View<Msg>, rec: u32, page: Page) {
+    let half = s.begun(rec)
+    let number = liste.split(s.cat.name(rec)).number
+    let say = if page is .Film { .. } { if half { "Devam et" } else { "Oynat" } }
+        else if number is .Some(n) { if half { "$n. bölüme devam et" } else { "$n. bölümü oynat" } }
+        else if half { "Devam et" } else { "Oynat" }
+    let back = v.style(ui.Style { bg: .Some(ink()), pressed_bg: .Some(muted()), radius: 10.0 })
+    v.row("play", ui.Box { h: .Fixed(50.0), align: .Center, justify: .Center, gap: 8.0, style: back }) { mut v =>
+        v.on_click(.Play { rec })
+        icon(mut v, "icon", .Play, 20.0, ground())
+        let bold = v.style(words(17.0, SEMIBOLD, ground()))
+        v.text("say", say, bold)
+    }
+}
+
+priv fn season_line(s: State, mut v: ui.View<Msg>, show: u32, w: f32) {
+    let all = s.cat.seasons(show, s.hidden)
+    v.col_ix(1, ui.Box { h: .Fixed(STRIP_LINE_H), justify: .Center }) { mut v =>
+        s.seasons.show(mut v, "seasons", w, PILL_H) { mut v, i =>
+            let n = all[i.to_u64()]
+            pill(mut v, 0, if n == 0 { "Bölümler" } else { "$n. sezon" }, 108.0, n == s.season, .Season { season: n })
+        }
+    }
+}
+
+priv fn episode(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32) {
+    let press = v.style(ui.Style { pressed_bg: .Some(raised_more()) })
+    v.row_ix(ix, ui.Box { h: .Fixed(EPISODE_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
+        v.on_click(.Play { rec })
+        let seen = s.seen.lookup(rec)
+        v.stack("still", ui.Box { w: .Fixed(124.0), h: .Fixed(70.0) }) { mut v =>
+            picture(s, mut v, rec, .Wide, 124.0, 70.0, "")
+            if seen is .Some(w) { if !w.done && w.dur > 0 { v.col("at", ui.Box { h: .Fixed(70.0), justify: .End, pad: ui.Insets.xy(7.0, 6.0) }) { mut v => progress(mut v, 110.0, w.pos.to_f32() / w.dur.to_f32()) } } }
+        }
+        let clip = v.style(ui.Style { clip_children: true })
+        v.col("words", ui.Box { h: .Fixed(66.0), gap: 2.0, justify: .Center, style: clip }) { mut v =>
+            let bold = v.style(words(15.0, SEMIBOLD, ink()))
+            v.text("name", episode_name(s.cat.name(rec)), bold)
+            if seen is .Some(w) {
+                let quiet = v.style(words(13.0, REGULAR, muted()))
+                if w.done { v.text("state", "İzlendi", quiet) }
+                else if w.dur > w.pos { v.text("state", left_text(w), quiet) }
+            }
+        }
+        if seen is .Some(w) { if w.done { icon(mut v, "done", .Check, 20.0, amber()) } }
+    }
+}
+
+/// How far something is, as a line.
+fn progress(mut v: ui.View<Msg>, w: f32, part: f32) {
+    let back = v.style(ui.Style { bg: .Some(ink().with_alpha(0.3)), radius: 1.5 })
+    let done = v.style(ui.Style { bg: .Some(amber()), radius: 1.5 })
+    v.row("progress", ui.Box { w: .Fixed(w), h: .Fixed(3.0), style: back }) { mut v =>
+        v.rect("done", ui.Box { w: .Fixed(w * std.num.clamp<f32>(part, 0.0, 1.0)), h: .Fixed(3.0), style: done })
+    }
+}
+
+priv fn alike_line(s: State, mut v: ui.View<Msg>, w: f32) {
+    v.col_ix(1, ui.Box { h: .Fixed(HEAD_H + 162.0 + SIDE) }) { mut v =>
+        let big = v.style(words(20.0, TITLE, ink()))
+        v.row("head", ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            v.text("name", "Benzerleri", big)
+            v.describe_heading()
+        }
+        s.alike.strip.show(mut v, "alike", w, 162.0) { mut v, i =>
+            let rec = s.alike.items[i.to_u64()]
+            v.on_click(.Film { rec })
+            picture(s, mut v, rec, .Tall, 108.0, 162.0, "")
+        }
+    }
+}

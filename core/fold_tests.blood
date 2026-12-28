@@ -1,0 +1,20 @@
+namespace liste
+
+fn folded(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    fold(s, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "fold_turkish" {
+    assert folded("MAHKÛM İĞNE ışık Şöför") == "mahkum igne isik sofor"
+    assert folded("i̇Ş") == "is"
+}
+
+test "fold_neighbours" {
+    assert folded("ČEKIĆ Žena Élan") == "cekic zena elan"
+}
+
+test "fold_keeps_other_scripts" {
+    assert folded("Кино 日本 🎬") == "Кино 日本 🎬"
+}

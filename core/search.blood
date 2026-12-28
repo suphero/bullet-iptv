@@ -1,0 +1,133 @@
+namespace liste
+
+/// What a search found, best first. The totals count what the limit left out.
+pub struct Found {
+    pub live: Vec<u32>
+    pub films: Vec<u32>
+    pub shows: Vec<u32>
+    pub live_total: u32
+    pub film_total: u32
+    pub show_total: u32
+}
+
+pub fn Found.new() -> Found { Found { live: [], films: [], shows: [], live_total: 0, film_total: 0, show_total: 0 } }
+
+/// Results of each kind at most.
+pub const FOUND_LIMIT: u64 = 200
+
+// The query, folded, with single spaces; each word once.
+struct Asked { text: std.bytes.Bytes, words: Vec<Piece>, longest: Piece }
+
+fn asked(q: str) -> Asked {
+    let raw = std.bytes.Bytes.new()
+    fold(q, mut raw)
+    let a = Asked { text: std.bytes.Bytes.new(), words: [], longest: Piece.none() }
+    let i: u64 = 0
+    while i < raw.len() {
+        while i < raw.len() && raw.view_of()[i] <= ' ' { i += 1 }
+        let from = i
+        while i < raw.len() && raw.view_of()[i] > ' ' { i += 1 }
+        if i == from { break }
+        if a.text.len() > 0 { a.text.push_byte(' ') }
+        let w = Piece { from: a.text.len(), to: a.text.len() + i - from }
+        a.text.push_bytes(raw.view_of()[from..i])
+        let known = false
+        for k in 0..a.words.len() {
+            if same(a.text.view_of()[a.words[k].from..a.words[k].to], a.text.view_of()[w.from..w.to]) { known = true }
+        }
+        if !known { a.words.push(w) }
+        if w.to - w.from > a.longest.to - a.longest.from { a.longest = w }
+    }
+    a
+}
+
+const NO_MATCH: u64 = 9
+
+// 0: the name begins with the query, 1: the first word begins a word of the name, 2: inside words only.
+fn quality(d: [u8], from: u64, to: u64, a: Asked) -> u64 {
+    let t = a.text.view_of()
+    for k in 0..a.words.len() {
+        if std.bytes.find(d, from, to, t[a.words[k].from..a.words[k].to]) == to { return NO_MATCH }
+    }
+    if starts(d, from, to, t) { return 0 }
+    let w = t[a.words[0].from..a.words[0].to]
+    let at = std.bytes.find(d, from, to, w)
+    while at < to {
+        if at == from || !wordy(d[at - 1]) { return 1 }
+        at = std.bytes.find(d, at + 1, to, w)
+    }
+    2
+}
+
+// Up to FOUND_LIMIT items of each quality.
+struct Heap { by: Vec<Vec<u32>>, total: u32 }
+
+fn Heap.new() -> Heap { Heap { by: [[], [], [], []], total: 0 } }
+
+fn Heap.add(mut h: Heap, quality: u64, item: u32) {
+    h.total += 1
+    if h.by[quality].len() < FOUND_LIMIT { h.by[quality].push(item) }
+}
+
+fn Heap.pour(h: Heap, mut out: Vec<u32>) {
+    out.clear()
+    for q in 0..h.by.len() {
+        for i in 0..h.by[q].len() { if out.len() < FOUND_LIMIT { out.push(h.by[q][i]) } }
+    }
+}
+
+fn Catalog.shown(c: Catalog, s: u64, h: Hidden) -> bool {
+    for i in 0..c.shows_[s].groups.len() { if !h.has(c.shows_[s].groups[i]) { return true } }
+    false
+}
+
+/// Finds the names that hold every word of q. out is filled anew; keep it between searches.
+pub fn Catalog.search(c: Catalog, q: str, h: Hidden, mut out: Found) {
+    let live = Heap.new()
+    let films = Heap.new()
+    let shows = Heap.new()
+    let a = asked(q)
+    if a.words.len() > 0 {
+        let taken = Vec.filled<bool>(c.shows_.len(), false)
+        let titles = c.show_folds.view_of()
+        for s in 0..c.shows_.len() {
+            let m = quality(titles, c.shows_[s].fold_at.to_u64(), c.shows_[s].fold_to.to_u64(), a)
+            if m != NO_MATCH && c.shown(s, h) {
+                taken[s] = true
+                shows.add(m, s.to_u32())
+            }
+        }
+        // Jump from one place of the longest word to the next; names lie one after the other.
+        let d = c.folded.view_of()
+        let w = a.text.view_of()[a.longest.from..a.longest.to]
+        let r: u64 = 0
+        let at = std.bytes.find(d, 0, d.len(), w)
+        while at < d.len() {
+            while c.recs[r].fold_at.to_u64() + c.recs[r].fold_len.to_u64() <= at { r += 1 }
+            let x = c.recs[r]
+            let from = x.fold_at.to_u64()
+            let to = from + x.fold_len.to_u64()
+            let old = x.kind == .Episode && taken[c.show_[r].to_u64()]
+            if !old && !h.has(x.group) {
+                let m = quality(d, from, to, a)
+                if m != NO_MATCH {
+                    match x.kind {
+                        .Live => live.add(m, r.to_u32())
+                        .Film => films.add(m, r.to_u32())
+                        .Episode => {
+                            taken[c.show_[r].to_u64()] = true
+                            shows.add(3, c.show_[r])
+                        }
+                    }
+                }
+            }
+            at = std.bytes.find(d, to, d.len(), w)
+        }
+    }
+    live.pour(mut out.live)
+    films.pour(mut out.films)
+    shows.pour(mut out.shows)
+    out.live_total = live.total
+    out.film_total = films.total
+    out.show_total = shows.total
+}

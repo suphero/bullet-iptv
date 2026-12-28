@@ -1,0 +1,55 @@
+/// Where things go. Only the width decides, never the kind of device.
+namespace phoneapp
+
+pub fn columns(w: f32) -> u32 { if w < 600.0 { 1 } else if w < 1000.0 { 2 } else { 3 } }
+
+/// How many posters fit side by side in `room`, and how wide each is so that nothing is left over.
+pub fn posters(room: f32) -> (u32, f32) {
+    let least = if room < 450.0 { 104.0 } else { 140.0 }
+    let n = std.num.max<u32>(1, ((room + GAP) / (least + GAP)).to_u32())
+    (n, (room + GAP) / n.to_f32() - GAP)
+}
+
+/// The parts of the screen. `main` lies between the groups and the detail.
+@derive(Copy)
+pub struct Frame {
+    pub cols: u32
+    pub tabs_below: bool
+    pub groups_w: f32
+    pub detail_w: f32
+    pub main: ui.Rect
+}
+
+pub const BAR_H: f32 = 60.0
+pub const TABS_H: f32 = 62.0
+
+pub fn frame(w: f32, h: f32, e: ui.Insets) -> Frame {
+    let cols = columns(w)
+    let groups_w: f32 = if cols == 1 { 0.0 } else { 224.0 }
+    let detail_w: f32 = if cols == 3 { std.num.clamp<f32>(w * 0.31, 350.0, 460.0) } else { 0.0 }
+    let top = e.top + BAR_H
+    let below = e.bottom + if cols == 1 { TABS_H } else { 0.0 }
+    let main = ui.Rect.new(e.left + groups_w, top, std.num.max<f32>(0.0, w - e.left - e.right - groups_w - detail_w), std.num.max<f32>(0.0, h - top - below))
+    Frame { cols, tabs_below: cols == 1, groups_w, detail_w, main }
+}
+
+/// A width of at most `wish` that leaves the usual space at both sides.
+fn State.fit(s: State, wish: f32) -> f32 { std.num.min<f32>(s.view_w - 2.0 * SIDE, wish) }
+
+/// How much larger everything is drawn for the system's letters, `percent` of the usual, on a window whose shorter side is `side`.
+pub fn zoom(percent: u32, side: f32) -> f32 {
+    let wish = std.num.clamp<u32>(percent, 100, 160).to_f32() / 100.0
+    std.num.max<f32>(1.0, std.num.min<f32>(wish, side / 290.0))
+}
+
+/// `name` cut to what surely fits into `lines` lines of `size` letters on `w`; a line may break early at a word.
+fn lines_of(name: str, w: f32, size: f32, lines: u32) -> str {
+    let per_line = std.num.max<f32>(8.0, w / (size * 0.56) - 2.0)
+    short(name, (per_line * lines.to_f32()).to_u64())
+}
+
+/// The search line among the tabs: what the four tabs, the gear and the device leave, 290 at most, at least the glass alone.
+fn search_w(view_w: f32) -> f32 { std.num.clamp<f32>(view_w - 640.0, 44.0, 290.0) }
+
+/// What the glass buttons beside a page's name take. They keep their size when the page is drawn larger, which shows as a page narrower than any phone.
+fn tools_w(gear: bool, view_w: f32) -> f32 { (if gear { 204.0 } else { 152.0 }) * std.num.min<f32>(1.0, view_w / 360.0) }

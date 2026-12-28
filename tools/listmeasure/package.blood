@@ -1,0 +1,6 @@
+Package {
+    name: "listmeasure"
+    version: "0.1.0"
+    deps: [Dep { name: "liste" }]
+    ffi: Ffi { symbols: ["measure_searches", "liste_index", "liste_count", "liste_judge"] }
+}

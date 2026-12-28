@@ -1,0 +1,167 @@
+namespace liste
+
+/// One series. poster is the first episode that has a picture, or NONE.
+pub struct Show {
+    pub title: str
+    pub year: u32
+    pub episodes: u32
+    pub poster: u32
+    pub groups: Vec<u32>
+    first: u32
+    fold_at: u32
+    fold_to: u32
+}
+
+// Finds the show of every episode and puts its episodes in playing order.
+fn join_shows(mut c: Catalog) {
+    let by_key: Map<str, u32> = Map.new()
+    let numbers = Vec.with_capacity<u32>(c.recs.len())
+    let last_name: Piece = Piece.none()
+    let last_year: u32 = 0
+    let last: u32 = NONE
+    for r in 0..c.recs.len() {
+        let x = c.recs[r]
+        if x.kind != .Episode {
+            c.seasons_.push(0)
+            c.show_.push(NONE)
+            numbers.push(NONE)
+            continue
+        }
+        let from = x.name_at.to_u64()
+        let t = cut(c.names[from..from + x.name_len.to_u64()])
+        let title = Piece { from: from, to: from + t.show }
+        // Neighbours usually belong to the same show.
+        if last == NONE || t.year != last_year || !same(c.names[title.from..title.to], c.names[last_name.from..last_name.to]) {
+            let key = std.bytes.Bytes.new()
+            fold(c.names[title.from..title.to], mut key)
+            let bare = key.len()
+            key.push_byte('|')
+            key.push_u64(t.year.to_u64())
+            let k = std.text.from_utf8_lossy(key.view_of())
+            if by_key.lookup(k) is .Some(s) { last = s } else {
+                last = c.shows_.len().to_u32()
+                by_key.insert(k, last)
+                let fold_at = c.show_folds.len()
+                c.show_folds.push_bytes(key.view_of()[0..bare])
+                c.shows_.push(Show { title: c.names[title.from..title.to].clone(), year: t.year, episodes: 0, poster: NONE, groups: [], first: 0, fold_at: fold_at.to_u32(), fold_to: c.show_folds.len().to_u32() })
+            }
+            last_name = title
+            last_year = t.year
+        }
+        let s = last.to_u64()
+        c.shows_[s].episodes += 1
+        if c.shows_[s].poster == NONE && x.logo_len > 0 { c.shows_[s].poster = r.to_u32() }
+        if !c.shows_[s].groups.contains(x.group) { c.shows_[s].groups.push(x.group) }
+        c.seasons_.push(t.season)
+        c.show_.push(last)
+        numbers.push(t.number)
+    }
+    let at: Vec<u32> = []
+    let sum: u32 = 0
+    for s in 0..c.shows_.len() {
+        c.shows_[s].first = sum
+        at.push(sum)
+        sum += c.shows_[s].episodes
+    }
+    c.eps = Vec.filled<u32>(sum.to_u64(), 0)
+    for r in 0..c.recs.len() {
+        if c.show_[r] == NONE { continue }
+        let s = c.show_[r].to_u64()
+        c.eps[at[s].to_u64()] = r.to_u32()
+        at[s] += 1
+    }
+    c.numbers_ = numbers
+    for s in 0..c.shows_.len() { order(mut c, s) }
+}
+
+// By season; inside a season by number when every episode has one, otherwise as in the list.
+fn order(mut c: Catalog, s: u64) {
+    let from = c.shows_[s].first.to_u64()
+    let to = from + c.shows_[s].episodes.to_u64()
+    let keys: Vec<u64> = []
+    let bare: Vec<u32> = []
+    for i in from..to {
+        let r = c.eps[i].to_u64()
+        if c.numbers_[r] == NONE && !bare.contains(c.seasons_[r]) { bare.push(c.seasons_[r]) }
+    }
+    for i in from..to {
+        let r = c.eps[i].to_u64()
+        if bare.contains(c.seasons_[r]) { c.numbers_[r] = NONE }
+        let n = if c.numbers_[r] == NONE { 0 } else { c.numbers_[r] }
+        // 10 bits of season, 17 of number, 32 of place in the list
+        keys.push((c.seasons_[r].to_u64() << 49) | (n.to_u64() << 32) | r)
+    }
+    keys.sort()
+    for i in 0..keys.len() { c.eps[from + i] = (keys[i] & 0xFFFFFFFF).to_u32() }
+}
+
+pub fn Catalog.show_count(c: Catalog) -> u64 { c.shows_.len() }
+
+pub fn Catalog.show(c: Catalog, s: u32) -> view Show { c.shows_[s.to_u64()] }
+
+pub fn Catalog.show_of(c: Catalog, r: u32) -> Option<u32> {
+    if c.show_[r.to_u64()] == NONE { .None } else { .Some(c.show_[r.to_u64()]) }
+}
+
+fn Catalog.all_episodes(c: Catalog, s: u32) -> [u32] {
+    let from = c.shows_[s.to_u64()].first.to_u64()
+    c.eps[from..from + c.shows_[s.to_u64()].episodes.to_u64()]
+}
+
+/// Seasons with an episode in a group that is not hidden.
+pub fn Catalog.seasons(c: Catalog, s: u32, h: Hidden) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let e = c.all_episodes(s)
+    for i in 0..e.len() {
+        let r = e[i].to_u64()
+        if h.has(c.recs[r].group) { continue }
+        if out.len() == 0 || out[out.len() - 1] != c.seasons_[r] { out.push(c.seasons_[r]) }
+    }
+    out
+}
+
+pub fn Catalog.episodes(c: Catalog, s: u32, season: u32, h: Hidden) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let e = c.all_episodes(s)
+    for i in 0..e.len() {
+        let r = e[i].to_u64()
+        if c.seasons_[r] == season && !h.has(c.recs[r].group) { out.push(e[i]) }
+    }
+    out
+}
+
+/// The episode that follows, over the end of a season too. A show may be in several groups: the same
+/// episode is never played again from another one, and this episode's own group is preferred.
+pub fn Catalog.after(c: Catalog, r: u32, h: Hidden) -> Option<u32> {
+    if c.show_[r.to_u64()] == NONE { return .None }
+    let e = c.all_episodes(c.show_[r.to_u64()])
+    let group = c.recs[r.to_u64()].group
+    let season = c.seasons_[r.to_u64()]
+    let number = c.numbers_[r.to_u64()]
+    let next: u32 = NONE
+    let passed = false
+    for i in 0..e.len() {
+        let k = e[i].to_u64()
+        if e[i] == r {
+            passed = true
+            continue
+        }
+        let own = c.recs[k].group == group
+        if !passed || h.has(c.recs[k].group) { continue }
+        if c.seasons_[k] == season {
+            // Without numbers, another group's episodes cannot be told from the ones already seen.
+            if number == NONE && !own { continue }
+            if number != NONE && c.numbers_[k] == number { continue }
+        }
+        if next == NONE {
+            if own { return .Some(e[i]) }
+            next = e[i]
+            continue
+        }
+        // Only what could stand in for the one found: the same number, or any start of a season without numbers.
+        let n = next.to_u64()
+        if c.seasons_[k] != c.seasons_[n] || c.numbers_[k] != c.numbers_[n] { break }
+        if own { return .Some(e[i]) }
+    }
+    if next == NONE { .None } else { .Some(next) }
+}

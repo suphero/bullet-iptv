@@ -1,0 +1,322 @@
+/// What the devices of the house have in common: favourites, groups shown or hidden on purpose, the last channels, and
+/// how far things were watched. The box keeps the house's copy; this phone keeps its own, shows a change at once, and
+/// tells the box when it can. docs/protocol.md has the language.
+namespace phoneapp
+
+/// `at` is the time of day in milliseconds, so that two devices can tell whose place is the later one.
+pub struct Place { pub pos: u64 = 0, pub dur: u64 = 0, pub at: u64 = 0 }
+
+@derive(Copy, Eq)
+pub enum What { Fav, Hide, Place, Seen }
+
+/// Something the box has not confirmed yet. A later change of the same thing takes its place.
+pub struct Change { pub what: What, pub kind: u32, pub key: str, pub on: bool }
+
+pub struct Wish { pub kind: u32, pub name: str, pub on: bool }
+
+pub struct House {
+    /// Keys, the newest first.
+    pub favs: Vec<str> = []
+    pub recents: Vec<str> = []
+    pub wishes: Vec<Wish> = []
+    pub places: Map<str, Place>
+    /// This phone left the box, and whether the TV played then.
+    pub away: bool = false
+    /// The Chromecast chosen on this phone. No id: none.
+    pub cast: CastSpot = CastSpot { id: "", name: "" }
+    pub tv_on: bool = false
+    /// How large subtitles are on this phone: 0, 1 or 2.
+    pub size: u32 = 1
+    pub changes: Vec<Change> = []
+    /// Up to which of the box's places this phone has heard, and of which box.
+    pub since: u64 = 0
+    box: str = ""
+    /// Numbers of the commands sent for the house; the last one carries `changes[0]` when `sending`.
+    asked: Vec<u32> = []
+    sending: Option<u32> = .None
+    under: Vec<Change> = []
+    /// The box is older than this and does not know these commands.
+    deaf: bool = false
+    pub list: Renew
+    dirty: bool = false
+    saved_at: Option<u64> = .None
+}
+
+const RECENTS: u64 = 50
+const PLACES: u64 = 2000
+const SAVE_MS: u64 = 10000
+
+pub fn House.new() -> House { House { places: Map.new(), list: Renew {} } }
+
+priv fn without(all: Vec<str>, key: str) -> Vec<str> { all.filter { x => x != key } }
+
+priv fn first(mut all: Vec<str>, key: str, most: u64) {
+    let rest = without(all, key)
+    all.clear()
+    all.push(key.clone())
+    for x in rest { if all.len() < most { all.push(x.clone()) } }
+}
+
+pub fn House.is_fav(h: House, key: str) -> bool { h.favs.contains(key) }
+
+pub fn House.fav(mut h: House, key: str, on: bool) {
+    h.put_fav(key, on)
+    h.note(Change { what: .Fav, kind: 0, key: key.clone(), on })
+}
+
+priv fn House.put_fav(mut h: House, key: str, on: bool) {
+    if on { first(mut h.favs, key, 2000) } else { h.favs = without(h.favs, key) }
+}
+
+pub fn House.wish(h: House, kind: u32, name: str) -> Option<bool> {
+    for w in h.wishes { if w.kind == kind && w.name == name { return .Some(w.on) } }
+    .None
+}
+
+pub fn House.hide(mut h: House, kind: u32, names: [str], on: bool) {
+    for n in names {
+        h.put_wish(kind, n, on)
+        h.note(Change { what: .Hide, kind, key: n.clone(), on })
+    }
+}
+
+priv fn House.put_wish(mut h: House, kind: u32, name: str, on: bool) {
+    for i in 0..h.wishes.len() {
+        if h.wishes[i].kind == kind && h.wishes[i].name == name {
+            h.wishes[i].on = on
+            return
+        }
+    }
+    h.wishes.push(Wish { kind, name: name.clone(), on })
+}
+
+/// A channel that was watched on this phone.
+pub fn House.seen(mut h: House, key: str) {
+    if !h.recents.is_empty() && h.recents[0] == key { return }
+    first(mut h.recents, key, RECENTS)
+    h.note(Change { what: .Seen, kind: 0, key: key.clone(), on: true })
+}
+
+/// Off the recent channels; without a key, all of them. What waits to be told about the same channels is out of date with that.
+pub fn House.unseen(mut h: House, key: str) {
+    h.off_recents(key)
+    let busy = if h.sending.is_some() { h.under.len() } else { 0 }
+    let left: Vec<Change> = []
+    for i in 0..h.changes.len() {
+        let c = h.changes[i].clone()
+        if i < busy || c.what != .Seen || (!key.is_empty() && c.key != key) { left.push(move c) }
+    }
+    h.changes = move left
+    h.dirty = true
+    h.changes.push(Change { what: .Seen, kind: 0, key: key.clone(), on: false })
+}
+
+priv fn House.off_recents(mut h: House, key: str) { h.recents = if key.is_empty() { [] } else { without(h.recents, key) } }
+
+pub fn House.place(mut h: House, key: str, pos: u64, dur: u64, at: u64) {
+    h.places.insert(key.clone(), Place { pos, dur, at })
+    h.note(Change { what: .Place, kind: 0, key: key.clone(), on: true })
+}
+
+priv fn House.note(mut h: House, move c: Change) {
+    h.dirty = true
+    for i in 0..h.changes.len() {
+        if h.changes[i].what == c.what && h.changes[i].kind == c.kind && h.changes[i].key == c.key {
+            // The one under way is answered for its old value: the new one goes after it.
+            if i < h.under.len() && h.sending.is_some() && (c.what != .Seen || h.changes[i].on != c.on) { continue }
+            h.changes[i].on = c.on
+            return
+        }
+    }
+    h.changes.push(move c)
+}
+
+/// The change is done: the first of its kind goes. A later one of the same thing stays.
+fn House.drop_first(mut h: House, c: Change) {
+    h.dirty = true
+    for i in 0..h.changes.len() {
+        if h.changes[i].what == c.what && h.changes[i].kind == c.kind && h.changes[i].key == c.key {
+            let _ = h.changes.remove(i) catch { _ => return }
+            return
+        }
+    }
+}
+
+fn House.wish_text(h: House) -> str {
+    let out = ""
+    for w in h.wishes { out.push("${w.kind}${w.on}${w.name}\n") }
+    out
+}
+
+/// Everything there is, for a box that has never heard of it. The oldest first, so that the order stays.
+pub fn House.offer_all(mut h: House) {
+    h.changes.clear()
+    h.sending = .None
+    h.since = 0
+    for i in 0..h.favs.len() { h.changes.push(Change { what: .Fav, kind: 0, key: h.favs[h.favs.len() - 1 - i].clone(), on: true }) }
+    for w in h.wishes { h.changes.push(Change { what: .Hide, kind: w.kind, key: w.name.clone(), on: w.on }) }
+    for i in 0..h.recents.len() { h.changes.push(Change { what: .Seen, kind: 0, key: h.recents[h.recents.len() - 1 - i].clone(), on: true }) }
+    for k in h.places.keys_view() { h.changes.push(Change { what: .Place, kind: 0, key: k.clone(), on: true }) }
+    h.dirty = true
+}
+
+/// The command that carries a change: its name and its fields.
+fn House.say(h: House, c: Change) -> (str, str) {
+    let key = std.json.encode<str>(c.key)
+    match c.what {
+        .Fav => ("fav", ",\"key\":$key,\"on\":${c.on}")
+        .Hide => ("hide", ",\"kind\":${c.kind},\"names\":[$key],\"on\":${c.on}")
+        .Seen => (if c.on { "seen" } else { "unseen" }, ",\"key\":$key")
+        .Place => {
+            let p = h.places.lookup(c.key) ?? Place {}
+            ("place", ",\"key\":$key,\"pos\":${p.pos},\"dur\":${p.dur},\"at\":${p.at}")
+        }
+    }
+}
+
+/// The box's word on favourites, groups and channels. Changes it has not heard of stay on top.
+/// True when anything is different now.
+pub fn House.take_shared(mut h: House, text: str) -> bool {
+    let new = read_shared(text) catch { _ => return false }
+    let before = h.shape()
+    h.favs = new.favs.clone()
+    h.recents = new.recents.clone()
+    h.wishes = new.wishes.clone()
+    for i in 0..h.changes.len() {
+        let c = h.changes[i].clone()
+        match c.what {
+            .Fav => { h.put_fav(c.key, c.on) }
+            .Hide => { h.put_wish(c.kind, c.key, c.on) }
+            .Seen => { if c.on { first(mut h.recents, c.key, RECENTS) } else { h.off_recents(c.key) } }
+            .Place => {}
+        }
+    }
+    let changed = h.shape() != before
+    if changed { h.dirty = true }
+    changed
+}
+
+/// Favourites, channels and groups as one text, to see whether they are the same.
+priv fn House.shape(h: House) -> str {
+    let out = std.json.encode<Vec<str>>(h.favs)
+    out.push(std.json.encode<Vec<str>>(h.recents))
+    out.push(h.wish_text())
+    out
+}
+
+pub fn House.take_places(mut h: House, text: str) -> bool {
+    let new = read_places(text) catch { _ => return false }
+    let changed = false
+    for p in new {
+        if p.rev > h.since {
+            h.since = p.rev
+            h.dirty = true
+        }
+        let own = h.places.lookup(p.key)
+        if own is .Some(o) { if o.at >= p.it.at { continue } }
+        h.places.insert(p.key.clone(), p.it.clone())
+        h.changes = h.changes.filter { c => c.what != .Place || c.key != p.key }
+        changed = true
+    }
+    changed
+}
+
+/// The box sends its places in pages.
+fn more_places(text: str) -> bool {
+    std.json.Cursor.new(std.bytes.of_str(text)).bool_or("more", false) catch { _ => false }
+}
+
+struct BoxPlace { key: str, it: Place, rev: u64 }
+
+priv fn read_places(text: str) -> Vec<BoxPlace> fails { std.json.Bad } {
+    let out: Vec<BoxPlace> = []
+    let .Some(all) = std.json.Cursor.new(std.bytes.of_str(text)).opt_field("all")? else { return out }
+    let list = all
+    while list.next_elem()? is .Some(p) {
+        let at = p.u64_or("at", 0)?
+        out.push(BoxPlace { key: p.str_or("key", "")?, it: Place { pos: p.u64_or("pos", 0)?, dur: p.u64_or("dur", 0)?, at }, rev: p.u64_or("rev", at)? })
+    }
+    out
+}
+
+priv fn texts(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let .Some(all) = c.opt_field(key)? else { return out }
+    let list = all
+    while list.next_elem()? is .Some(t) { out.push(t.as_str()?) }
+    out
+}
+
+priv fn read_shared(text: str) -> House fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let h = House.new()
+    h.favs = texts(c, "fav")?
+    h.recents = texts(c, "recent")?
+    let .Some(all) = c.opt_field("hidden")? else { return h }
+    let list = all
+    while list.next_elem()? is .Some(w) {
+        h.wishes.push(Wish { kind: w.u64_or("kind", 0)?.to_u32(), name: w.str_or("name", "")?, on: w.bool_or("on", true)? })
+    }
+    h
+}
+
+/// For this phone's own file.
+pub fn House.write(h: House) -> str {
+    let out = "{\"box\":${std.json.encode<str>(h.box)},\"since\":${h.since},\"away\":${h.away},\"cast\":${std.json.encode<str>(h.cast.id)},\"cast_name\":${std.json.encode<str>(h.cast.name)},\"tv_on\":${h.tv_on},\"size\":${h.size},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":["
+    for i in 0..h.wishes.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
+    }
+    out.push("],\"all\":[")
+    let keys = h.places.keys_view()
+    let all = h.places.values_view()
+    let oldest = if keys.len() > PLACES { kept_from(all) } else { 0 }
+    let some = false
+    for i in 0..keys.len() {
+        if all[i].at < oldest { continue }
+        if some { out.push(",") }
+        some = true
+        out.push("{\"key\":${std.json.encode<str>(keys[i])},\"pos\":${all[i].pos},\"dur\":${all[i].dur},\"at\":${all[i].at}}")
+    }
+    out.push("],\"changes\":[")
+    for i in 0..h.changes.len() {
+        let c = h.changes[i].clone()
+        let what: u32 = match c.what { .Fav => 0, .Hide => 1, .Place => 2, .Seen => 3 }
+        if i > 0 { out.push(",") }
+        out.push("{\"what\":$what,\"kind\":${c.kind},\"key\":${std.json.encode<str>(c.key)},\"on\":${c.on}}")
+    }
+    out.push("],\"list\":${h.list.text()}}")
+    out
+}
+
+/// The time from which on places are kept.
+priv fn kept_from(all: [Place]) -> u64 {
+    let times: Vec<u64> = []
+    for p in all { times.push(p.at) }
+    times.sort()
+    times[times.len() - PLACES]
+}
+
+pub fn House.read(text: str) -> House { read_house(text) catch { _ => House.new() } }
+
+priv fn read_house(text: str) -> House fails { std.json.Bad } {
+    if text.is_empty() { return House.new() }
+    let h = read_shared(text)?
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    h.box = c.str_or("box", "")?
+    for p in read_places(text)? { h.places.insert(p.key.clone(), p.it.clone()) }
+    h.since = c.u64_or("since", 0)?
+    h.away = c.bool_or("away", false)?
+    h.cast = CastSpot { id: c.str_or("cast", "")?, name: c.str_or("cast_name", "")? }
+    h.tv_on = c.bool_or("tv_on", false)?
+    h.size = std.num.min<u64>(c.u64_or("size", 1)?, 2).to_u32()
+    if c.opt_field("list")? is .Some(l) { h.list = Renew.of(l)? }
+    let .Some(all) = c.opt_field("changes")? else { return h }
+    let list = all
+    while list.next_elem()? is .Some(x) {
+        let n = x.u64_or("what", 0)?
+        let what: What = if n == 0 { .Fav } else if n == 1 { .Hide } else if n == 2 { .Place } else { .Seen }
+        h.changes.push(Change { what, kind: x.u64_or("kind", 0)?.to_u32(), key: x.str_or("key", "")?, on: x.bool_or("on", true)? })
+    }
+    h
+}

@@ -1,0 +1,39 @@
+namespace phoneapp
+
+fn mouse(mut s: State, kind: u32, mods: u32, x: f32, y: f32) {
+    let _ = s.sense(ui.engine.HostEvent { kind, mods, a: std.f32.to_i32(x * 16.0), b: std.f32.to_i32(y * 16.0), t_ns: 0 })
+}
+
+test "the_wheel_moves_a_sideways_row" {
+    let s = ready()
+    mouse(mut s, ui.engine.EV_MOVE, 0, 100.0, s.row_top(0) + 60.0)
+    mouse(mut s, ui.engine.EV_SCROLL, WHEEL_BEGINS, -12.0, 0.0)
+    mouse(mut s, ui.engine.EV_SCROLL, 0, -40.0, 0.0)
+    assert s.rows[0].strip.x == 40.0 && s.rows[1].strip.x == 0.0 && s.y_of(HOME) == 0.0
+    // What coasts goes on with the same row, wherever the pointer is by then.
+    mouse(mut s, ui.engine.EV_MOVE, 0, 100.0, s.row_top(1) + 60.0)
+    mouse(mut s, ui.engine.EV_SCROLL, COASTING << 19, -10.0, 0.0)
+    assert s.rows[0].strip.x == 50.0 && s.rows[1].strip.x == 0.0
+}
+
+test "a_new_turn_of_the_wheel_takes_what_is_under_the_pointer" {
+    let s = ready()
+    mouse(mut s, ui.engine.EV_MOVE, 0, 100.0, s.row_top(0) + 60.0)
+    mouse(mut s, ui.engine.EV_SCROLL, WHEEL_BEGINS, 0.0, -12.0)
+    mouse(mut s, ui.engine.EV_SCROLL, 0, 0.0, -30.0)
+    assert s.y_of(HOME) == 30.0
+    mouse(mut s, ui.engine.EV_MOVE, 0, 100.0, s.row_top(1) - s.y_of(HOME) + 60.0)
+    mouse(mut s, ui.engine.EV_SCROLL, WHEEL_BEGINS, -12.0, 0.0)
+    mouse(mut s, ui.engine.EV_SCROLL, 0, -20.0, 0.0)
+    assert s.rows[0].strip.x == 0.0 && s.y_of(HOME) == 30.0
+}
+
+test "a_mac_is_neither_a_phone_nor_a_tablet" {
+    let s = wide(1180.0, 760.0)
+    s.framed([28])
+    assert s.where_now() == "Bu Mac'te" && s.edges.top == 28.0 && !s.floats()
+    s.framed([0]) // full screen has no title bar
+    assert s.edges.top == 0.0
+    s.resize(390.0, 700.0)
+    assert s.where_now() == "Bu Mac'te" && !s.floats()
+}

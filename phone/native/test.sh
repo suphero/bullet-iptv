@@ -1,0 +1,27 @@
+#!/bin/bash
+# The phones' own C, checked on the Mac with the address and undefined-behaviour sanitizers. Needs Homebrew's ffmpeg. usage: test.sh [name...]
+set -euo pipefail
+cd "$(dirname "$0")"; out=$(mktemp -d); trap 'rm -rf "$out"' EXIT; B=/opt/homebrew
+clips() { cd "$out"; F="ffmpeg -loglevel error -y"
+    $F -f lavfi -i testsrc2=s=1280x720:r=25:d=20 -f lavfi -i "sine=440:d=20:r=48000" -c:v libx264 -preset veryfast -b:v 2M -g 50 -bf 3 -c:a aac -ac 2 aac.mkv
+    for a in ac3 eac3 mp2; do $F -i aac.mkv -c:v copy -c:a $a $a.mkv & done; wait
+    $F -i aac.mkv -c:v copy -c:a ac3 -ac 6 ac351.mkv & $F -i aac.mkv -c:v copy -c:a ac3 -f mpegts live.ts & $F -i aac.mkv -c:v copy -c:a ac3 ac3.mp4 & $F -i aac.mkv -vn -c copy sound.mkv &
+    $F -i aac.mkv -c:v libx265 -preset ultrafast -x265-params log-level=none:keyint=50 -c:a copy hevc.mkv & $F -i aac.mkv -vf scale=624:352 -c:v mpeg4 -bf 2 -b:v 1M -g 60 -c:a mp3 old.avi & $F -i aac.mkv -t 2 -vf scale=3840:2160 -r 50 -c:v libx265 -preset ultrafast -x265-params log-level=none -an huge.mkv &
+    { $F -i aac.mkv -vf scale=1280:720,interlace=scan=tff -r 25 -c:v libx264 -preset veryfast -g 50 -flags +ildct+ilme -x264opts tff=1 -c:a mp2 woven.mkv; $F -i woven.mkv -c copy woven.ts; } &
+    $F -i aac.mkv -f lavfi -i sine=300:d=34:r=48000 -map 0:v -map 1:a -c:v copy -c:a ac3 longsound.mkv & $F -i aac.mkv -c copy -f matroska -live 1 pipe:1 | cat > notable.mkv &
+    $F -i aac.mkv -c copy -bsf:v h264_mp4toannexb h264.avi &
+    printf '1\n00:00:07,950 --> 00:00:09,000\nkenar\n\n' > edge.srt; $F -i aac.mkv -i edge.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur edge.mkv &
+    printf '1\n00:00:01,000 --> 00:00:02,000\n\xde\xfdk \xfd\xf0d\xfdr \xdd\xd0\n\n' > old.srt; $F -i aac.mkv -i old.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur old_words.mkv &
+    { $F -i ac3.mkv -t 8 -c copy -f mpegts j1.ts; $F -i ac3.mkv -t 8 -c copy -output_ts_offset 5000 -f mpegts j2.ts; $F -i ac3.mkv -t 8 -c copy -output_ts_offset 100 -f mpegts j3.ts; cat j1.ts j2.ts j3.ts > jumps.ts; } &
+    printf '1\n00:00:01,000 --> 00:00:02,000\nwell\n\n' > e.srt; printf '1\n00:00:01,000 --> 00:00:02,000\n<i>Şu</i> <çok> iyi\n{\\an8}iki satır & bir\n\n2\n00:00:05,000 --> 00:00:09,000\nğüöı\n\n3\n00:00:13,000 --> 00:00:14,000\nson\n\n' > t.srt
+    printf '[Script Info]\nScriptType: v4.00+\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,{\\pos(1,2)}Bir\\Niki\nDialogue: 0,0:00:02.00,0:00:03.00,Default,,0,0,0,,{\\p1}m 0 0 l 9 9\n' > t.ass
+    $F -i aac.mkv -i e.srt -i t.srt -i t.ass -map 0:v -map 0:a -map 1 -map 2 -map 3 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=eng -metadata:s:s:1 language=tur -metadata:s:s:1 title=Tam -metadata:s:s:2 language=tur words.mkv &
+    $F -i aac.mkv -map 0:v -map 0:a -map 0:a -c:v copy -c:a ac3 -ar:a:1 44100 -metadata:s:a:0 language=eng -metadata:s:a:1 language=tur two.mkv & wait; cd - >/dev/null; }
+L="-I$B/include -L$B/lib -lavformat -lavcodec -lavutil -lswresample -lswscale"; [ "$*" = castwire ] || clips
+one() { cc -std=gnu23 -Wall -Wextra -Wno-unused-parameter -g -O1 -fsanitize=$1 ${@:3} -o "$out/$2" && "$out/$2" "$out" 2>&1 | head -40; }
+for t in ${@:-castwire repack serve desk}; do case $t in
+    castwire) one address,undefined castwire castwire.c castwire_test.c;;
+    repack) one address,undefined repack repack.c repack_test.c $L;;
+    serve) one address,undefined serve serve.c flow.c repack.c serve_test.c $L; one thread serve-threads serve.c flow.c repack.c serve_test.c $L;;
+    desk) one address,undefined desk desk.c serve.c flow.c repack.c desk_test.c $L; one thread desk-threads desk.c serve.c flow.c repack.c desk_test.c $L;;
+esac; done

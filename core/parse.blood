@@ -1,0 +1,273 @@
+namespace liste
+
+@derive(Copy, Eq)
+pub enum Kind { Live, Film, Episode }
+
+/// One entry of the list. url_at and logo_at are places in the file, the others in Builder's buffers.
+@derive(Copy, Eq)
+pub struct Rec {
+    pub kind: Kind
+    pub id: u32
+    pub group: u32
+    pub name_at: u32
+    pub name_len: u32
+    pub fold_at: u32
+    pub fold_len: u32
+    pub url_at: u32
+    pub url_len: u32
+    pub logo_at: u32
+    pub logo_len: u32
+}
+
+pub struct Builder {
+    pub recs: Vec<Rec>
+    pub names: str
+    pub folded: std.bytes.Bytes
+    pub group_names: Vec<str>
+    pub group_kinds: Vec<Kind>
+    pub skipped: u64
+    /// The file stops inside an entry.
+    pub open_end: bool
+    /// The last line has no line end and is unlike the others: half a line, or only an odd one.
+    pub odd_end: bool
+    group_ids: Map<str, u32>
+    base: u64
+    in_long: bool
+    // Entries by kind and by the form of their address: 0 known ending, 1 number alone, 2 anything else.
+    forms: [u32; 9]
+    last_form: u64
+    line_ended: bool
+    last_hash: bool
+}
+
+pub fn Builder.new() -> Builder {
+    Builder {
+        recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
+        skipped: 0, open_end: false, odd_end: false, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
+    }
+}
+
+/// A line longer than this is not part of any list.
+const MAX_LINE: u64 = 65536
+
+@derive(Copy)
+struct Piece { from: u64, to: u64 }
+
+fn Piece.none() -> Piece { Piece { from: 0, to: 0 } }
+
+fn starts(d: [u8], at: u64, end: u64, w: [u8]) -> bool {
+    at + w.len() <= end && d[at..at + w.len()] == w
+}
+
+fn trimmed(d: [u8], from: u64, to: u64) -> Piece {
+    let a = from
+    let b = to
+    while a < b && d[a] <= ' ' { a += 1 }
+    while b > a && d[b - 1] <= ' ' { b -= 1 }
+    Piece { from: a, to: b }
+}
+
+// End of the letters, digits and dashes at `at`.
+fn run_end(d: [u8], at: u64, end: u64) -> u64 {
+    let i = at
+    while i < end && (d[i] == '-' || d[i] == '_' || (d[i] >= 'a' && d[i] <= 'z') || (d[i] >= 'A' && d[i] <= 'Z') || (d[i] >= '0' && d[i] <= '9')) { i += 1 }
+    i
+}
+
+// End of the attribute name starting at `at`, or `at` when there is none before `="`.
+fn key_end(d: [u8], at: u64, end: u64) -> u64 {
+    let i = run_end(d, at, end)
+    if i > at && starts(d, i, end, b"=\"") { i } else { at }
+}
+
+// The quote that ends a value: followed by the name, the end, or another attribute. Names hold quotes too.
+fn closing(d: [u8], from: u64, end: u64) -> u64 {
+    let q = std.bytes.find_byte(d, from, end, '"')
+    while q < end {
+        if q + 1 == end || d[q + 1] == ',' { return q }
+        let n = q + 1
+        while n < end && d[n] == ' ' { n += 1 }
+        if n > q + 1 && (n == end || d[n] == ',' || key_end(d, n, end) > n) { return q }
+        q = std.bytes.find_byte(d, q + 1, end, '"')
+    }
+    end
+}
+
+@derive(Copy)
+struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece }
+
+fn info(d: [u8], from: u64, end: u64) -> Info {
+    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none() }
+    let i = from
+    while i < end {
+        if d[i] == ',' {
+            r.name = trimmed(d, i + 1, end)
+            return r
+        }
+        let k = key_end(d, i, end)
+        if k == i {
+            // No later start inside the same run can do better.
+            i = std.num.max(i + 1, run_end(d, i, end))
+            continue
+        }
+        let v = trimmed(d, k + 2, closing(d, k + 2, end))
+        if d[i..k] == b"group-title" { r.group = v }
+        else if d[i..k] == b"tvg-logo" { r.logo = v }
+        else if d[i..k] == b"tvg-name" { r.spare = v }
+        i = closing(d, k + 2, end) + 1
+    }
+    r
+}
+
+@overflow(wrap)
+fn fnv(seed: u32, d: [u8]) -> u32 {
+    let h = seed
+    for i in 0..d.len() { h = (h ^ d[i].to_u32()) * 16777619 }
+    h
+}
+
+fn number_id(d: [u8], u: Piece) -> Option<u32> {
+    let s = u.from
+    for i in u.from..u.to { if d[i] == '/' { s = i + 1 } }
+    let v: u64 = 0
+    let i = s
+    while i < u.to && d[i] >= '0' && d[i] <= '9' {
+        if i - s > 9 { return .None }
+        v = v * 10 + (d[i] - '0').to_u64()
+        i += 1
+    }
+    if i == s || v > 0xFFFFFFFF || (i < u.to && d[i] != '.' && d[i] != '?') { return .None }
+    .Some(v.to_u32())
+}
+
+fn same(a: [u8], b: [u8]) -> bool { a == b }
+
+pub fn kind_number(k: Kind) -> u64 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
+
+fn form(d: [u8], u: Piece) -> u64 {
+    let dot = u.to
+    let i = u.to
+    while i > u.from && d[i - 1] != '/' {
+        i -= 1
+        if d[i] == '?' { dot = u.to }
+        else if d[i] == '.' && dot == u.to { dot = i }
+    }
+    if dot == u.to { return if number_id(d, u).is_some() { 1 } else { 2 } }
+    let end = dot + 1
+    while end < u.to && wordy(d[end]) { end += 1 }
+    for w in ["mkv", "mp4", "avi", "ts", "m3u8", "mov", "wmv", "flv", "mpg", "mpeg", "m4v", "webm", "mp3", "aac"] {
+        if same(d[dot + 1..end], w) { return 0 }
+    }
+    2
+}
+
+fn text_of(d: [u8]) -> str { std.text.from_utf8_lossy(d) }
+
+fn group_of(mut b: Builder, kind: Kind, name: [u8]) -> u32 {
+    // Neighbours usually share their group.
+    if b.recs.len() > 0 {
+        let g = b.recs[b.recs.len() - 1].group
+        if b.group_kinds[g.to_u64()] == kind && same(b.group_names[g.to_u64()], name) { return g }
+    }
+    let shown = if name.len() == 0 { "Diğer" } else { text_of(name) }
+    let key = match kind { .Live => "L", .Film => "F", .Episode => "E" }
+    key.push(shown)
+    if b.group_ids.lookup(key) is .Some(g) { return g }
+    let g = b.group_names.len().to_u32()
+    b.group_names.push(shown)
+    b.group_kinds.push(kind)
+    b.group_ids.insert(key, g)
+    g
+}
+
+fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
+    let x = info(d, ext.from, ext.to)
+    let kind: Kind = .Live
+    if std.bytes.find(d, url.from, url.to, b"/series/") < url.to { kind = .Episode }
+    else if std.bytes.find(d, url.from, url.to, b"/movie/") < url.to { kind = .Film }
+    let raw = if x.name.to > x.name.from { x.name } else { x.spare }
+    let name = if raw.to > raw.from { text_of(d[raw.from..raw.to]) } else { "Adsız" }
+    let group = group_of(mut b, kind, d[x.group.from..x.group.to])
+    let id = number_id(d, url) ?? fnv(fnv(fnv(2166136261, d[x.group.from..x.group.to]), b"\0"), name)
+    b.last_form = kind_number(kind) * 3 + form(d, url)
+    b.forms[b.last_form] += 1
+    let name_at = b.names.len()
+    let fold_at = b.folded.len()
+    fold(name, mut b.folded)
+    b.names.push(name)
+    let has_logo = x.logo.to > x.logo.from
+    b.recs.push(Rec {
+        kind: kind, id: id, group: group,
+        name_at: name_at.to_u32(), name_len: name.len().to_u32(),
+        fold_at: fold_at.to_u32(), fold_len: (b.folded.len() - fold_at).to_u32(),
+        url_at: (b.base + url.from).to_u32(), url_len: (url.to - url.from).to_u32(),
+        logo_at: if has_logo { (b.base + x.logo.from).to_u32() } else { 0 },
+        logo_len: (x.logo.to - x.logo.from).to_u32(),
+    })
+}
+
+/// Adds every complete entry of the next piece of the file and returns how many bytes it used.
+/// Give the unused rest again at the start of the next piece.
+pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
+    if d.len() > 0 { b.line_ended = d[d.len() - 1] == '\n' }
+    let at: u64 = 0
+    if b.base == 0 && starts(d, 0, d.len(), b"\xEF\xBB\xBF") { at = 3 }
+    let ext = Piece.none()
+    let pending = false
+    let skipped: u64 = 0
+    while at < d.len() {
+        let start = at
+        let nl = std.bytes.find_byte(d, at, d.len(), '\n')
+        if nl == d.len() && !last {
+            if nl - start <= MAX_LINE && !b.in_long { break }
+            // Its end is not here yet; the entry before it cannot be finished either.
+            if !b.in_long { skipped += 1 }
+            if pending { skipped += 1 }
+            b.in_long = true
+            b.skipped += skipped
+            b.base += d.len()
+            return d.len()
+        }
+        at = if nl < d.len() { nl + 1 } else { nl }
+        if b.in_long {
+            b.in_long = false
+            continue
+        }
+        if nl - start > MAX_LINE {
+            skipped += 1
+            continue
+        }
+        let line = trimmed(d, start, nl)
+        if line.from == line.to { continue }
+        b.last_hash = d[line.from] == '#'
+        if b.last_hash {
+            if !starts(d, line.from, line.to, b"#EXTINF") { continue }
+            if pending { skipped += 1 }
+            b.skipped += skipped
+            skipped = 0
+            ext = line
+            pending = true
+        } else if pending && std.bytes.find(d, line.from, line.to, b"://") < line.to {
+            add(mut b, d, ext, line)
+            pending = false
+            b.skipped += skipped
+            skipped = 0
+        } else {
+            skipped += 1
+        }
+    }
+    if pending && !last {
+        b.base += ext.from
+        return ext.from
+    }
+    if pending {
+        skipped += 1
+        b.open_end = true
+    }
+    if last && !b.line_ended && b.recs.len() > 20 {
+        if b.last_hash || (b.last_form % 3 > 0 && b.forms[b.last_form] == 1) { b.odd_end = true }
+    }
+    b.skipped += skipped
+    b.base += at
+    at
+}

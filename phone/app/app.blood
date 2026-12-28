@@ -1,0 +1,775 @@
+/// The app's state and what the shells may do with it.
+namespace phoneapp
+
+@derive(Copy, Eq)
+pub enum Status { Loading, Ready, Missing }
+
+pub enum Msg {
+    Tab { page: Page }
+    Back
+    /// An entry was tapped: a film opens its page, a channel plays.
+    Open { rec: u32 }
+    Film { rec: u32 }
+    Show { show: u32 }
+    Pick { group: u32 }
+    /// Hide a group, or show it again.
+    Hide { group: u32, on: bool }
+    HideAll { kind: liste.Kind, on: bool }
+    /// On the list or off it.
+    Mine { rec: u32 }
+    /// Taking things off one's own rows: starts or ends it, one of them, all of them.
+    RowEdit { what: RowOf }
+    TakeOff { rec: u32 }
+    TakeAllOff
+    EditGroups { kind: liste.Kind }
+    ListAddress
+    ListEvery
+    ListNow
+    ListForget
+    ListTake { yes: bool }
+    /// Opens the page for choosing a group; Lands shows the lands in it, or its groups again.
+    ChooseGroup
+    /// What looks like the search field was touched: its page opens and the keyboard with it.
+    AskField
+    /// The answers to a code that came from outside the app.
+    TakeOffer
+    Unoffer
+    Settings
+    Unpair
+    /// The answer to whether the TV may be stopped to play here.
+    StopTv { yes: bool }
+    Lands
+    Land { code: str }
+    Query { text: str }
+    Clear
+    Season { season: u32 }
+    Play { rec: u32 }
+    ChooseList
+    TakeList
+    KeepList
+    Devices
+    JoinBox
+    /// A link that pairs a Mac with the box.
+    Invite
+    /// What the TV plays goes on here.
+    Bring
+    /// The touch on a slider was taken away.
+    Unslide
+    /// The controls over the picture come or go; the panel with sound (true) or subtitles.
+    Wake
+    Panel { of: Option<bool> }
+    LeaveBox
+    UseCast { id: str }
+    Scan
+    Remote
+    Tracks { audio: bool }
+    Toggle
+    Skip { by: i64 }
+    Slide { what: SlideOf, part: f32, done: bool }
+    Command { what: str }
+    Choose { audio: bool, id: i64 }
+    SubSize { size: u32 }
+}
+
+pub struct State {
+    status: Status = .Loading
+    news: News = .Nothing
+    /// Asked of the shell before the next frame.
+    wishes: Vec<u32> = []
+    /// Milliseconds of a clock that only runs forward. The entry points set it before anything else.
+    pub now: u64 = 0
+    link: Link
+    orders: Vec<Order> = []
+    no_camera: bool = false
+    /// To be sent to the box, the entry it plays now, and the key that was found by.
+    want: Option<Want> = .None
+    want_at: u64 = 0
+    on_tv: Option<u32> = .None
+    tv_key: str = ""
+    /// Where the finger holds the position and the loudness.
+    scrub: Option<u64> = .None
+    loud: Option<u32> = .None
+    loud_at: u64 = 0
+    told_now: str = ""
+    told_at: u64 = 0
+    own: Own = Own {}
+    /// The Chromecasts seen, and the one that is talked to.
+    casts: Vec<CastSpot> = []
+    cast: Cast
+    toast_: str = ""
+    /// Where the pointer is, for the wheel.
+    mouse_x: f32 = 0.0
+    mouse_y: f32 = 0.0
+    /// In a window of the Mac.
+    mac: bool = false
+    toast_at: u64 = 0
+    /// When the finger last left the screen, to measure how long a command takes to go.
+    lifted_ns: u64 = 0
+    /// The same moment for the command that waits for its answer, and what was measured.
+    asked_ns: u64 = 0
+    times: Vec<str> = []
+    cat: liste.Catalog
+    hidden: liste.Hidden
+    /// Which list the addresses in `cat` belong to.
+    version: u32 = 0
+    nav: Nav
+    /// The home page's rows.
+    rows: Vec<Row> = []
+    /// The chosen group of each kind, or NONE for the first one.
+    chosen: Vec<u32>
+    /// How far each part is scrolled down, by its number.
+    places: Map<u32, f32>
+    /// The groups side by side on a narrow screen.
+    /// The land whose groups the chooser shows, or whether it lists the lands.
+    land: str
+    land_list: bool
+    /// The shell draws the bars in glass; `told_bars` is what it last heard of them.
+    glass: bool
+    told_bars: str
+    /// The first of two touches that forget the box.
+    sure: bool
+    /// The row that is being cleared up, of what was begun or of recent channels, and the first of two touches that empty it.
+    editing: Option<RowOf>
+    off_sure: bool
+    /// Up to when each entry was taken off that row, and all of them.
+    off: Map<u32, u64>
+    off_all: u64
+    /// When the box was lost while something played.
+    lost_at: Option<u64>
+    /// A code that a link or the camera app brought: nobody chose it here yet.
+    offered: Option<Offer>
+    nothing: Vec<u32> = []
+    query: str = ""
+    found: liste.Found
+    lines_found: Vec<FindLine> = []
+    find_ladder: Ladder
+    /// The film or series on the screen, and what belongs to it.
+    detailed: Option<Page> = .None
+    season: u32 = 0
+    seasons: Strip
+    alike: Row
+    /// How far entries were watched.
+    seen: Map<u32, Seen>
+    house: House
+    /// The TV had a stream open when it was last heard of.
+    tv_on: bool = false
+    /// For measuring: entries to play one after another, "tv" and "here" to move between the two.
+    probe: Vec<str> = []
+    probe_at: u64 = 0
+    /// The time of day when `now` was 0.
+    wall: u64 = 0
+    /// The favourites and the last channels that this list has, and whether the home page has to follow.
+    mine_: Vec<u32> = []
+    recent_: Vec<u32> = []
+    arrived_: Vec<u32> = []
+    rows_due: bool = false
+    /// The entry watched here and its key.
+    near: u32 = liste.NONE
+    near_key: str = ""
+    past: f32 = 0.0
+    pan: Pan
+    held_row: Option<HeldRow> = .None
+    /// The part under the finger.
+    under: u32 = 0
+    coasted_at: u64 = 0
+    posters: Posters
+    frames: Frames = Frames {}
+    drive: Drive = Drive {}
+    view_w: f32 = 0.0
+    view_h: f32 = 0.0
+    /// Free space the shell asks for around the content.
+    edges: ui.Insets = ui.Insets {}
+    fonts: bool = false
+}
+
+pub fn State.new() -> State {
+    let cat = liste.finish(liste.Builder.new())
+    State {
+        hidden: liste.Hidden.nothing(), cat: move cat, nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
+        land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, off: Map.new(), off_all: 0, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
+        seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, seen: Map.new(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
+    }
+}
+
+pub extern service Shell {
+    /// One line for the log. Numbers only.
+    fn note(line: [u8]) = "app_note"
+    /// Asks for a picture by its key. Returns a key whose request was thrown away, or `liste.NONE`.
+    fn want_poster(key: u32, version: u32, at: u32, len: u32) -> u32 = "app_want_poster"
+    /// One of the `ASK_` numbers.
+    fn ask(what: u32) = "app_ask"
+    /// Writes the address of an entry of list `version` into `out`; how long it is, 0 without one.
+    fn address(version: u32, at: u32, len: u32, mut out: [u8]) -> u32 = "app_address"
+    /// What the connection needs: 1 dial, 2 send, 3 hang up, 4 look for a box, 5 keep in the vault, 6 forget, 7 what plays now.
+    fn link(op: u32, gen: u32, data: [u8]) = "app_link"
+}
+
+/// `HostEvent.a` of an event from the shell. LIST_READY: the box from `boxed_list` as u64, then the version as u32.
+pub const LIST_READY: i32 = 1
+pub const LIST_MISSING: i32 = 2
+/// Entry u32, width u16, height u16, then RGBA. Width 0 means there is no picture.
+pub const POSTER: i32 = 3
+/// One byte: 0 down, 1 sideways, 2 both.
+pub const SCROLL_TEST: i32 = 4
+/// For pictures and measuring: the tab to open, 1 to open its first item too 2 the devices or 3 to play it, then what to search for.
+pub const OPEN_TAB: i32 = 5
+pub const LIST_NEWS: i32 = 6
+/// One of the `LINK_` bytes and what belongs to it.
+pub const LINK: i32 = 7
+
+/// Decodes an index into a box for LIST_READY. For a background thread; 0 when the index is stale.
+pub fn boxed_list(index: [u8], source_len: u64) -> u64 {
+    let c = liste.decode(index, source_len) catch { liste.Stale {} => return 0 }
+    std.hot.box_new_shared<liste.Catalog>(move c)
+}
+
+/// Takes another list. The pictures of the old one come back to be released.
+pub fn State.attach(mut s: State, move cat: liste.Catalog, version: u32) -> Vec<ui.ImageId> {
+    let kept = s.remember()
+    let playing = s.remember_played()
+    s.note_arrivals(cat)
+    s.cat = move cat
+    s.version = version
+    s.status = .Ready
+    s.wish_groups()
+    s.news = .Nothing
+    s.detailed = .None
+    s.resolve()
+    s.find_again(kept)
+    s.find_played(playing)
+    s.fill()
+    s.seek()
+    s.settle()
+    s.posters.forget()
+}
+
+/// Takes the list out of the box from `boxed_list`, which is gone then.
+fn State.take_list(mut s: State, box: u64, version: u32) -> Vec<ui.ImageId> {
+    if std.hot.try_box_into_inner<liste.Catalog>(box) is .Some(c) { s.attach(move c, version) } else { [] }
+}
+
+pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.WindowHost } {
+    if code == POSTER { poster(mut s, data, host) }
+    else if code == LIST_READY && data.len() == 12 {
+        for old in s.take_list(u64_at(data, 0), u32_at(data, 8)) { let _ = ui.WindowHost.release_image(host, old.raw.to_u64()) }
+    } else if code == LIST_MISSING { s.status = .Missing }
+    else if code == LIST_NEWS { s.hear(data) }
+    else if code == LINK { s.linked(data) }
+    else if code == BAR && data.len() == 1 { s.bar_touched(data[0]) }
+    else if code == GLASS && data.len() == 2 {
+        s.glass = true
+        s.set_edges(ui.Insets { left: 0.0, top: data[1].to_f32(), right: 0.0, bottom: data[0].to_f32() })
+    }
+    else if code == WINDOW { s.framed(data) }
+    else if code == OPEN_TAB && data.len() >= 2 && data[1] == 5 {
+        s.probe = (std.text.from_utf8_slice(data[2..data.len()]) catch { std.Malformed => "" }).split(",")
+        s.probed()
+    }
+    else if code == OPEN_TAB && data.len() >= 2 && data[0] < 5 {
+        apply(mut s, .Tab { page: TABS[data[0].to_u64()] })
+        let q = std.text.from_utf8_slice(data[2..data.len()]) catch { std.Malformed => "" }
+        if !q.is_empty() { apply(mut s, .Query { text: q }) }
+        if data[1] == 2 { apply(mut s, .Devices) }
+        // 4: on this device, whatever box is known.
+        if data[1] == 4 { apply(mut s, .LeaveBox) }
+        if data[1] >= 3 && !s.items().is_empty() { apply(mut s, .Play { rec: if s.kind() == .Episode { s.show_picture(s.items()[0]) } else { s.items()[0] } }) }
+        if data[1] == 1 && !s.items().is_empty() {
+            let i = s.items()[0]
+            apply(mut s, if s.kind() == .Episode { Msg.Show { show: i } } else { Msg.Open { rec: i } })
+        }
+    }
+    else if code == SCROLL_TEST && data.len() == 1 { s.drive.start(data[0], mut s.frames) }
+}
+
+/// The Mac's window: how high its title bar is, which lies over the page.
+const WINDOW: i32 = 10
+fn State.framed(mut s: State, data: [u8]) {
+    if data.len() != 1 { return }
+    s.mac = true
+    s.set_edges(ui.Insets { left: 0.0, top: data[0].to_f32(), right: 0.0, bottom: 0.0 })
+}
+
+/// Follows size and fingers before Blood handles the event. True: the touch only stopped something, so it is no tap.
+pub fn State.sense(mut s: State, ev: ui.engine.HostEvent) -> bool {
+    let a = ev.a.to_f32() / 16.0
+    let b = ev.b.to_f32() / 16.0
+    if ev.kind == ui.engine.EV_RESIZE { s.resize(a, b) }
+    else if ev.kind == ui.engine.EV_MOVE {
+        let moved = std.f32.abs(a - s.mouse_x) >= 1.0 || std.f32.abs(b - s.mouse_y) >= 1.0
+        s.mouse_x = a
+        s.mouse_y = b
+        if s.mac && moved && a >= 0.0 && s.nav.page() == .Watch { s.own.show_until = s.now + CONTROLS_MS }
+    }
+    else if ev.kind == ui.engine.EV_DOWN { return s.touch(a, b, ev.t_ns) }
+    else if ev.kind == ui.engine.EV_UP {
+        s.pan.up()
+        s.lifted_ns = std.perf.now_ns()
+    }
+    else if ev.kind == ui.engine.EV_SCROLL {
+        if ev.mods == WHEEL_BEGINS { let _ = s.touch(s.mouse_x, s.mouse_y, ev.t_ns) }
+        if (ev.mods >> 19) & 7 == COASTING { s.coasted(ev.t_ns) }
+        s.moved(a, b)
+    }
+    false
+}
+
+/// The momentum phase both hosts send while something moves by itself.
+const COASTING: u32 = 3
+/// The Mac: the first movement of a turn of the wheel, or of two fingers on the trackpad.
+const WHEEL_BEGINS: u32 = 1 << 19
+/// A little longer than three frames.
+const JUST_NOW_NS: u64 = 60000000
+
+pub fn State.coasted(mut s: State, now: u64) { s.coasted_at = now }
+
+pub fn State.touch(mut s: State, x: f32, y: f32, now: u64) -> bool {
+    let (under, row) = s.zone(x, y)
+    s.under = under
+    s.take_row(row)
+    let caught = s.coasted_at != 0 && now < s.coasted_at + JUST_NOW_NS
+    s.coasted_at = 0
+    caught
+}
+
+/// The finger is down on this row. Rows may come and go before it is up, so the row is known by what it is.
+fn State.take_row(mut s: State, row: Option<u32>) {
+    s.pan.down(row)
+    s.held_row = .None
+    if row is .Some(i) { if i.to_u64() < s.rows.len() {
+        let r = s.rows[i.to_u64()].clone()
+        s.held_row = .Some(HeldRow { what: r.what, group: r.group, title: r.title.clone() })
+    } }
+}
+
+struct HeldRow { what: RowOf, group: u32, title: str }
+
+pub fn State.moved(mut s: State, dx: f32, dy: f32) {
+    match s.pan.drag(dx, dy) {
+        .None => {}
+        .Page { dy } => { s.scroll(dy) }
+        .Row { row, dx } => {
+            if row == SEASONS { let _ = s.seasons.shift(dx, s.detail_w()) }
+            else if row == ALIKE { let _ = s.alike.strip.shift(dx, s.detail_w()) }
+            else if s.held_row is .Some(h) {
+                for i in 0..s.rows.len() {
+                    if s.rows[i].what == h.what && s.rows[i].group == h.group && s.rows[i].title == h.title {
+                        let _ = s.rows[i].strip.shift(dx, s.view_w)
+                        break
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn State.resize(mut s: State, w: f32, h: f32) {
+    let seen = [s.first_of(.Live), s.first_of(.Film), s.first_of(.Episode)]
+    s.view_w = w
+    s.view_h = h
+    for i in 0..s.rows.len() { s.rows[i].strip.fit(w) }
+    for i in 0..3u64 { s.show_first(kind_at(i), seen[i]) }
+    s.settle()
+    s.hold_all()
+}
+
+pub fn State.set_edges(mut s: State, e: ui.Insets) {
+    s.edges = e
+    s.resize(s.view_w, s.view_h)
+}
+
+pub fn State.scroll(mut s: State, dy: f32) {
+    // Before the list and the size are here, a kept place has nothing to be held against.
+    if s.status != .Ready || s.view_h == 0.0 { return }
+    let page = s.nav.page()
+    // Under the film nothing moves; the list of tracks beside it does.
+    if page == .Remote || (page == .Watch && s.own.panel.is_none()) { return }
+    let was = s.y_of(s.under)
+    s.put(s.under, was - dy)
+    s.past += dy - (was - s.y_of(s.under))
+}
+
+/// How far a finger pulled the page past its end since this was asked last, down when positive.
+pub fn State.take_past(mut s: State) -> f32 {
+    let far = s.past
+    s.past = 0.0
+    if std.f32.abs(far) < 0.01 { 0.0 } else { far }
+}
+
+// The parts that scroll. GROUPS, GRID and EDIT are kept apart for each kind.
+pub const HOME: u32 = 1
+pub const GROUPS: u32 = 10
+pub const GRID: u32 = 20
+pub const EDIT: u32 = 30
+pub const DETAIL: u32 = 40
+/// Not an entry of the home page but the groups side by side.
+pub const CHOOSER: u32 = 75
+pub const SETTINGS: u32 = 76
+pub const SEASONS: u32 = 1000001
+pub const ALIKE: u32 = 1000002
+pub const FIND: u32 = 41
+pub const DEVICE: u32 = 42
+pub const TRACKS: u32 = 43
+
+pub fn kind_ix(k: liste.Kind) -> u64 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
+fn kind_at(i: u64) -> liste.Kind { match i { 0 => .Live, 1 => .Film, _ => .Episode } }
+
+fn State.slot(s: State, part: u32) -> u32 {
+    if part == GROUPS || part == GRID || part == EDIT { part + kind_ix(s.kind()).to_u32() } else { part }
+}
+
+pub fn State.y_of(s: State, part: u32) -> f32 { s.places.lookup(s.slot(part)) ?? 0.0 }
+
+/// Scrolls a part to `y`, held between its ends.
+fn State.put(mut s: State, part: u32, y: f32) {
+    s.places.insert(s.slot(part), std.num.clamp<f32>(y, 0.0, std.num.max<f32>(0.0, s.tall(part) + s.under() - s.room(part))))
+}
+
+fn State.hold_all(mut s: State) {
+    if s.status != .Ready { return }
+    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS] { s.put(p, s.y_of(p)) }
+}
+
+/// Height of everything in a part.
+fn State.tall(s: State, part: u32) -> f32 {
+    match part {
+        HOME => s.home_h()
+        GROUPS => (s.side_groups().len() + 1).to_f32() * GROUP_H + 80.0
+        SETTINGS => s.setting_lines().len().to_f32() * LINE_H + SIDE
+        CHOOSER => s.choose_lines().to_f32() * TILE_LINE + SIDE
+        GRID => s.grid_h()
+        EDIT => EDIT_HEAD_H + s.cat.groups(s.kind()).len().to_f32() * EDIT_H + SIDE
+        FIND => s.find_ladder.tall() + SIDE
+        DETAIL => s.detail_ladder().tall() + SIDE
+        TRACKS => s.track_lines().to_f32() * TRACK_H + SIDE
+        _ => 0.0
+    }
+}
+
+/// Height of a part on the screen.
+fn State.room(s: State, part: u32) -> f32 {
+    let f = s.frame()
+    match part {
+        HOME => if s.floats() { s.view_h } else if f.tabs_below { s.view_h - TABS_H - s.edges.bottom - s.strip_h() } else { f.main.h }
+        CHOOSER => std.num.max<f32>(0.0, f.main.h - s.choose_head())
+        GRID => if f.tabs_below { f.main.h - PILLS_H } else { f.main.h }
+        // Alone on the screen it runs under the status bar.
+        DETAIL => if s.beside().is_some() { f.main.h } else if s.floats() { s.view_h } else { s.view_h - s.strip_h() - if f.tabs_below { TABS_H + s.edges.bottom } else { 0.0 } }
+        TRACKS => {
+            let audio = s.tracks_open() ?? true
+            if s.nav.page() == .Watch { s.panel_room(audio) } else { std.num.max<f32>(0.0, f.main.h - if audio { 0.0 } else { SIZES_H }) }
+        }
+        _ => f.main.h
+    }
+}
+
+pub fn State.frame(s: State) -> Frame {
+    let f = frame(s.view_w, s.view_h, s.edges)
+    if s.floats() { f.main.h = std.num.max<f32>(0.0, s.view_h - f.main.y) }
+    else { f.main.h = std.num.max<f32>(0.0, f.main.h - s.strip_h()) }
+    // Only films and series have something to show beside their list.
+    if f.detail_w > 0.0 && !(s.nav.tab == .Films || s.nav.tab == .Shows) {
+        f.main.w += f.detail_w
+        f.detail_w = 0.0
+    }
+    f
+}
+
+/// The part at a place on the screen, and the row there that moves sideways.
+fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
+    let f = s.frame()
+    match s.nav.page() {
+        .Groups { .. } => (EDIT, .None)
+        .Choose { .. } => (CHOOSER, .None)
+        .Settings => (SETTINGS, .None)
+        .Home => (HOME, s.row_at(y))
+        .Find => (FIND, .None)
+        .Device => (DEVICE, .None)
+        .Watch => (TRACKS, .None)
+        .Remote => (DEVICE, .None)
+        .Tracks { .. } => (TRACKS, .None)
+        page => {
+            let beside = s.beside().is_some()
+            if (is_detail(page) && !beside) || (beside && x >= f.main.x + f.main.w) { (DETAIL, s.detail_row(if beside { y - f.main.y } else { y })) }
+            else { s.under_browse(f, x, y) }
+        }
+    }
+}
+
+/// Line 1 of a film's or series' page moves sideways.
+fn State.detail_row(s: State, y: f32) -> Option<u32> {
+    let l = s.detail_ladder()
+    let at = y + s.y_of(DETAIL)
+    if l.tops.len() < 2 || at < l.tops[1] || at >= if l.tops.len() > 2 { l.tops[2] } else { l.end } { return .None }
+    .Some(if s.detailed is .Some(.Show { .. }) { SEASONS } else { ALIKE })
+}
+
+fn State.under_browse(s: State, f: Frame, x: f32, y: f32) -> (u32, Option<u32>) {
+    if f.cols == 1 { return (GRID, .None) }
+    (if x < f.main.x { GROUPS } else { GRID }, .None)
+}
+
+/// The kind the open tab shows, or the one whose groups are being edited.
+pub fn State.kind(s: State) -> liste.Kind {
+    if s.nav.page() is .Groups { kind } { return kind }
+    if s.nav.page() is .Choose { kind } { return kind }
+    match s.nav.tab { .Live => .Live, .Shows => .Episode, _ => .Film }
+}
+
+pub fn apply(mut s: State, msg: Msg) {
+    s.act(msg)
+    s.after_act()
+}
+
+/// After anything that may have changed the page, also a key: what is no longer seen ends.
+fn State.after_act(mut s: State) {
+    s.own_left()
+    s.refresh_rows()
+    s.settle()
+}
+
+fn State.act(mut s: State, msg: Msg) {
+    match msg {
+        .Tab { page } => {
+            // The tab that is open already goes back to its top.
+            if s.nav.page() == page { s.put(if page == .Home { HOME } else { GRID }, 0.0) }
+            s.nav.go(page)
+            s.edit_row(.None)
+        }
+        .Back => { if s.editing.is_some() && s.nav.page() == .Home { s.edit_row(.None) } else { let _ = s.nav.back() } }
+        .Open { rec } => {
+            match s.cat.rec(rec).kind {
+                .Film => { s.nav.open(.Film { rec }) }
+                .Episode => { if s.cat.show_of(rec) is .Some(show) { s.nav.open(.Show { show }) } }
+                .Live => { s.act(.Play { rec }) }
+            }
+        }
+        .Film { rec } => { s.open_detail(.Film { rec }) }
+        .Show { show } => { s.open_detail(.Show { show }) }
+        .Query { text } => {
+            s.query = text.clone()
+            s.seek()
+        }
+        .Clear => {
+            s.query = ""
+            s.seek()
+        }
+        .Season { season } => {
+            s.season = season
+            s.put(DETAIL, s.y_of(DETAIL))
+        }
+        .Play { rec } => { s.play(rec, .None) }
+        .Remote => { if s.nav.page() != .Remote { s.nav.open(.Remote) } }
+        .Tracks { audio } => {
+            s.nav.open(.Tracks { audio })
+            s.places.insert(TRACKS, 0.0)
+        }
+        .Toggle => { s.steer(msg) }
+        .Skip { .. } => { s.steer(msg) }
+        .Slide { .. } => { s.steer(msg) }
+        .Command { .. } => { s.steer(msg) }
+        .Choose { .. } => { s.steer(msg) }
+        .SubSize { .. } => { s.steer(msg) }
+        .Devices => {
+            s.orders.push(.CastFind)
+            if s.nav.page() != .Device { s.nav.open(.Device) }
+        }
+        .UseCast { id } => { s.use_cast(id) }
+        .JoinBox => { s.join() }
+        .Invite => { s.tell("invite", "") }
+        .StopTv { yes } => { s.stop_tv(yes) }
+        .Bring => { s.bring() }
+        // A click of the mouse means more; see keys.blood. It never hides what moving it has brought.
+        .Wake => { s.own.show_until = if s.controls_shown() && !s.mac { 0 } else { s.now + CONTROLS_MS } }
+        .Panel { of } => {
+            s.own.panel = of
+            s.places.insert(TRACKS, 0.0)
+        }
+        .Unslide => {
+            s.scrub = .None
+            s.loud = .None
+        }
+        .LeaveBox => { if s.casting() { s.leave_cast() } else { s.leave_box() } }
+        .Scan => {
+            s.no_camera = false
+            s.link.trouble = .None
+            s.wishes.push(ASK_SCAN)
+        }
+        .ChooseList => { s.wishes.push(ASK_CHOOSE) }
+        .TakeList => {
+            s.news = .Taking
+            s.wishes.push(ASK_ACCEPT)
+        }
+        .KeepList => {
+            if s.news is .Ask { .. } { s.wishes.push(ASK_DISCARD) }
+            s.news = .Nothing
+        }
+        .Pick { group } => {
+            s.chosen[kind_ix(s.kind())] = group
+            s.places.insert(s.slot(GRID), 0.0)
+            if s.nav.page() is .Choose { .. } { let _ = s.nav.back() }
+        }
+        .Hide { group, on } => {
+            s.set_hidden(s.cat.group(group).kind, [group], on)
+        }
+        .HideAll { kind, on } => {
+            let all = s.cat.groups(kind)
+            s.set_hidden(kind, all, on)
+        }
+        .Mine { rec } => { s.turn_mine(rec) }
+        .RowEdit { what } => { s.edit_row(if s.editing == .Some(what) { .None } else { .Some(what) }) }
+        .TakeOff { rec } => { s.take_off(rec) }
+        .TakeAllOff => { if s.off_sure { s.take_all_off() } else { s.off_sure = true } }
+        .EditGroups { kind } => { s.nav.open(.Groups { kind }) }
+        .ListAddress => { s.list_act(msg) }
+        .ListEvery => { s.list_act(msg) }
+        .ListNow => { s.list_act(msg) }
+        .ListForget => { s.list_act(msg) }
+        .ListTake { .. } => { s.list_act(msg) }
+        .ChooseGroup => { s.choose_open(false) }
+        .AskField => { apply(mut s, .Tab { page: .Find }) }
+        .TakeOffer => {
+            if std.mem.take(mut s.offered) is .Some(o) {
+                s.happen(.Pair { code: o.code.clone(), name: o.name.clone() })
+                s.act(.Devices) // it tells how it went
+            }
+        }
+        .Unoffer => { s.offered = .None }
+        .Settings => {
+            s.sure = false
+            s.places.insert(SETTINGS, 0.0)
+            s.nav.open(.Settings)
+        }
+        .Unpair => {
+            if s.sure { s.forget_box() }
+            s.sure = !s.sure
+        }
+        .Lands => {
+            if !(s.nav.page() is .Choose { .. }) { s.choose_open(true) } else { s.land_list = !s.land_list }
+            s.places.insert(CHOOSER, 0.0)
+        }
+        .Land { code } => {
+            s.land = code.clone()
+            s.land_list = false
+            s.places.insert(CHOOSER, 0.0)
+        }
+    }
+}
+
+pub fn State.can_go_back(s: State) -> bool { !s.nav.over.is_empty() || s.nav.tab != .Home }
+
+/// Beside a list another choice takes the place of the one before it, so going back leaves the list at once.
+fn State.open_detail(mut s: State, page: Page) {
+    if s.beside().is_some() && is_detail(s.nav.page()) { let _ = s.nav.back() }
+    s.nav.open(page)
+}
+
+// Pictures
+
+/// How a picture is cut: a poster, a still of an episode, or a channel's logo shown whole.
+@derive(Copy, Eq)
+pub enum Shape { Tall, Wide, Logo }
+
+/// Pictures are kept by entry and shape. An entry's number needs 28 bits at most.
+fn picture_key(rec: u32, shape: Shape) -> u32 { rec | (match shape { .Tall => 0u32, .Wide => 1, .Logo => 2 } << 28) }
+
+/// Kept pictures: a screen of the tablet holds about 40.
+pub const POSTERS: u64 = 110
+
+fn poster(mut s: State, data: [u8], host: u64) needs { ui.WindowHost } {
+    if !s.poster_fits(data) { return }
+    let rec = u32_at(data, 0)
+    let (w, h) = poster_size(data)
+    if w == 0 {
+        s.posters.failed(rec, s.now)
+        return
+    }
+    let pixels = data[12..data.len()]
+    let id = ui.WindowHost.image(host, 0, pixels, w, h)
+    if id == 0 {
+        // The host is full: make room once.
+        for old in s.posters.trim(8) { let _ = ui.WindowHost.release_image(host, old.raw.to_u64()) }
+        id = ui.WindowHost.image(host, 0, pixels, w, h)
+    }
+    if id == 0 { s.posters.failed(rec, s.now) }
+    else if s.posters.put(rec, ui.ImageId { raw: id.to_u32() }) is .Some(old) {
+        let _ = ui.WindowHost.release_image(host, old.raw.to_u64())
+    }
+}
+
+/// A picture asked for with another list would land on the wrong film: numbers are only good for one list.
+fn State.poster_fits(s: State, data: [u8]) -> bool { data.len() >= 12 && u32_at(data, 8) == s.version }
+
+/// Width and height of a whole payload, else zeros. It is: number, size, version of the list, points.
+fn poster_size(data: [u8]) -> (u64, u64) {
+    let size = if data.len() < 12 { 0u32 } else { u32_at(data, 4) }
+    let w = (size & 65535).to_u64()
+    let h = (size >> 16).to_u64()
+    if w == 0 || h == 0 || data.len() != 12 + w * h * 4 { return (0, 0) }
+    (w, h)
+}
+
+priv fn u32_at(b: [u8], at: u64) -> u32 {
+    b[at].to_u32() | (b[at + 1].to_u32() << 8) | (b[at + 2].to_u32() << 16) | (b[at + 3].to_u32() << 24)
+}
+
+fn u64_at(b: [u8], at: u64) -> u64 { u32_at(b, at).to_u64() | (u32_at(b, at + 4).to_u64() << 32) }
+
+/// Marks the pictures on the screen as used and asks for the missing ones. Before each frame.
+pub fn State.fetch(mut s: State) needs { Shell } {
+    s.flush()
+    if s.status != .Ready { return }
+    if s.far() && s.link.state.phase != .Idle { s.need(s.on_tv ?? liste.NONE, if s.link.state.live { .Logo } else { .Wide }) }
+    s.fetch_detail()
+    if is_detail(s.nav.page()) && s.beside().is_none() { return }
+    if s.nav.tab == .Find {
+        s.fetch_found()
+        return
+    }
+    if s.nav.tab != .Home {
+        let at = s.grid_window()
+        let (n, _) = s.grid()
+        // Line 0 is the count. One line more than drawn is asked for.
+        let from = if at.first == 0 { 0 } else { (at.first - 1) * n.to_u64() }
+        for i in from..std.num.min<u64>(s.items().len(), at.end * n.to_u64()) { s.need(s.picture_of(s.items()[i]), if s.kind() == .Live { .Logo } else { .Tall }) }
+        return
+    }
+    let at = s.window()
+    for i in at.first..at.end {
+        if i == 0 { continue }
+        let (first, end) = s.rows[i - 1].strip.window(s.view_w)
+        for k in first..end { s.need(s.rows[i - 1].items[k.to_u64()], if s.rows[i - 1].what == .Channels { .Logo } else { .Tall }) }
+    }
+}
+
+fn State.need(mut s: State, rec: u32, shape: Shape) needs { Shell } {
+    if rec == liste.NONE { return }
+    let key = picture_key(rec, shape)
+    if !s.posters.get(key).is_none() { return }
+    let r = s.cat.rec(rec)
+    if r.logo_len == 0 || !s.posters.want(key, s.now) { return }
+    let lost = Shell.want_poster(key, s.version, r.logo_at, r.logo_len)
+    if lost != liste.NONE { s.posters.dropped(lost) }
+}
+
+/// Registers the app's own letters, once. Without them the system's are used.
+pub fn State.dress(mut s: State, host: u64, files: [str; 3]) needs { ui.WindowHost } {
+    if s.fonts { return }
+    s.fonts = true
+    let faces = [REGULAR, SEMIBOLD, TITLE]
+    for i in 0..3u64 { let _ = ui.WindowHost.font(host, faces[i].to_u64(), std.bytes.of_str(files[i]).view_of(), 0) }
+}
+
+pub fn asks_field(msg: Msg) -> bool { msg is .AskField }
+
+impl ui.App<Msg> for State {
+    fn draw(s: Self, mut v: ui.View<Msg>) {
+        screen(s, mut v) { mut v =>
+            let style = v.style(field_style())
+            v.field("search", "Film, dizi ya da kanal ara", s.query, ui.FieldSpec { h: .Fixed(44.0), style }) { move text => Msg.Query { text } }
+        }
+    }
+    fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {
+        if asks_field(msg) { cmds.focus(search_id()) }
+        apply(mut s, msg)
+    }
+}

@@ -1,0 +1,234 @@
+#import "BoxLink.h"
+#import "Lock.h"
+#import "Keeper.h"
+#import "Own.h"
+#import "Bars.h"
+#import "Cast.h"
+#import "Lists.h"
+#import <CommonCrypto/CommonDigest.h>
+#import <Network/Network.h>
+#import <Security/Security.h>
+#include <arpa/inet.h>
+#include "shell.h"
+
+static void (^deliver)(int code, NSData *data);
+static nw_connection_t connection;
+static uint32_t connection_gen;
+static dispatch_source_t ticker;
+
+static void post(uint8_t kind, uint32_t gen, NSData *body) {
+    NSMutableData *d = [NSMutableData dataWithBytes:&kind length:1];
+    [d appendBytes:&gen length:4];
+    if (body) [d appendData:body];
+    dispatch_async(dispatch_get_main_queue(), ^{ deliver(APP_LINK, d); });
+}
+static void post_text(uint8_t kind, NSString *text) { post(kind, 0, [text dataUsingEncoding:NSUTF8StringEncoding]); }
+
+/// One tick a second for Blood's own waiting: a box that does not answer, the countdown to the next episode.
+static void start_ticks(void) {
+    if (ticker) return;
+    ticker = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+    dispatch_source_set_timer(ticker, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), NSEC_PER_SEC, NSEC_PER_SEC / 10);
+    dispatch_source_set_event_handler(ticker, ^{ post(APP_LINK_TICK, 0, nil); });
+    dispatch_resume(ticker);
+}
+
+// The vault
+
+static NSMutableDictionary *vault_query(void) {
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: @"ev.iptv.app.box", (__bridge id)kSecAttrAccount: @"box" } mutableCopy];
+}
+static void vault_put(NSData *box) {
+    SecItemDelete((__bridge CFDictionaryRef)vault_query());
+    if (!box) return;
+    NSMutableDictionary *q = vault_query();
+    q[(__bridge id)kSecValueData] = box;
+    q[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+    const OSStatus s = SecItemAdd((__bridge CFDictionaryRef)q, NULL);
+    if (s != errSecSuccess) {
+        char line[48];
+        const int n = snprintf(line, sizeof line, "APP vault put=%d", (int)s);
+        app_note((const uint8_t *)line, (size_t)n);
+    }
+}
+// Favourites, hidden groups and places. Names of films are in it, so it stays on this phone and out of the log.
+static NSURL *house_file(void) {
+    [NSFileManager.defaultManager createDirectoryAtPath:keeper_support() withIntermediateDirectories:YES attributes:nil error:nil];
+    return [NSURL fileURLWithPath:[keeper_support() stringByAppendingPathComponent:@"house.json"]];
+}
+static NSData *time_of_day(void) { return [[NSString stringWithFormat:@"%lld", (long long)(NSDate.date.timeIntervalSince1970 * 1000)] dataUsingEncoding:NSUTF8StringEncoding]; }
+static void house_put(NSData *body) {
+    static dispatch_queue_t files; static dispatch_once_t once;
+    dispatch_once(&once, ^{ files = dispatch_queue_create("ev.iptv.house", DISPATCH_QUEUE_SERIAL); });
+    dispatch_async(files, ^{ if (![body writeToURL:house_file() options:NSDataWritingAtomic error:nil]) NSLog(@"APP house not kept"); });
+}
+
+NSData *vault_get(void) {
+    // The keychain outlives the app: what an earlier installation left there is not ours.
+    NSUserDefaults *d = NSUserDefaults.standardUserDefaults;
+    if (![d boolForKey:@"installed"]) {
+        vault_put(nil);
+        lists_forget_address();
+        [d setBool:YES forKey:@"installed"];
+        return nil;
+    }
+    NSMutableDictionary *q = vault_query();
+    q[(__bridge id)kSecReturnData] = @YES;
+    CFTypeRef out = NULL;
+    return SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) == errSecSuccess ? (__bridge_transfer NSData *)out : nil;
+}
+
+// The connection. All of this runs on the main queue; Network does its work on its own threads.
+
+static NSString *print_of(sec_trust_t t) {
+    SecTrustRef trust = sec_trust_copy_ref(t);
+    NSArray *chain = (__bridge_transfer NSArray *)SecTrustCopyCertificateChain(trust);
+    CFRelease(trust);
+    if (!chain.count) return nil;
+    NSData *der = (__bridge_transfer NSData *)SecCertificateCopyData((__bridge SecCertificateRef)chain[0]);
+    uint8_t h[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(der.bytes, (CC_LONG)der.length, h);
+    NSString *b = [[NSData dataWithBytes:h length:sizeof h] base64EncodedStringWithOptions:0];
+    b = [[b stringByReplacingOccurrencesOfString:@"+" withString:@"-"] stringByReplacingOccurrencesOfString:@"/" withString:@"_"];
+    return [b stringByReplacingOccurrencesOfString:@"=" withString:@""];
+}
+
+static void hang_up(void) {
+    if (connection) nw_connection_cancel(connection);
+    connection = nil;
+}
+
+static void hear(nw_connection_t c, uint32_t gen) {
+    nw_connection_receive(c, 1, 1 << 16, ^(dispatch_data_t content, nw_content_context_t context, bool complete, nw_error_t error) {
+        (void)context;
+        if (c != connection) return;
+        if (content) post(APP_LINK_BYTES, gen, (NSData *)content);
+        if (error || complete) { hang_up(); post(APP_LINK_CLOSED, gen, nil); return; }
+        hear(c, gen);
+    });
+}
+
+nw_parameters_t link_parameters(NSString *print) {
+    return nw_parameters_create_secure_tcp(^(nw_protocol_options_t tls) {
+        sec_protocol_options_t sec = nw_tls_copy_sec_protocol_options(tls);
+        sec_protocol_options_set_min_tls_protocol_version(sec, tls_protocol_version_TLSv12);
+        // The box signs its own certificate: it is known by its hash alone, never by name or date.
+        sec_protocol_options_set_verify_block(sec, ^(sec_protocol_metadata_t m, sec_trust_t trust, sec_protocol_verify_complete_t done) {
+            (void)m;
+            done([print_of(trust) isEqualToString:print]);
+        }, dispatch_get_main_queue());
+    }, ^(nw_protocol_options_t tcp) { nw_tcp_options_set_no_delay(tcp, true); });
+}
+static void dial(uint32_t gen, NSString *host, NSString *port, NSString *print) {
+    hang_up();
+    nw_parameters_t how = link_parameters(print);
+    nw_connection_t c = nw_connection_create(nw_endpoint_create_host(host.UTF8String, port.UTF8String), how);
+    connection = c;
+    connection_gen = gen;
+    nw_connection_set_queue(c, dispatch_get_main_queue());
+    nw_connection_set_state_changed_handler(c, ^(nw_connection_state_t state, nw_error_t error) {
+        if (c != connection) return;
+        if (state == nw_connection_state_ready) { post(APP_LINK_CONNECTED, gen, nil); hear(c, gen); return; }
+        // Waiting may be the question about the local network being on the screen; a refusal is final.
+        const BOOL refused = state == nw_connection_state_waiting && error && nw_error_get_error_domain(error) == nw_error_domain_posix
+            && nw_error_get_error_code(error) == ECONNREFUSED;
+        const BOOL tls = state == nw_connection_state_waiting && error && nw_error_get_error_domain(error) == nw_error_domain_tls;
+        if (state == nw_connection_state_failed || refused || tls) { hang_up(); post(APP_LINK_CLOSED, gen, nil); }
+    });
+    nw_connection_start(c);
+    start_ticks();
+}
+
+// Looking for a box whose address changed
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+@interface Finder : NSObject <NSNetServiceBrowserDelegate, NSNetServiceDelegate>
+@end
+@implementation Finder { NSNetServiceBrowser *_browser; NSMutableArray<NSNetService *> *_seen; }
+- (void)look {
+    [_browser stop];
+    _seen = [NSMutableArray array];
+    _browser = [NSNetServiceBrowser new];
+    _browser.delegate = self;
+    [_browser searchForServicesOfType:@"_iptvbox._tcp." inDomain:@"local."];
+    NSNetServiceBrowser *mine = _browser;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [mine stop]; });
+}
+- (void)netServiceBrowser:(NSNetServiceBrowser *)b didFindService:(NSNetService *)s moreComing:(BOOL)more {
+    (void)b; (void)more;
+    [_seen addObject:s];
+    s.delegate = self;
+    [s resolveWithTimeout:5];
+}
+- (void)netServiceDidResolveAddress:(NSNetService *)s {
+    NSData *i = [NSNetService dictionaryFromTXTRecordData:s.TXTRecordData ?: [NSData data]][@"i"];
+    NSString *id_ = i ? [[NSString alloc] initWithData:i encoding:NSUTF8StringEncoding] : nil;
+    if (!id_) return;
+    for (NSData *a in s.addresses) {
+        const struct sockaddr_in *in = a.bytes;
+        char host[INET_ADDRSTRLEN];
+        if (a.length < sizeof *in || in->sin_family != AF_INET || !inet_ntop(AF_INET, &in->sin_addr, host, sizeof host)) continue;
+        post_text(APP_LINK_FOUND, [NSString stringWithFormat:@"%@\n%s\n%ld", id_, host, (long)s.port]);
+        return;
+    }
+}
+@end
+#pragma clang diagnostic pop
+
+void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
+    if (app_instead && (op == APP_LINK_KEEP_HOUSE || op == APP_LINK_DIAL)) return; // a measurement leaves no trace in what the person watched, and never plays on the box
+    NSData *body = [NSData dataWithBytes:data length:n];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (op == APP_LINK_KEEP) { vault_put(body); return; }
+        if (op == APP_LINK_KEEP_HOUSE) { house_put(body); return; }
+        if (op == APP_LINK_LISTS) { start_ticks(); lists_order(gen, body); return; }
+        if (op == APP_LINK_FORGET) { vault_put(nil); return; }
+        if (op == APP_LINK_BARS) { bars_show(body); return; }
+        if (op == APP_LINK_PLAYER) { start_ticks(); own_order(gen, body); return; }
+        if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
+        if (op == APP_LINK_NOW) { lock_show(body); return; }
+        if (op >= APP_LINK_CAST_DIAL && op <= APP_LINK_CAST_FIND) { start_ticks(); cast_order(op, gen, body); return; }
+        if (op == APP_LINK_BROWSE) {
+            static Finder *finder;
+            if (!finder) finder = [Finder new];
+            [finder look];
+        } else if (op == APP_LINK_DIAL) {
+            NSArray<NSString *> *f = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
+            if (f.count == 3) dial(gen, f[0], f[1], f[2]);
+        } else if (gen != connection_gen || !connection) {
+            return;
+        } else if (op == APP_LINK_HANG_UP) { hang_up(); }
+        else if (op == APP_LINK_SEND) {
+            dispatch_data_t d = dispatch_data_create(body.bytes, body.length, nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+            // A failed send ends the connection, which `hear` tells.
+            nw_connection_send(connection, d, NW_CONNECTION_DEFAULT_MESSAGE_CONTEXT, true, ^(nw_error_t e) { (void)e; });
+        }
+    });
+}
+
+void link_own(uint32_t turn, NSData *json) { post(APP_LINK_OWN, turn, json); }
+void link_list(NSString *text) { post_text(APP_LINK_LIST, text); }
+void link_press(NSString *what) { post_text(APP_LINK_PRESS, what); }
+
+static void send_code(uint8_t kind, NSString *code) {
+    if ([code rangeOfString:@"\n"].location != NSNotFound) code = @"";
+    post_text(kind, [NSString stringWithFormat:@"%@\n%@", code, stage_name()]);
+}
+
+void link_code(NSString *code) { send_code(APP_LINK_CODE, code); }
+void link_ask(NSString *code) { send_code(APP_LINK_ASK, code); }
+
+void link_no_camera(void) { post(APP_LINK_NO_CAMERA, 0, nil); }
+
+void start_link(void (^to)(int code, NSData *data)) {
+    deliver = to;
+    cast_start(^(uint8_t kind, uint32_t number, NSData *body) { post(kind, number, body); });
+    NSMutableData *house = [time_of_day() mutableCopy];
+    [house appendBytes:"\n" length:1];
+    [house appendData:[NSData dataWithContentsOfURL:house_file()] ?: NSData.data];
+    post(APP_LINK_HOUSE, 0, house);
+    NSData *box = vault_get();
+    if (box) post(APP_LINK_OPEN, 0, box);
+    stage_sleeps(^{ post(APP_LINK_SLEEP, 0, nil); }, ^{ post(APP_LINK_WAKE, 0, time_of_day()); });
+}

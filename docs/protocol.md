@@ -1,0 +1,80 @@
+# The language between the phone and the box
+
+This document describes what the box (`box/`) does today. The phone side is written from it. Sample client on the Mac: `tools/boxctl.py`.
+
+## Connection
+
+- TCP, port 27800, with TLS 1.2 on top. The box's certificate is self-signed. The client recognises the certificate **only** by its SHA-256 digest (DER, base64url, unpadded); date and name are not checked, because the box's clock may be wrong after a power cut.
+- Each message: a 4-byte length (big-endian), then that many bytes of a UTF-8 JSON object. The `t` field gives the type.
+- The box appears on the network as `_iptvbox._tcp`; the `i` in the TXT field is the box's identity. If the address changes, the phone finds the box by it.
+- The phone sends `{"t":"ping"}` every 20 seconds and the box answers `{"t":"pong"}`. If nothing is heard for 60 seconds, the box closes the connection.
+- One phone can have at most 2 connections, and all phones together 8; beyond that the oldest one is closed.
+- The connection of a phone that stops reading is closed; when it reconnects it gets the current state.
+
+## First message
+
+A connection identifies itself within 10 seconds with a single message of at most 1 KB.
+
+| Phone | Box |
+|---|---|
+| `{"t":"pair","k":"<key from the QR>","name":"iPhone"}` | `{"t":"paired","id":"…","token":"…"}` |
+| `{"t":"hello","token":"…"}` | `{"t":"welcome"}` |
+| anything else | `{"t":"no"}` after 1 second, then close |
+
+QR text: `iptvbox://pair?h=<address>&p=<port>&f=<certificate digest>&k=<key>&i=<box identity>`. The key is valid for 5 minutes and single-use; the TV shows a new one in the last half minute, and the old one stays valid until it expires. `token` is secret and is kept in the phone's secure storage; the box stores only its digest. If the reply to `hello` is `no`, the pairing has been removed and you need to pair again.
+
+## Commands
+
+Every command has an `n` (integer) supplied by the client; the reply comes with the same `n`: `{"t":"ok","n":3}` or `{"t":"error","n":3,"why":"…"}`. On a paired connection the message limit is 1 MB. Times are in milliseconds.
+
+| Command | Fields | Note |
+|---|---|---|
+| `play` | `items`, `index`, `from` | `items`: array of `{key, title, sub, url, live}` (for a series, the episodes to be watched). Without `from` it starts where it left off; with 0 it starts from the beginning. Comes to the front on the TV |
+| `pause`, `resume` | | `resume` retries after an error, and at the end of a movie starts it from the beginning |
+| `stop` | | The reply comes after the stream's connection has closed; only then does the phone open its own stream |
+| `seek`, `skip` | `pos`, `delta` | `live` error on live |
+| `next`, `prev`, `cancel_next` | | `end` error if the list is finished. `cancel_next` stops the countdown |
+| `audio`, `subtitle` | `id` | For `subtitle`, -1 turns it off. The chosen languages are tried on later movies too |
+| `subsize`, `volume` | `size` 0-2, `level` 0-100 | |
+| `positions` | `since` | `{"t":"positions","all":[{key,pos,dur,at,rev,watched}]}`. `at` is the time of day (ms). `rev` is the order of changes; the phone passes the largest `rev` it has seen as `since` in its next query. One reply holds at most 1,000 entries; if there are more, `"more":true` comes and the phone asks again with the new `since` |
+| `place` | `key`, `pos`, `dur`, `at` | The position watched on the phone. If the `at` on the box is newer, nothing changes; the reply is `ok` in both cases. A `key` that starts with `-` is not something watched: `-KEY` says until when (`at`) that entry is off the "Devam et" row, `-` alone says it for the whole row. The box only keeps and passes them on |
+| `shared` | | `{"t":"shared","rev":n,"fav":[…],"recent":[…],"hidden":[{kind,name,on}]}`. The same message goes to all phones, without `n`, after every change |
+| `fav` | `key`, `on` | Adds to or removes from favorites; the newest is first (at most 2000) |
+| `hide` | `kind` 0-2, `names`, `on` | Hides groups (`on` true) or deliberately shows them (`false`); a group that has not been touched is not in the list |
+| `seen` | `key` | A channel watched on the phone. The box itself adds the channel playing on the box; the last 50 channels are kept |
+| `unseen` | `key` | Takes a channel off the recent ones; an empty `key` takes all of them |
+| `phones`, `unpair` | `id` | `{"t":"phones","phones":[{id,name,me}]}` |
+| `invite` | | `{"t":"invited","link":"iptvbox://pair?…"}`: the QR text with a key of its own, for a device without a camera. Valid for 5 minutes and single-use; asking again ends the one before. `error` with `busy` while the box has no network |
+| `numbers` | | For measurement: rendered and dropped frames, audio level, memory |
+
+Error reasons: `unknown` (no such command), `bad` (field missing or wrong), `idle` (nothing is playing), `live`, `end`.
+
+## State
+
+Sent to all phones once on connecting, on every change and, while playing, every 5 seconds:
+
+`{"t":"state","seq":12,"phase":"playing","key":"…","title":"…","sub":"…","live":false,"pos":61000,"dur":5400000,"vol":40,"size":1,"audio":[{id,lang,name,on}],"subs":[…],"next":"…","countdown":10}`
+
+- `phase`: `idle`, `opening`, `playing`, `paused`, `waiting` (waiting for data; if there is a `why`, it is reconnecting), `ended`, `failed`.
+- `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`.
+- `next` and `countdown` are sent only when they exist. The stream address is never included.
+
+## List
+
+The list is the household's single copy: the box refreshes it from the address, and the phones get it from the box. The address contains the subscription; the box does not give it back in any reply.
+
+| Message | Fields | Reply |
+|---|---|---|
+| `list_info` | | `{"t":"list_info","version","size","sha","count","has_url","every","last","why","busy"}`; if a short list is awaiting approval, `asks` (number of entries). The same message goes to all phones, without `n`, on every change. If there is no list file on the box, `version` is 0 |
+| `list_url` | `url` (optional), `every` 0, 12, 24 or 168 hours | `ok`, `bad`, `failed`. Without `url` only the interval changes |
+| `list_refresh` | | `ok`, `no_url`, `playing` |
+| `list_forget` | | Deletes the address; the list stays |
+| `list_accept`, `list_discard` | | Uses or deletes the pending short list |
+| `list_get` | `from` | `{"t":"list","version","size","sha"}`, followed by raw chunks (at most 256 KB, each preceded by its length) |
+| `list_put` | `size`, `sha` | `go`; the phone sends the raw chunks; then `ok` or `error` (`cut`, `ask`, `not_a_list`, `empty`, `too_big`, `busy`, `io`) |
+
+A separate connection is opened (with `hello`) for `list_get` and `list_put`. That connection closes when the transfer is done and carries no notifications in the meantime. The box does not download the list from the address while it is playing a stream.
+
+## What the box says on its own
+
+`{"t":"note","why":"full"}`: There is no space left on the box, and the last change could not be saved. It goes to all phones and expects no reply.

@@ -1,0 +1,198 @@
+namespace phoneapp
+
+/// The orders for a Chromecast and for the player here, as short lines.
+priv fn sent_out(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) {
+        let body = s.own_open(w, "http://p/${w.rec}")
+        if !body.is_empty() { out.push("own $body") }
+    }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() {
+        match orders[i] {
+            .Own { body, .. } => { out.push("own $body") }
+            .CastDial { id, .. } => { out.push("dial $id") }
+            .CastSend { to, body, .. } => { out.push("$to $body") }
+            .CastHangUp { .. } => { out.push("hang") }
+            .Serve { body, .. } => { out.push("serve $body") }
+            .CastFind => { out.push("find") }
+            _ => {}
+        }
+    }
+    out
+}
+
+priv fn some_line(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(what) }.len() > 0 }
+
+priv fn from_cast(mut s: State, body: str) { s.linked(text_event(LINK_CAST_SAID, s.cast.gen, "urn:x-cast:com.google.cast.${if body.contains("RECEIVER") { "receiver" } else { "media" }}\n$body")) }
+
+/// A film on the Chromecast in the living room, one minute in.
+priv fn film_on_cast(rec: u32) -> State {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    apply(mut s, .UseCast { id: "c1" })
+    apply(mut s, .Play { rec })
+    let _ = sent_out(mut s)
+    s.linked(text_event(LINK_CAST_UP, 1, ""))
+    from_cast(mut s, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.35},\"applications\":[{\"appId\":\"CC1AD845\",\"sessionId\":\"s1\",\"transportId\":\"web-1\"}]}}")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://h/1/\n600000\n0\na\t1\teng\tDolby\t1\ns\t3\ttur\t\t0\n"))
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"PLAYING\",\"currentTime\":60,\"media\":{\"contentId\":\"http://h/1/0.mkv\"}}]}")
+    let _ = sent_out(mut s)
+    s
+}
+
+test "a_found_chromecast_is_offered_once" {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon TV\n192.168.0.15"))
+    assert s.casts.len() == 1 && s.casts[0].name == "Salon TV"
+    apply(mut s, .Devices)
+    assert some_line(sent_out(mut s), "find")
+}
+
+test "what_is_chosen_plays_there_and_the_remote_shows" {
+    let s = film_on_cast(0)
+    assert s.where_now() == "Salon" && s.nav.page() == .Remote
+    assert s.link.state.phase == .Playing && s.link.state.title == "Film 0" && s.link.state.dur == 600000 && s.link.state.vol == 35
+    apply(mut s, .Back)
+    assert s.link.state.phase == .Playing && s.strip_shown()
+}
+
+test "the_app_may_leave_the_screen" {
+    let s = film_on_cast(0)
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    assert s.link.state.phase == .Playing && sent_out(mut s).is_empty()
+}
+
+test "the_next_film_waits_until_the_first_is_closed" {
+    let s = film_on_cast(0)
+    apply(mut s, .Play { rec: 1 })
+    let o = sent_out(mut s)
+    assert some_line(o, "\"STOP\"") && some_line(o, "drop") && !some_line(o, "serve open")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert some_line(sent_out(mut s), "http://p/1")
+}
+
+test "going_on_here_closes_there_first" {
+    let s = film_on_cast(0)
+    apply(mut s, .LeaveBox)
+    let o = sent_out(mut s)
+    assert some_line(o, "drop") && !some_line(o, "\"open\"")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    let o = sent_out(mut s)
+    assert some_line(o, "own {\"t\":\"open\"") && some_line(o, "\"from\":60000") && some_line(o, "hang")
+    assert s.nav.page() == .Watch && s.where_now() == "Bu telefonda"
+}
+
+test "a_film_here_goes_along_to_the_chromecast" {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    apply(mut s, .Play { rec: 0 })
+    let _ = sent_out(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
+    apply(mut s, .UseCast { id: "c1" })
+    assert some_line(sent_out(mut s), "own {\"t\":\"close\"}")
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    let o = sent_out(mut s)
+    assert some_line(o, "serve open") && some_line(o, "dial c1") && s.nav.page() == .Remote
+}
+
+test "stop_gives_the_tv_back" {
+    let s = film_on_cast(0)
+    s.tell("stop", "")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    let o = sent_out(mut s)
+    assert some_line(o, "\"sessionId\":\"s1\"") && some_line(o, "hang") && s.link.state.phase == .Idle && s.where_now() == "Salon"
+}
+
+test "another_app_on_the_tv_ends_it_in_words" {
+    let s = film_on_cast(0)
+    from_cast(mut s, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.5},\"applications\":[{\"appId\":\"YT\",\"sessionId\":\"y\",\"transportId\":\"y\"}]}}")
+    assert s.link.state.phase == .Idle && s.toast_.contains("Chromecast") && !some_line(sent_out(mut s), "STOP")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert s.own.stage == .Shut
+}
+
+test "volume_and_jumps_reach_it" {
+    let s = film_on_cast(0)
+    s.tell("volume", ",\"level\":50")
+    s.tell("seek", ",\"pos\":90000")
+    let o = sent_out(mut s)
+    assert some_line(o, "SET_VOLUME") && some_line(o, "http://h/1/90000.mkv")
+}
+
+test "a_failure_there_names_the_chromecast" {
+    let s = film_on_cast(0)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "broke\nvideo_format"))
+    assert s.link.state.phase == .Failed && s.phase_text().contains("Chromecast")
+}
+
+test "the_choice_outlives_the_app" {
+    let s = film_on_cast(0)
+    let kept = s.house.write()
+    let t = ready()
+    t.house_opened("1000\n$kept")
+    assert t.where_now() == "Salon"
+}
+
+test "the_box_is_not_offered_a_second_time" {
+    let s = ready()
+    s.link.known = .Some(KnownBox { host: "192.168.0.6", port: 1, print: "p", id: "b", token: "t" })
+    s.linked(text_event(LINK_CAST_FOUND, 0, "m1\nMi Box\n192.168.0.6"))
+    assert s.casts.is_empty()
+}
+
+test "a_short_pause_keeps_the_stream" {
+    let s = film_on_cast(0)
+    s.now += 1000000
+    from_cast(mut s, "{\"type\":\"PONG\"}")
+    apply(mut s, .Toggle)
+    assert some_line(sent_out(mut s), "\"PAUSE\"")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !some_line(sent_out(mut s), "drop")
+    apply(mut s, .Toggle)
+    let o = sent_out(mut s)
+    assert some_line(o, "\"PLAY\"") && !some_line(o, "STOP")
+}
+
+test "a_long_pause_lets_go_and_comes_back_to_its_place" {
+    let s = film_on_cast(0)
+    apply(mut s, .Toggle)
+    let _ = sent_out(mut s)
+    s.now += PARK_MS + 1000
+    from_cast(mut s, "{\"type\":\"PONG\"}")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert some_line(sent_out(mut s), "drop")
+    apply(mut s, .Toggle)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert some_line(sent_out(mut s), "serve open")
+}
+
+test "the_button_shows_a_tv" {
+    let s = film_on_cast(0)
+    s.glass = true
+    let .Some(t) = s.bars_order() else { return }
+    assert t.contains("\"tv\":true") && t.contains("\"up\":true")
+}
+
+test "the_tracks_of_a_film_on_the_chromecast_can_be_chosen" {
+    let s = film_on_cast(3)
+    assert s.link.state.audio.len() == 1 && s.link.state.audio[0].name == "Dolby" && s.link.state.subs[0].lang == "tur" && !s.link.state.subs[0].on
+    apply(mut s, .Choose { audio: false, id: 3 })
+    let asked = false
+    for i in 0..s.orders.len() { if s.orders[i] is .Serve { body, .. } { if body.contains("\n-1\n3\n") { asked = true } } }
+    assert asked
+}
+
+test "a_mac_that_sleeps_ends_the_cast_and_keeps_the_place" {
+    let s = film_on_cast(0)
+    s.mac = true
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    let o = sent_out(mut s)
+    assert some_line(o, "drop") && some_line(o, "STOP")
+    assert s.link.state.phase == .Idle && s.left_at(0) >= 60000
+    // A phone goes on feeding the TV from the background.
+    let t = film_on_cast(0)
+    t.linked(text_event(LINK_SLEEP, 0, ""))
+    assert !some_line(sent_out(mut t), "drop") && t.link.state.phase == .Playing
+}

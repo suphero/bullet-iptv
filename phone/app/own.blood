@@ -1,0 +1,400 @@
+/// Playing on this phone or tablet: one stream at a time, the queue, the countdown, and moving between here and the TV.
+/// The shell's player opens, closes and reports; what follows is decided here.
+namespace phoneapp
+
+const COUNT_S: u64 = 10
+/// A paused film holds the subscription's only connection, so it lets go of it after a while.
+const PARK_MS: u64 = 180000
+const BRING_MS: u64 = 8000
+const CONTROLS_MS: u64 = 4000
+const CHECK_MS: u64 = 5000
+
+/// A stream has the connection to the provider in these.
+fn streams(p: PlayPhase) -> bool { p == .Opening || p == .Playing || p == .Waiting || p == .Paused }
+
+/// Before playing here on a phone that left a playing TV: look at the TV first, and ask before stopping it.
+@derive(Copy)
+struct Check { from: Option<u64>, at: u64, asks: bool = false, yes: bool = false, sent: bool = false }
+
+@derive(Copy, Eq)
+pub enum Stage { Shut, Open, Closing }
+
+pub struct Own {
+    pub stage: Stage = .Shut
+    /// Which stream the shell's news is about.
+    pub turn: u32 = 0
+    items: Vec<u32> = []
+    index: u64 = 0
+    /// Opened as soon as the stream before it is closed.
+    then: Option<Want> = .None
+    /// Connects to the box as soon as the stream here is closed, and plays there what was `taken` along.
+    leave: bool = false
+    /// What comes from the TV once it has stopped there.
+    pub bring: Option<Want> = .None
+    bring_at: u64 = 0
+    count_at: u64 = 0
+    paused_at: u64 = 0
+    /// Only the Mac sets it: a phone has its own buttons.
+    vol: u32 = 100
+    parked: bool = false
+    failed: bool = false
+    over: bool = false
+    taken: Option<Want> = .None
+    pub check: Option<Check> = .None
+    /// The controls lie over the picture until then.
+    show_until: u64 = 0
+    /// The panel with the languages: sound or subtitles.
+    panel: Option<bool> = .None
+    framed: str = ""
+    /// The open stream is on the Chromecast, not on this screen.
+    there: bool = false
+}
+
+fn State.watching_here(s: State) -> bool { !s.far() && s.nav.page() == .Watch }
+
+/// Where to start: the place it was left, or the beginning when it was hardly begun or almost over.
+fn State.left_at(s: State, rec: u32) -> u64 {
+    if s.cat.rec(rec).kind == .Live { return 0 }
+    let .Some(x) = s.seen.lookup(rec) else { return 0 }
+    if x.done || x.pos < GLANCE_MS { 0 } else { x.pos.to_u64() }
+}
+
+fn State.own_play(mut s: State, rec: u32, from: Option<u64>) {
+    let (items, index) = queue_of(s.cat, rec, s.hidden)
+    s.own.items = move items
+    s.own.index = index
+    s.own_start(from)
+}
+
+/// What was to be played is not in the list any more.
+fn State.own_gone(mut s: State) {
+    s.own_stop()
+    if s.nav.page() == .Watch { let _ = s.nav.back() }
+    s.toast("Bu yayın yeni listede yok. Başka birini seç.")
+}
+
+fn State.own_start(mut s: State, from: Option<u64>) {
+    if s.own.index >= s.own.items.len() {
+        s.own_gone()
+        return
+    }
+    if s.tv_on {
+        s.own.check = .Some(Check { from, at: s.now })
+        if s.link.known.is_some() { s.happen(.Peek) } else { s.check_failed() }
+        return
+    }
+    let rec = s.own.items[s.own.index]
+    let at = from ?? s.left_at(rec)
+    let (title, sub) = titles(s.cat, rec)
+    let size = s.house.size
+    s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live, size, pos: at }
+    s.link.state_at = s.now
+    s.on_tv = .Some(rec)
+    s.scrub = .None
+    s.own.then = .Some(Want { rec, from: .Some(at) })
+    s.own.parked = false
+    s.own.failed = false
+    s.own.over = false
+    s.own.panel = .None
+    s.own.show_until = s.now + CONTROLS_MS
+    s.own_shut()
+    let page: Page = if s.casting() { .Remote } else { .Watch }
+    if s.nav.page() != page { s.nav.open(page) }
+    // A list that is being downloaded has the provider's connection too.
+    s.renew()
+}
+
+priv fn State.own_shut(mut s: State) {
+    if s.own.stage != .Open { return }
+    s.own.stage = .Closing
+    s.own_say("close", "")
+}
+
+/// Ends it for good.
+fn State.own_stop(mut s: State) {
+    s.own.then = .None
+    s.own.panel = .None
+    s.own_shut()
+    s.link.state = BoxState { size: s.link.state.size }
+    s.on_tv = .None
+    s.scrub = .None
+}
+
+fn State.own_say(mut s: State, what: str, more: str) {
+    if !s.own.there {
+        s.orders.push(.Own { turn: s.own.turn, body: "{\"t\":\"$what\"$more}" })
+        return
+    }
+    for o in if what == "close" { s.cast.close(s.now) } else { s.cast.command(s.now, what, more) } { s.orders.push(o.clone()) }
+}
+
+/// What may be opened now.
+fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.house.list.job != LIST_FETCH { s.own.then } else { .None } }
+
+/// The order to open it. Empty when it goes to a Chromecast.
+fn State.own_open(mut s: State, w: Want, address: str) -> str {
+    s.own.then = .None
+    s.own.stage = .Open
+    s.own.turn += 1
+    let live = s.cat.rec(w.rec).kind == .Live
+    let from = w.from ?? 0
+    s.own.there = s.casting()
+    if s.own.there {
+        s.cast_open(address, from)
+        return ""
+    }
+    if s.cast.phase != .Off { for o in s.cast.leave(s.now) { s.orders.push(o.clone()) } }
+    "{\"t\":\"open\",\"level\":${s.own.vol},\"live\":$live,\"from\":$from,\"size\":${s.house.size},\"url\":${std.json.encode<str>(address)}}"
+}
+
+/// A command as the box would get it, carried out here.
+fn State.own_command(mut s: State, what: str, more: str) {
+    let counting = s.link.state.countdown > 0
+    if what == "next" { s.own_step(1) }
+    else if what == "prev" { s.own_step(-1) }
+    else if what == "stop" { if s.nav.page() == .Watch { let _ = s.nav.back() } else { s.own_stop() } }
+    else if what == "cancel_next" { s.link.state.countdown = 0 }
+    else if what == "volume" { if s.own.there { s.own_say(what, more) } }
+    else if what == "pause" && counting { s.link.state.countdown = 0 }
+    else if what == "resume" && counting { s.own_step(1) }
+    else if what == "pause" {
+        // The screen says paused at once, so the player's own word is no news any more.
+        s.own.paused_at = s.now
+        s.own_say(what, more)
+    }
+    else if what == "resume" && (s.own.stage != .Open || s.own.parked || s.own.failed || s.own.over) {
+        s.own_start(.Some(if s.own.over { 0 } else { s.link.state.pos }))
+    }
+    else if what == "skip" { s.own_say("seek", ",\"pos\":${s.link.state.pos}") }
+    else { s.own_say(what, more) }
+    s.own.show_until = s.now + CONTROLS_MS
+}
+
+fn State.own_step(mut s: State, by: i64) {
+    let at = s.own.index.to_i64() + by
+    if at < 0 || at >= s.own.items.len().to_i64() {
+        s.link.state.countdown = 0
+        s.toast("Başka bölüm yok.")
+        return
+    }
+    s.own.index = at.to_u64()
+    s.own_start(.None)
+}
+
+/// News from the shell's player.
+fn State.own_heard(mut s: State, turn: u32, text: str) {
+    if !s.own.there { s.own_told(turn, read_own(text) catch { _ => return }) }
+}
+
+fn State.own_told(mut s: State, turn: u32, news: Option<BoxState>) {
+    if turn != s.own.turn { return }
+    let .Some(new) = news else {
+        s.own.stage = .Shut
+        s.own.there = false
+        s.cast_rest()
+        if s.own.leave { s.own_to_box() }
+        return
+    }
+    if s.own.stage != .Open { return }
+    let old = s.link.state.clone()
+    let rec = s.on_tv ?? liste.NONE
+    s.link.state = BoxState { title: old.title.clone(), sub: old.sub.clone(), live: old.live, size: s.house.size, countdown: old.countdown, ..new }
+    if new.phase == .Ended { s.link.state.pos = new.dur }
+    if s.loud is .Some(l) { s.link.state.vol = l }
+    s.link.state_at = s.now
+    s.own.failed = new.phase == .Failed
+    s.own.over = new.phase == .Ended
+    if new.phase == .Paused && old.phase != .Paused { s.own.paused_at = s.now }
+    let follows = s.on_tv.is_some() && s.cat.show_of(rec).is_some() && s.own.index + 1 < s.own.items.len()
+    s.link.state.next = if follows { old.title.clone() } else { "" }
+    if s.on_tv.is_some() && (new.phase == .Playing || new.phase == .Paused || new.phase == .Ended) { s.saw(rec, if new.phase == .Ended { new.dur } else { new.pos }, new.dur) }
+    if new.phase == .Ended && old.phase != .Ended && follows {
+        s.own.count_at = s.now
+        s.link.state.countdown = COUNT_S.to_u32()
+    }
+    if new.phase != .Ended { s.link.state.countdown = 0 }
+}
+
+/// `.None` when it says that the stream is closed.
+priv fn read_own(text: str) -> Option<BoxState> fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    if c.str_or("t", "")? == "closed" { return .None }
+    .Some(read_state(c)?)
+}
+
+const PROBE_MS: u64 = 10000
+
+/// For measuring: notes how the last one went and takes the next.
+fn State.probed(mut s: State) {
+    if s.probe_at > 0 {
+        let x = s.link.state.clone()
+        let phase = match x.phase { .Idle => "idle", .Opening => "opening", .Playing => "playing", .Paused => "paused", .Waiting => "waiting", .Ended => "ended", .Failed => "failed" }
+        s.times.push("APP probe tv=${s.on_box()} phase=$phase why=${x.why} pos=${s.link.pos(s.now)}")
+    }
+    s.probe_at = 0
+    if s.probe.is_empty() { return }
+    let next = s.probe[0].clone()
+    s.probe = s.probe.view_of()[1..s.probe.len()].to_vec()
+    s.probe_at = s.now + PROBE_MS
+    if next == "tv" { s.join() }
+    else if next == "here" { s.bring() }
+    else if next == "leave" {
+        apply(mut s, .LeaveBox)
+        s.probe_at = s.now + 500
+    }
+    else if next == "stop" { if s.on_box() { s.tell("stop", "") } else { s.own_stop() } }
+    else if next.starts_with("seek ") { s.press(next) }
+    else {
+        let rec = std.num.parse_u64(next) catch { _ => return }
+        if rec < s.cat.count() { s.play(rec.to_u32(), .Some(0)) }
+    }
+}
+
+/// Once a second.
+fn State.own_tick(mut s: State) {
+    if s.probe_at > 0 && s.now >= s.probe_at { s.probed() }
+    if s.own.bring.is_some() && s.now >= s.own.bring_at + BRING_MS {
+        s.own.bring = .None
+        s.toast("TV'den cevap gelmedi. Yayın burada açılmadı.")
+    }
+    if s.own.check is .Some(c) {
+        if c.asks {}
+        else if s.now >= c.at + CHECK_MS { s.check_failed() }
+        else { s.toast("Mi Box'a bakılıyor.") }
+    }
+    if s.on_box() { return }
+    if s.link.state.countdown > 0 {
+        let gone = (s.now - s.own.count_at) / 1000
+        if gone >= COUNT_S { s.own_step(1) } else { s.link.state.countdown = (COUNT_S - gone).to_u32() }
+    }
+    if s.own.stage == .Open && s.link.state.phase == .Paused && !s.own.parked && s.now >= s.own.paused_at + PARK_MS {
+        s.own.parked = true
+        s.own_say("park", "")
+    }
+}
+
+/// The app left the screen: nobody sees the picture, and a sleeping app could not let go of the stream later.
+fn State.own_sleep(mut s: State) {
+    if s.far() || s.own.stage != .Open { return }
+    let p = s.link.state.phase
+    if !streams(p) || s.own.parked { return }
+    if p != .Paused {
+        s.link.state.pos = s.link.pos(s.now)
+        s.link.state.phase = .Paused
+        s.own.paused_at = s.now
+        s.own_say("pause", "")
+    }
+    s.own.parked = true
+    s.own_say("park", "")
+}
+
+// Between here and the TV
+
+/// Goes on here with what the TV plays: first it stops there.
+fn State.bring(mut s: State) {
+    let .Some(rec) = s.on_tv else {
+        s.toast("TV'de oynayan, bu cihazdaki listede yok.")
+        return
+    }
+    s.own.bring = .Some(Want { rec, from: .Some(if s.link.state.live { 0 } else { s.shown_pos() }) })
+    s.own.bring_at = s.now
+    s.tell("stop", "")
+}
+
+/// After every word from the box: has it stopped?
+fn State.brought(mut s: State) {
+    let .Some(w) = s.own.bring else { return }
+    if s.link.phase != .Up || !s.link.heard_state || s.link.state.phase != .Idle { return }
+    s.own.bring = .None
+    s.happen(.Leave)
+    while s.nav.page() == .Device || s.nav.page() == .Remote || s.nav.page() is .Tracks { .. } { let _ = s.nav.back() }
+    s.own_play(w.rec, w.from)
+}
+
+/// To the box. What plays here goes along, after it is closed here.
+fn State.join(mut s: State) {
+    if s.own.leave { return }
+    s.own.check = .None
+    if s.own.stage == .Shut {
+        s.happen(.Join)
+        return
+    }
+    s.own.leave = true
+    s.own.taken = if s.on_tv is .Some(rec) { .Some(Want { rec, from: .Some(if s.link.state.live { 0 } else { s.link.pos(s.now) }) }) } else { .None }
+    s.own_stop()
+}
+
+/// This phone was paired while it played: what plays here goes to the TV, after it is closed here.
+fn State.own_goes_along(mut s: State, live: bool, pos: u64) {
+    s.own.leave = true
+    s.own.taken = if s.on_tv is .Some(rec) { .Some(Want { rec, from: .Some(if live { 0 } else { pos }) }) } else { .None }
+    s.own.then = .None
+    s.own.panel = .None
+    s.own_shut()
+    if !s.link.heard_state { s.link.state = BoxState {} }
+    s.on_tv = .None
+    s.scrub = .None
+}
+
+/// After every word from the box: may it be played here now?
+fn State.checked(mut s: State) {
+    let .Some(c) = s.own.check else { return }
+    if s.link.phase != .Up || !s.link.heard_state {
+        c.sent = false
+        s.own.check = .Some(c)
+        return
+    }
+    if !s.tv_on {
+        s.own.check = .None
+        s.toast_ = ""
+        s.happen(.Leave)
+        s.own_start(c.from)
+        return
+    }
+    if c.yes && !c.sent {
+        let (_, orders) = s.link.ask(s.now, "stop", "")
+        for i in 0..orders.len() { s.orders.push(orders[i].clone()) }
+        c.sent = true
+    } else if !c.yes { c.asks = true }
+    s.own.check = .Some(c)
+}
+
+fn State.stop_tv(mut s: State, yes: bool) {
+    let .Some(c) = s.own.check else { return }
+    if !yes {
+        s.own.check = .None
+        s.happen(.Leave)
+        return
+    }
+    c.yes = true
+    c.asks = false
+    c.at = s.now
+    s.own.check = .Some(c)
+    s.checked()
+}
+
+/// The TV cannot be asked. It is said once; whoever tries again wants it anyway.
+priv fn State.check_failed(mut s: State) {
+    s.own.check = .None
+    s.tv_on = false
+    if s.link.peek { s.happen(.Leave) }
+    s.note_away()
+    s.toast("Mi Box'a ulaşılamadı. TV'de yayın açıksa burada açılmayabilir. Yine de açmak için yeniden dokun.")
+}
+
+priv fn State.own_to_box(mut s: State) {
+    s.own.leave = false
+    s.happen(.Join)
+    while s.nav.page() == .Device || s.nav.page() == .Watch { let _ = s.nav.back() }
+    if s.own.taken is .Some(w) { s.play(w.rec, w.from) }
+    s.own.taken = .None
+}
+
+/// The picture is gone from the screen, so its stream ends.
+fn State.own_left(mut s: State) {
+    if s.far() || s.link.state.phase == .Idle { return }
+    let p = s.nav.page()
+    if p != .Watch && p != .Device { s.own_stop() }
+}
+
+fn State.controls_shown(s: State) -> bool { s.now < s.own.show_until || s.link.state.phase != .Playing || s.link.state.sound || s.own.panel.is_some() || s.scrub.is_some() }

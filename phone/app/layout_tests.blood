@@ -1,0 +1,75 @@
+namespace phoneapp
+
+test "columns_at_599_600_999_1000" {
+    assert columns(599.0) == 1
+    assert columns(600.0) == 2
+    assert columns(999.0) == 2
+    assert columns(1000.0) == 3
+}
+
+test "posters_share_the_space_left" {
+    // The iPhone upright: three posters, and the row reaches both margins exactly.
+    let (n, w) = posters(390.0 - 2.0 * SIDE)
+    assert n == 3
+    assert std.f32.abs(3.0 * w + 2.0 * GAP - 358.0) < 0.01
+    // Never wider than a poster of the drawings by more than half, never narrower than 100 points
+    for i in 0..60u64 {
+        let room = 220.0 + i.to_f32() * 20.0
+        let (n, w) = posters(room)
+        assert w >= 100.0 && w < 200.0
+        assert std.f32.abs(n.to_f32() * (w + GAP) - GAP - room) < 0.01
+    }
+}
+
+test "the_frame_follows_the_width_and_not_the_device" {
+    let phone = frame(390.0, 844.0, ui.Insets {})
+    assert phone.cols == 1 && phone.tabs_below && phone.groups_w == 0.0 && phone.detail_w == 0.0
+    let turned = frame(844.0, 390.0, ui.Insets { left: 59.0, top: 0.0, right: 59.0, bottom: 21.0 })
+    assert turned.cols == 2 && !turned.tabs_below && turned.main.x == 59.0 + turned.groups_w
+    let tablet = frame(1280.0, 800.0, ui.Insets { left: 0.0, top: 24.0, right: 0.0, bottom: 0.0 })
+    assert tablet.cols == 3 && tablet.detail_w > 340.0
+    assert std.f32.abs(tablet.groups_w + tablet.main.w + tablet.detail_w - 1280.0) < 0.01
+}
+
+test "the_screen_grows_with_the_letters_of_the_system" {
+    assert zoom(100, 393.0) == 1.0 && zoom(130, 393.0) == 1.3
+    assert zoom(80, 800.0) == 1.0 // small letters leave the drawings as they were approved
+    assert zoom(310, 800.0) == 1.6
+    let phone = zoom(310, 393.0)
+    assert phone > 1.35 && phone < 1.36 && 393.0 / phone >= 289.9
+    assert zoom(200, 250.0) == 1.0 // a narrow slice of a split screen
+}
+
+test "nothing_is_wider_than_a_narrow_page" {
+    let s = State.new()
+    s.view_w = 290.0
+    assert s.fit(320.0) == 258.0
+    s.view_w = 393.0
+    assert s.fit(320.0) == 320.0
+}
+
+test "big_letters_take_fewer_columns" {
+    assert columns(1000.0 / zoom(100, 800.0)) == 3
+    assert columns(1000.0 / zoom(160, 800.0)) == 2
+}
+
+test "a_long_name_is_cut_to_the_lines_there_are" {
+    let name = "Çok Uzun Adlı Bir Yapım Gümüş Şehrin Öbür Yakasındaki Işıklar Of Gece Yolu"
+    assert lines_of(name, 258.0, 24.0, 2).len() < 40 && lines_of(name, 258.0, 24.0, 2).ends_with("…")
+    assert lines_of("Kısa Ad", 258.0, 24.0, 2) == "Kısa Ad"
+    assert lines_of(name, 700.0, 24.0, 2) == name
+}
+
+test "the_search_line_leaves_room_for_the_tabs" {
+    assert search_w(800.0) <= 170.0 && search_w(800.0) >= 150.0
+    assert search_w(1280.0) == 290.0
+    assert search_w(640.0) == 44.0 // half of the tablet: only the glass
+}
+
+test "large_letters_leave_room_for_the_name_of_the_page" {
+    assert tools_w(true, 393.0) == 204.0 && tools_w(false, 360.0) == 152.0
+    // 393 points drawn a third larger: the buttons beside the name do not grow with it.
+    let w = 393.0 / 1.35
+    assert tools_w(true, w) >= 204.0 / 1.35
+    assert w - 2.0 * SIDE - 8.0 - tools_w(true, w) >= 85.0
+}

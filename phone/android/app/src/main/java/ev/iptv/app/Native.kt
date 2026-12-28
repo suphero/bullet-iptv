@@ -1,0 +1,37 @@
+package ev.iptv.app
+
+/** The list store and the picture queue in C. Registered by the library itself. */
+object Native {
+    const val LIST_READY = 1; const val LIST_MISSING = 2; const val POSTER = 3; const val SCROLL_TEST = 4; const val OPEN_TAB = 5
+    const val LIST_NEWS = 6
+    const val ASK_CHOOSE = 1
+    const val ASK_ACCEPT = 2
+    const val ASK_DISCARD = 3
+    const val ASK_SCAN = 4
+    const val LINK = 7
+    const val TAKING = 7
+    const val UNREADABLE = 8
+
+    /** How much larger the screen is drawn for letters of [percent] on a window whose shorter side is [side] dp. */
+    /** For measuring: this address for every entry of the list. Whatever happens then is not kept. */
+    @JvmStatic external fun instead(address: String)
+    @JvmStatic external fun zoom(percent: Int, side: Float): Float
+    /** 0 opened, 1 there is none, 2 cannot be read now. */
+    @JvmStatic external fun listOpen(dir: String): Int
+    /** The verdict, or -1 when the file could not be taken in. 0 and 1 wait for [listAccept] or [listDiscard].
+        [announced] is the length the sender gave, -1 when unknown, -2 for a file of this device.
+        [counts] gets how many entries there were and are. */
+    @JvmStatic external fun listOffer(dir: String, file: String, announced: Long, counts: LongArray): Int
+    /** The list in use as it was given, or null. Read it on the worker or before two more lists were accepted. */
+    @JvmStatic external fun listBytes(): java.nio.ByteBuffer?
+    @JvmStatic external fun listDiscard(dir: String)
+
+    /** Called by the screens, on the thread that draws. */
+    @JvmStatic fun ask(what: Int) = MainActivity.ask(what)
+    @JvmStatic fun link(op: Int, gen: Int, data: ByteArray) = MainActivity.link(op, gen, data)
+    @JvmStatic external fun listAccept(dir: String): Int
+    /** The payload of LIST_READY, or null without a list. */
+    @JvmStatic external fun listReady(): ByteArray?
+    /** Waits. Fills [rec] with the entry and the version of its list and returns its address, or null when it has none. */
+    @JvmStatic external fun nextPoster(rec: IntArray): String?
+}

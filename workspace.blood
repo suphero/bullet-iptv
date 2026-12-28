@@ -1,0 +1,4 @@
+Workspace {
+    members: ["core", "tools/listcli", "tools/listmeasure", "phone/app", "phone/apple", "phone/droid"]
+    toolchain: "0.0.23"
+}

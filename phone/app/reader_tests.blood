@@ -1,0 +1,71 @@
+namespace phoneapp
+
+fn nothing_more(s: State, mut v: ui.View<Msg>) { screen(s, mut v) { mut v => v.rect("search", ui.Box {}) } }
+
+/// Buttons that have neither a name nor words inside, as a screen reader finds them.
+priv fn nameless(s: State) -> u64 {
+    let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, nothing_more)
+    let bare: Vec<u64> = []
+    let worded: Vec<u64> = []
+    for i in 0..w.slab.v.decl.len() {
+        if w.a11y.node(w.slab.shown.id[i]) is .Some(x) {
+            if x.role == .Button && x.label_len == 0 { bare.push(x.id.bits) }
+            if x.role == .Label && x.label_len > 0 { worded.push(x.parent.bits) }
+        }
+    }
+    bare.filter { b => !worded.contains(b) }.len()
+}
+
+test "every_button_has_a_name" {
+    for page in [Page.Home, Page.Live, Page.Films, Page.Shows, Page.Find, Page.Settings, Page.Device, Page.Film { rec: 1 }, Page.Show { show: 0 },
+        Page.Groups { kind: .Live }, Page.Choose { kind: .Live }, Page.Watch, Page.Remote] {
+        let widths: Vec<f32> = [390.0, 640.0, 700.0, 1100.0]
+        for wide in widths {
+            let s = watching(FILM)
+            s.view_w = wide
+            s.nav.tab = .Home
+            match page {
+                .Film { rec } => apply(mut s, .Film { rec })
+                .Show { show } => {
+                    let _ = s.attach(series(), 1)
+                    apply(mut s, .Show { show })
+                }
+                _ => { s.nav.over = [page] }
+            }
+            assert nameless(s) == 0
+        }
+    }
+}
+
+test "titles_are_headings" {
+    for page in [Page.Home, Page.Live, Page.Settings, Page.Film { rec: 1 }] {
+        let s = watching(FILM)
+        if page is .Film { rec } { apply(mut s, .Film { rec }) } else { s.nav.over = [page] }
+        let w = ui.Scene.open<Msg>(4096, 390.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, nothing_more)
+        let n: u64 = 0
+        for i in 0..w.slab.v.decl.len() { if w.a11y.node(w.slab.shown.id[i]) is .Some(x) { if x.role == .Heading { n += 1 } } }
+        assert n > 0
+    }
+}
+
+/// How many pieces of text are on the page.
+priv fn labels_seen(s: State) -> u64 {
+    let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, nothing_more)
+    let n: u64 = 0
+    for i in 0..w.slab.v.decl.len() { if w.a11y.node(w.slab.shown.id[i]) is .Some(x) { if x.role == .Label && x.label_len > 0 { n += 1 } } }
+    n
+}
+
+test "a_message_is_seen_over_a_film_too" {
+    let s = watching(FILM)
+    s.nav.open(.Watch)
+    let before = labels_seen(s)
+    s.toast("Ses %95")
+    assert s.nav.page() == .Watch && labels_seen(s) == before + 1
+}

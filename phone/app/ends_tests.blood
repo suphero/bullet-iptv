@@ -1,0 +1,84 @@
+namespace phoneapp
+
+/// What a screen reader finds on the page, one name a line. `speak` garbles letters outside ASCII.
+priv fn names(s: State) -> str {
+    let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, nothing_more)
+    let out = "\n"
+    for i in 0..w.slab.v.decl.len() {
+        let id = w.slab.shown.id[i]
+        out.push("${w.a11y.speak(id)}
+")
+    }
+    out
+}
+
+test "an_ended_film_offers_again_and_back" {
+    let s = playing_here(2)
+    assert !names(s).contains("tan, button")
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":0,\"dur\":600000}")
+    assert s.link.state.pos == 600000 // the iPhone's player has no place any more then
+    let all = names(s)
+    assert all.contains("tan, button") && all.contains("\nKapat, button")
+    let _ = handed(mut s)
+    apply(mut s, .Command { what: "resume" })
+    own_says(mut s, "{\"t\":\"closed\"}")
+    let after = handed(mut s)
+    assert after[0].contains("\"from\":0,")
+}
+
+test "the_size_of_subtitles_is_kept" {
+    let s = playing_here(2)
+    apply(mut s, .SubSize { size: 2 })
+    let told_player = handed(mut s)
+    assert told_player[told_player.len() - 1] == "{\"t\":\"subsize\",\"size\":2}"
+    let t = ready()
+    t.house = House.read(s.house.write())
+    let _ = t.attach(films_of([1, 2, 3]), 2)
+    apply(mut t, .Play { rec: 2 })
+    let opened = handed(mut t)
+    assert opened[opened.len() - 1].contains("\"size\":2")
+}
+
+test "the_size_is_a_setting_for_the_box_too" {
+    let s = watching(FILM)
+    apply(mut s, .SubSize { size: 0 })
+    assert s.house.size == 0
+    let all = sent(mut s)
+    assert all.len() == 1 && all[0].contains("subsize") && all[0].contains("\"size\":0")
+    let found = false
+    for l in s.setting_lines() { if l.name == "Altyazı boyutu" { found = l.about == "Küçük" } }
+    assert found
+}
+
+test "rare_tongues_have_names" {
+    assert tongue("da") == "Danca" && tongue("fi") == "Fince" && tongue("fin") == "Fince" && tongue("tr-TR") == "Türkçe"
+    assert tongue("xq") == "XQ" && tongue("und") == "und" && tongue("") == ""
+}
+
+test "sound_alone_keeps_its_name_on_the_page" {
+    let s = playing_here(2)
+    s.now += 60000
+    assert !s.controls_shown()
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"sound\":true,\"pos\":0,\"dur\":0}")
+    s.now += 60000
+    assert s.controls_shown()
+}
+
+test "a_page_tells_how_far_it_was_pulled_past_its_end" {
+    let s = ready()
+    let _ = s.attach(films_of([1, 2, 3]), 2)
+    s.nav.over = [Page.Settings]
+    s.view_h = 300.0
+    s.under = SETTINGS
+    s.scroll(30.0)
+    assert s.take_past() == 30.0 && s.take_past() == 0.0
+    s.scroll(-20.0)
+    assert s.take_past() == 0.0 && s.y_of(SETTINGS) == 20.0
+    s.scroll(-100000.0)
+    assert s.take_past() < -90000.0
+    s.nav.over = [Page.Remote]
+    s.scroll(-50.0)
+    assert s.take_past() == 0.0
+}

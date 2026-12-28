@@ -1,0 +1,150 @@
+namespace liste
+
+// Feeds src in pieces of `size` new bytes, carrying what was not used, as the file reader does.
+fn read_in(src: str, size: u64) -> Builder {
+    let d = std.bytes.of_str(src)
+    let b = Builder.new()
+    let from: u64 = 0
+    let to: u64 = 0
+    let done = false
+    while !done {
+        to = if to + size < d.len() { to + size } else { d.len() }
+        done = to == d.len()
+        from += feed(mut b, d[from..to], done)
+    }
+    b
+}
+
+fn read(src: str) -> Builder { read_in(src, 1000000) }
+
+fn entry(name: str, group: str, url: str) -> str {
+    "#EXTINF:-1 tvg-id=\"\" tvg-name=\"$name\" tvg-logo=\"http://h/a.png\" group-title=\"$group\",$name\n$url\n"
+}
+
+fn three() -> str {
+    let s = "#EXTM3U\n"
+    s.push(entry("Kanal Bir", "TR | ULUSAL", "http://h/u/p/7"))
+    s.push(entry("Film Işık (2020)", "TR | FILM", "http://h/movie/u/p/8.mkv"))
+    s.push(entry("Dizi (2021) TR S01 Bölüm 1", "TR | DIZI", "http://h/series/u/p/9.mkv"))
+    s
+}
+
+fn name_at(b: Builder, r: u64) -> str {
+    let x = b.recs[r]
+    b.names[x.name_at.to_u64()..x.name_at.to_u64() + x.name_len.to_u64()]
+}
+
+fn part(src: str, at: u32, len: u32) -> str {
+    src[at.to_u64()..at.to_u64() + len.to_u64()]
+}
+
+test "kinds" {
+    let b = read(three())
+    assert b.recs.len() == 3
+    assert b.recs[0].kind == .Live
+    assert b.recs[1].kind == .Film
+    assert b.recs[2].kind == .Episode
+    assert b.recs[0].id == 7
+    assert b.recs[1].id == 8
+    assert b.recs[2].id == 9
+    assert name_at(b, 1) == "Film Işık (2020)"
+    assert b.group_names[b.recs[1].group.to_u64()] == "TR | FILM"
+    assert b.skipped == 0
+}
+
+test "addresses_point_into_the_file" {
+    let s = three()
+    let b = read(s)
+    assert part(s, b.recs[1].url_at, b.recs[1].url_len) == "http://h/movie/u/p/8.mkv"
+    assert part(s, b.recs[2].logo_at, b.recs[2].logo_len) == "http://h/a.png"
+}
+
+test "chunk_split_everywhere" {
+    let s = three()
+    let whole = read(s)
+    for size in 1..s.len() {
+        let b = read_in(s, size)
+        assert b.recs == whole.recs
+        assert b.names == whole.names
+        assert same(b.folded, whole.folded)
+        assert b.skipped == 0
+    }
+}
+
+test "bom_crlf_no_final_newline" {
+    let s = "\u{FEFF}#EXTM3U\r\n#EXTINF:-1 group-title=\"G\",A\r\nhttp://h/1\r\n#EXTINF:-1,B\r\nhttp://h/2"
+    let b = read(s)
+    assert b.recs.len() == 2
+    assert name_at(b, 0) == "A"
+    assert name_at(b, 1) == "B"
+    assert b.recs[1].id == 2
+    assert b.skipped == 0
+}
+
+test "space_after_url" {
+    let s = "#EXTM3U\n#EXTINF:-1,A\nhttp://h/12  \n"
+    let b = read(s)
+    assert b.recs[0].id == 12
+    assert part(s, b.recs[0].url_at, b.recs[0].url_len) == "http://h/12"
+}
+
+test "comma_and_quote_in_name" {
+    let b = read(entry("Ali\"nin, Evi", "TR | A, B", "http://h/movie/1.mp4"))
+    assert name_at(b, 0) == "Ali\"nin, Evi"
+    assert b.group_names[0] == "TR | A, B"
+}
+
+test "bad_utf8_is_kept_out" {
+    let d = std.bytes.of_str("#EXTM3U\n#EXTINF:-1,A?B\nhttp://h/1\n")
+    let q = std.bytes.find_byte(d, 0, d.len(), '?')
+    d[q] = 0xFF
+    let b = Builder.new()
+    feed(mut b, d, true)
+    assert name_at(b, 0) == "A\u{FFFD}B"
+}
+
+test "text_id_is_stable" {
+    let a = read(entry("Kanal", "G", "http://h/live/abc"))
+    let b = read(entry("Kanal", "G", "http://h/live/abc"))
+    let c = read(entry("Kanal", "H", "http://h/live/abc"))
+    assert a.recs[0].id == b.recs[0].id
+    assert a.recs[0].id != c.recs[0].id
+}
+
+test "long_line_is_skipped" {
+    let s = "#EXTM3U\n"
+    s.push(entry("A", "G", "http://h/1"))
+    s.push("x".repeat(1000000))
+    s.push("\n")
+    s.push(entry("B", "G", "http://h/2"))
+    for size in [4096u64, 70000, 2000000] {
+        let b = read_in(s, size)
+        assert b.recs.len() == 2
+        assert name_at(b, 1) == "B"
+        assert b.skipped == 1
+    }
+}
+
+test "a_long_run_without_quotes_is_read_once" {
+    let run = "a".repeat(60000)
+    let s = ""
+    for i in 0..200u64 { s.push("#EXTINF:-1 logo=$run,Ad\nhttp://h/$i\n") }
+    let t = std.perf.now_ns()
+    let b = read(s)
+    // One by one this took more than a second for each line
+    assert std.perf.now_ns() - t < 2000000000
+    assert b.recs.len() == 200
+    assert name_at(b, 7) == "Ad"
+}
+
+test "orphans_are_counted" {
+    let b = read("#EXTM3U\n#EXTINF:-1,A\n#EXTINF:-1,B\nhttp://h/2\nhttp://h/3\n")
+    assert b.recs.len() == 1
+    assert name_at(b, 0) == "B"
+    assert b.skipped == 2
+}
+
+test "nameless_takes_tvg_name" {
+    let b = read("#EXTINF:-1 tvg-name=\"Yedek\",\nhttp://h/1\n")
+    assert name_at(b, 0) == "Yedek"
+}

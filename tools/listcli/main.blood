@@ -1,0 +1,83 @@
+namespace listcli
+
+fn load(path: str) -> liste.Catalog needs { std.sys.Fs } fails { std.sys.IoError } {
+    let d = std.sys.Fs.read(path)?
+    let b = liste.Builder.new()
+    liste.feed(mut b, d, true)
+    liste.finish(b)
+}
+
+// One line for each record, then one for each show; read by tools/check_core.py, never kept.
+fn dump(c: liste.Catalog) -> str {
+    let all = liste.Hidden.nothing()
+    let out = ""
+    for r in 0..c.count() {
+        let x = c.rec(r.to_u32())
+        let kind = match x.kind { .Live => "L", .Film => "F", .Episode => "E" }
+        out.push("R\t$kind\t${x.id}\t${c.group(x.group).name}\t${c.name(r.to_u32())}\t${x.url_at}\t${x.url_len}\t${x.logo_len}\n")
+    }
+    for s in 0..c.show_count() {
+        let w = c.show(s.to_u32())
+        out.push("S\t${w.title}\t${w.year}")
+        for n in c.seasons(s.to_u32(), all) {
+            out.push("\t$n:")
+            for e in c.episodes(s.to_u32(), n, all) { out.push("${c.rec(e).id},") }
+        }
+        out.push("\n")
+    }
+    out
+}
+
+// Times in microseconds; queries are numbered, not printed.
+fn bench(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let out = ""
+    let d = std.sys.Fs.read(path)?
+    for i in 0..5u64 {
+        let t0 = std.perf.now_ns()
+        let b = liste.Builder.new()
+        liste.feed(mut b, d, true)
+        let t1 = std.perf.now_ns()
+        let c = liste.finish(b)
+        let t2 = std.perf.now_ns()
+        out.push("read ${(t1 - t0) / 1000} join ${(t2 - t1) / 1000}\n")
+        if i < 4 { continue }
+        let h = liste.Hidden.defaults(c)
+        let f = liste.Found.new()
+        let asked = ["a", "tr", "the", "bolum", "tr bolum s01", "bolum tr 1 s", "sofor", "zzzz", "i", "e a i o"]
+        for q in 0..asked.len() {
+            let worst: u64 = 0
+            let sum: u64 = 0
+            for k in 0..20u64 {
+                let s0 = std.perf.now_ns()
+                c.search(asked[q], h, mut f)
+                let t = std.perf.now_ns() - s0
+                sum += t
+                if t > worst { worst = t }
+            }
+            out.push("search $q mean ${sum / 20000} worst ${worst / 1000} found ${f.live_total}+${f.film_total}+${f.show_total}\n")
+        }
+    }
+    out
+}
+
+// Ids found for a query, for tools/check_core.py.
+fn ids(c: liste.Catalog, q: str) -> str {
+    let f = liste.Found.new()
+    c.search(q, liste.Hidden.defaults(c), mut f)
+    let out = "${f.live_total} ${f.film_total} ${f.show_total}"
+    for r in f.live { out.push(" ${c.rec(r).id}") }
+    for r in f.films { out.push(" ${c.rec(r).id}") }
+    for s in f.shows { out.push(" $s") }
+    out.push("\n")
+    out
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let c = load(a[1])?
+        if a[0] == "bench" { std.sys.Stdio.write_out(bench(a[1])?)? }
+        if a[0] == "ids" { for i in 2..a.len() { std.sys.Stdio.write_out(ids(c, a[i]))? } }
+        if a[0] == "dump" { std.sys.Stdio.write_out(dump(c))? }
+    }
+}

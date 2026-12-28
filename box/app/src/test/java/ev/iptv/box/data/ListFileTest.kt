@@ -1,0 +1,70 @@
+package ev.iptv.box.data
+
+import ev.iptv.box.data.ListFile.Outcome.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+
+class ListFileTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val f by lazy { ListFile(tmp.root) }
+    private fun text(n: Int, tag: String = "") = "#EXTM3U\n" + (1..n).joinToString("") { "#EXTINF:-1 group-title=\"TR\",Film $it$tag\nhttp://h/$it\n" }
+    private fun ListFile.give(s: String, announced: Long = s.toByteArray().size.toLong(), sha: String? = null) = take(ByteArrayInputStream(s.toByteArray()), announced, sha)
+    private fun ListFile.now() = open(0)?.use { String(it.readBytes()) }
+
+    @Test fun theFirstListIsTaken() {
+        assertNull(f.now()); assertEquals(TAKEN, f.give(text(10)))
+        assertEquals(text(10), f.now()); assertEquals(1, f.meta.version); assertEquals(10, f.meta.count); assertEquals(text(10).length.toLong(), f.meta.size)
+    }
+    @Test fun itIsStillThereAfterARestart() { f.give(text(10)); val g = ListFile(tmp.root); assertEquals(f.meta, g.meta); assertEquals(text(10), g.now()) }
+    @Test fun sameContentChangesNothing() { f.give(text(10)); val m = f.meta; assertEquals(SAME, f.give(text(10))); assertEquals(m, f.meta) }
+    @Test fun shorterThanAnnouncedIsRefused() { f.give(text(10)); assertEquals(CUT, f.give(text(12), announced = 5000)); assertEquals(text(10), f.now()) }
+    @Test fun halfTheEntriesAsks() {
+        f.give(text(100)); assertEquals(TAKEN, f.give(text(50, "a"))); assertEquals(ASK, f.give(text(24)))
+        assertEquals(text(50, "a"), f.now()); assertEquals(24, f.asked); assertTrue(f.accept()); assertEquals(text(24), f.now()); assertNull(f.asked)
+    }
+    /** Without a length nobody can say whether the end is missing. */
+    @Test fun aLittleLessAsksWhenNoLengthWasAnnounced() { f.give(text(100)); assertEquals(ASK, f.give(text(94), announced = -1)); assertEquals(TAKEN, f.give(text(96, "b"), announced = -1)) }
+    @Test fun aWaitingListIsForgottenByTheNextOne() { f.give(text(100)); f.give(text(10)); assertEquals(TAKEN, f.give(text(99))); assertNull(f.asked); assertFalse(f.accept()); assertEquals(text(99), f.now()) }
+    @Test fun whatIsNoListIsRefused() {
+        f.give(text(10))
+        assertEquals(NOT_A_LIST, f.give("<html>login</html>")); assertEquals(EMPTY, f.give("")); assertEquals(EMPTY, f.give("#EXTM3U\n")); assertEquals(text(10), f.now())
+    }
+    /** The length was not told, or was that of the cut file: the end itself shows it. */
+    @Test fun anEntryWithoutItsAddressAtTheEndIsCut() {
+        f.give(text(100)); val cut = text(99, "a") + "#EXTINF:-1 group-title=\"TR\",Film 1"
+        assertEquals(CUT, f.give(cut)); assertEquals(CUT, f.give(cut, announced = -1)); assertEquals(CUT, f.give(cut + "\n")); assertEquals(text(100), f.now())
+    }
+    /** The phones take one, so the box must too, or they would offer it for ever. */
+    @Test fun aListWithoutTheFirstLineIsTaken() = assertEquals(TAKEN, f.give(text(5).removePrefix("#EXTM3U\n")))
+    @Test fun aMarkAtTheStartIsNoHarm() = assertEquals(TAKEN, f.give("\uFEFF" + text(3)))
+    @Test fun aHalfSentListIsNotKept() {
+        f.give(text(10))
+        val breaks = object : InputStream() { var n = 0; override fun read(): Int = if (n++ < 40) 'x'.code else throw IOException("http://secret/user/pass") }
+        assertEquals(IO, f.take(breaks, 100, null)); assertEquals(text(10), f.now()); assertEquals(1, ListFile(tmp.root).meta.version)
+        assertEquals(1, tmp.root.listFiles()!!.count { it.name.endsWith(".m3u") })
+    }
+    @Test fun aWrongShaIsRefused() { f.give(text(10)); assertEquals(CUT, f.give(text(11), sha = "0".repeat(64))); assertEquals(text(10), f.now()) }
+    @Test fun aRightShaIsTaken() { f.give(text(10)); val sha = f.meta.sha; val g = ListFile(tmp.newFolder()); assertEquals(TAKEN, g.give(text(10), sha = sha)); assertEquals(64, sha.length) }
+    @Test fun moreThanTheRoofIsRefused() { val g = ListFile(tmp.newFolder(), roof = 100); assertEquals(TOO_BIG, g.give(text(50))); assertEquals(TOO_BIG, g.give(text(1), announced = 1000)) }
+    @Test fun leftoversOfAKillAreRemoved() {
+        f.give(text(10)); File(tmp.root, "new.m3u").writeText("half"); File(tmp.root, "list-9.m3u").writeText("half")
+        val g = ListFile(tmp.root); assertEquals(text(10), g.now()); assertEquals(1, tmp.root.listFiles()!!.count { it.name.endsWith(".m3u") })
+    }
+    @Test fun aListIsReadOnFromTheMiddle() { f.give(text(10)); assertEquals(text(10).drop(30), String(f.open(30)!!.readBytes())) }
+    /** A phone may still be reading the list that is replaced. */
+    @Test fun aReaderKeepsItsList() { f.give(text(10)); val r = f.open(0)!!; f.give(text(20)); assertEquals(text(10), String(r.readBytes())) }
+    /** A download takes minutes; the phones and the screen must not wait for it. */
+    @Test(timeout = 5000) fun aSlowDownloadHoldsNobodyUp() {
+        f.give(text(10)); val gate = java.util.concurrent.CountDownLatch(1); val begun = java.util.concurrent.CountDownLatch(1)
+        val slow = object : InputStream() { override fun read(): Int { begun.countDown(); gate.await(); return -1 } }
+        val th = Thread { f.take(slow, -1, null) }.apply { start() }; begun.await()
+        assertEquals(text(10), f.now()); assertNull(f.asked); assertEquals(BUSY, f.give(text(12)))
+        gate.countDown(); th.join(); assertEquals(TAKEN, f.give(text(12)))
+    }
+}

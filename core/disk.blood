@@ -1,0 +1,155 @@
+namespace liste
+
+/// The index does not belong to this list, is damaged, or was written by another version.
+@derive(Copy)
+pub struct Stale {}
+
+const MARK: u32 = 0x3154534C
+const VERSION: u32 = 2
+// Mark, version, length of the list, length of this file, checksum.
+const HEAD: u64 = 32
+
+// Mixes whole words; the rest of the last word counts as zeros. Every step can be undone, so one changed byte always shows.
+@overflow(wrap)
+fn checksum(d: [u8], seed: u64) -> u64 {
+    let h = seed ^ 0x9E3779B97F4A7C15
+    let r = std.bytes.Reader.new(d)
+    while r.u64_le() is .Some(w) {
+        h = (h ^ w) * 0x9FB21C651E98DF25
+        h = h ^ (h >> 32)
+    }
+    let tail: u64 = 0
+    while r.u8() is .Some(b) { tail = (tail << 8) | b.to_u64() }
+    h = (h ^ tail) * 0x9FB21C651E98DF25
+    h ^ (h >> 32)
+}
+
+fn put_words(mut out: std.bytes.Bytes, v: [u32]) {
+    out.push_u32_le(v.len().to_u32())
+    for i in 0..v.len() { out.push_u32_le(v[i]) }
+}
+
+fn put_bytes(mut out: std.bytes.Bytes, v: [u8]) {
+    out.push_u32_le(v.len().to_u32())
+    out.push_bytes(v)
+}
+
+/// Appends the index of the list; source_len is the length of the file it was made from.
+pub fn encode(c: Catalog, source_len: u64, mut out: std.bytes.Bytes) {
+    out.clear()
+    // Close to the final size, so that growing does not hold the index twice.
+    out.reserve(c.recs.len() * 56 + c.names.len() + c.folded.len() + (c.items_.len() + c.eps.len()) * 4 + c.shows_.len() * 128 + 65536)
+    for i in 0..HEAD { out.push_byte(0) }
+    out.push_u32_le(c.recs.len().to_u32())
+    for r in 0..c.recs.len() {
+        let x = c.recs[r]
+        out.push_u32_le(kind_number(x.kind).to_u32())
+        for v in [x.id, x.group, x.name_at, x.name_len, x.fold_at, x.fold_len, x.url_at, x.url_len, x.logo_at, x.logo_len] { out.push_u32_le(v) }
+    }
+    put_bytes(mut out, c.names)
+    put_bytes(mut out, c.folded)
+    out.push_u32_le(c.groups_.len().to_u32())
+    for g in 0..c.groups_.len() {
+        put_bytes(mut out, c.groups_[g].name)
+        out.push_u32_le(kind_number(c.groups_[g].kind).to_u32())
+        out.push_u32_le(c.groups_[g].count)
+        out.push_u32_le(if c.groups_[g].hidden_by_default { 1 } else { 0 })
+    }
+    out.push_u32_le(c.shows_.len().to_u32())
+    for s in 0..c.shows_.len() {
+        put_bytes(mut out, c.shows_[s].title)
+        put_words(mut out, c.shows_[s].groups)
+        for v in [c.shows_[s].year, c.shows_[s].episodes, c.shows_[s].poster, c.shows_[s].first, c.shows_[s].fold_at, c.shows_[s].fold_to] { out.push_u32_le(v) }
+    }
+    put_bytes(mut out, c.show_folds)
+    put_words(mut out, c.starts)
+    put_words(mut out, c.items_)
+    put_words(mut out, c.eps)
+    put_words(mut out, c.seasons_)
+    put_words(mut out, c.numbers_)
+    put_words(mut out, c.show_)
+    out.push_u64_le(c.skipped)
+    out.push_byte(if c.open_end { 1 } else { 0 })
+    out.push_byte(if c.odd_end { 1 } else { 0 })
+    let len = out.len()
+    out.put_u32_le(0, MARK)
+    out.put_u32_le(4, VERSION)
+    out.put_u64_le(8, source_len)
+    out.put_u64_le(16, len)
+    let sum = checksum(out.view_of()[HEAD..len], source_len ^ len)
+    out.put_u64_le(24, sum)
+}
+
+
+fn word(mut r: std.bytes.Reader) -> u32 fails { Stale } {
+    let .Some(v) = r.u32_le() else { fail Stale {} }
+    v
+}
+
+fn long(mut r: std.bytes.Reader) -> u64 fails { Stale } {
+    let .Some(v) = r.u64_le() else { fail Stale {} }
+    v
+}
+
+fn taken_bytes(mut r: std.bytes.Reader) -> Vec<u8> fails { Stale } {
+    let n = word(mut r)?.to_u64()
+    let .Some(v) = r.take(n) else { fail Stale {} }
+    v.to_vec()
+}
+
+fn taken_text(mut r: std.bytes.Reader) -> str fails { Stale } {
+    let v = taken_bytes(mut r)?
+    std.text.from_utf8(v) catch { std.Malformed {..} => fail Stale {} }
+}
+
+fn taken_words(mut r: std.bytes.Reader) -> Vec<u32> fails { Stale } {
+    let n = word(mut r)?.to_u64()
+    if n * 4 > r.remaining() { fail Stale {} }
+    let out = Vec.with_capacity<u32>(n)
+    for i in 0..n { out.push(word(mut r)?) }
+    out
+}
+
+fn kind_from(n: u32) -> Kind { match n { 0 => .Live, 1 => .Film, _ => .Episode } }
+
+/// Reads an index back. It must be whole, untouched and made from a list of source_len bytes.
+pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
+    let r = std.bytes.Reader.new(d)
+    if word(mut r)? != MARK || word(mut r)? != VERSION { fail Stale {} }
+    if long(mut r)? != source_len || long(mut r)? != d.len() { fail Stale {} }
+    if long(mut r)? != checksum(d[HEAD..d.len()], source_len ^ d.len()) { fail Stale {} }
+    let n = word(mut r)?.to_u64()
+    if n * 44 > r.remaining() { fail Stale {} }
+    let recs = Vec.with_capacity<Rec>(n)
+    for i in 0..n {
+        recs.push(Rec {
+            kind: kind_from(word(mut r)?), id: word(mut r)?, group: word(mut r)?,
+            name_at: word(mut r)?, name_len: word(mut r)?, fold_at: word(mut r)?, fold_len: word(mut r)?,
+            url_at: word(mut r)?, url_len: word(mut r)?, logo_at: word(mut r)?, logo_len: word(mut r)?,
+        })
+    }
+    let names = taken_text(mut r)?
+    let folded = std.bytes.Bytes.from_vec(taken_bytes(mut r)?)
+    let groups: Vec<Group> = []
+    for i in 0..word(mut r)?.to_u64() {
+        groups.push(Group { name: taken_text(mut r)?, kind: kind_from(word(mut r)?), count: word(mut r)?, hidden_by_default: word(mut r)? == 1 })
+    }
+    let shows: Vec<Show> = []
+    for i in 0..word(mut r)?.to_u64() {
+        shows.push(Show { title: taken_text(mut r)?, groups: taken_words(mut r)?, year: word(mut r)?, episodes: word(mut r)?, poster: word(mut r)?, first: word(mut r)?, fold_at: word(mut r)?, fold_to: word(mut r)? })
+    }
+    let show_folds = std.bytes.Bytes.from_vec(taken_bytes(mut r)?)
+    let starts = taken_words(mut r)?
+    let items = taken_words(mut r)?
+    let eps = taken_words(mut r)?
+    let seasons = taken_words(mut r)?
+    let numbers = taken_words(mut r)?
+    let show_of = taken_words(mut r)?
+    let skipped = long(mut r)?
+    let .Some(cut) = r.u8() else { fail Stale {} }
+    let .Some(odd) = r.u8() else { fail Stale {} }
+    Catalog {
+        recs: recs, names: names, folded: folded, groups_: groups, starts: starts, items_: items, shows_: shows,
+        show_folds: show_folds, eps: eps, seasons_: seasons, numbers_: numbers, show_: show_of, skipped: skipped, open_end: cut == 1, odd_end: odd == 1,
+    }
+}

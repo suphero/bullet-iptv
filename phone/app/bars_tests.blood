@@ -1,0 +1,84 @@
+namespace phoneapp
+
+fn floating(w: f32, h: f32) -> State {
+    let s = worldly(w, h)
+    s.glass = true
+    s.set_edges(ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 34.0 })
+    s
+}
+
+test "lists_run_under_the_glass_and_their_end_comes_above_it" {
+    let s = floating(390.0, 790.0)
+    assert s.frame().main.y + s.frame().main.h == 790.0
+    s.put(GRID, 100000.0)
+    // What is left under the last line is at least as high as the bars.
+    let below = s.y_of(GRID) + s.room(GRID) - s.grid_h()
+    assert below >= TABS_H + 34.0
+}
+
+test "without_glass_nothing_changes" {
+    let s = worldly(390.0, 790.0)
+    assert s.under() == 0.0 && s.bars_order().is_none()
+}
+
+test "a_wide_screen_keeps_its_own_bars" {
+    let s = floating(1000.0, 390.0)
+    assert !s.floats() && s.under() == 0.0
+}
+
+test "the_bars_are_told_once_for_each_change" {
+    let s = floating(390.0, 790.0)
+    let first = s.bars_order() ?? ""
+    assert first.contains("\"tab\":1") && first.contains("\"gear\":true") && first.contains("\"back\":false")
+    assert s.bars_order().is_none()
+    apply(mut s, .ChooseGroup)
+    let second = s.bars_order() ?? ""
+    assert second.contains("\"back\":true") && second.contains("\"gear\":false")
+}
+
+test "nothing_floats_over_the_picture" {
+    let s = floating(390.0, 790.0)
+    s.nav.open(.Watch)
+    assert (s.bars_order() ?? "").contains("\"shown\":false")
+}
+
+test "a_touch_on_the_glass_does_what_the_drawn_bar_does" {
+    let s = floating(390.0, 790.0)
+    s.bar_touched(3)
+    assert s.nav.page() == .Settings
+    s.bar_touched(4)
+    assert s.nav.page() == .Live
+    s.bar_touched(2)
+    assert s.nav.page() == .Device
+}
+
+test "settings_name_the_list_and_its_groups" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .Hide { group: s.groups_in(.Live, "TR")[1], on: true })
+    let text = ""
+    for l in s.setting_lines() { text.push("${l.name}: ${l.about}\n") }
+    assert text.contains("Canlı grupları: 119 görünür, 1 gizli")
+    assert text.contains("122 kayıt")
+    assert text.contains("TV'deki kodu okut")
+}
+
+test "a_box_is_forgotten_only_at_the_second_touch" {
+    let s = watching(FILM)
+    apply(mut s, .Settings)
+    apply(mut s, .Unpair)
+    assert s.link.known.is_some() && s.sure
+    apply(mut s, .Unpair)
+    assert s.link.known.is_none() && !s.on_box()
+    let forgot = false
+    for o in s.orders { if o is .Forget { forgot = true } }
+    assert forgot
+}
+
+test "leaving_the_settings_takes_the_first_touch_back" {
+    let s = watching(FILM)
+    apply(mut s, .Settings)
+    apply(mut s, .Unpair)
+    apply(mut s, .Back)
+    apply(mut s, .Settings)
+    assert !s.sure
+}

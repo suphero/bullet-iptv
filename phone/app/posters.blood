@@ -1,0 +1,99 @@
+namespace phoneapp
+
+@derive(Copy)
+priv struct Poster { image: ui.ImageId, used: u64 }
+
+/// Uploaded posters by record number, at most `cap`, and the records already asked for.
+pub struct Posters {
+    held: Map<u32, Poster>
+    /// Asked for, and when a failed one may be asked for again.
+    asked: Map<u32, u64>
+    cap: u64
+    clock: u64
+}
+
+pub fn Posters.new(cap: u64) -> Posters {
+    Posters { held: Map.new(), asked: Map.new(), cap, clock: 0 }
+}
+
+/// True if the shell should be asked for this poster now.
+pub fn Posters.want(mut p: Posters, rec: u32, now: u64) -> bool {
+    if p.held.contains(rec) || now < (p.asked.lookup(rec) ?? 0) { return false }
+    p.asked.insert(rec, std.u64.MAX)
+    true
+}
+
+/// Keeps `image` for `rec`. Returns an image to release: the one it replaces, or the one unused for longest.
+pub fn Posters.put(mut p: Posters, rec: u32, image: ui.ImageId) -> Option<ui.ImageId> {
+    let _ = p.asked.remove(rec)
+    p.clock += 1
+    let gone: Option<ui.ImageId> = if p.held.remove(rec) is .Some(old) { .Some(old.image) } else { .None }
+    p.held.insert(rec, Poster { image, used: p.clock })
+    if gone is .Some(_) || p.held.len() <= p.cap { return gone }
+    let oldest = rec
+    let used = std.u64.MAX
+    for k in p.held.keys_view() {
+        let at = if p.held.get_view(k) is .Some(e) { e.used } else { std.u64.MAX }
+        if at < used {
+            used = at
+            oldest = k
+        }
+    }
+    if p.held.remove(oldest) is .Some(e) { .Some(e.image) } else { .None }
+}
+
+/// The poster for `rec`, or none. Marks it as used.
+pub fn Posters.get(mut p: Posters, rec: u32) -> ui.ImageId {
+    p.clock += 1
+    let image = p.peek(rec)
+    if !image.is_none() { p.held.insert(rec, Poster { image, used: p.clock }) }
+    image
+}
+
+pub fn Posters.peek(p: Posters, rec: u32) -> ui.ImageId {
+    if p.held.lookup(rec) is .Some(e) { e.image } else { ui.ImageId.none() }
+}
+
+/// There is no poster to show. The network may have been away, so it is asked for again later.
+pub fn Posters.failed(mut p: Posters, rec: u32, now: u64) { p.asked.insert(rec, now + AGAIN_MS) }
+
+const AGAIN_MS: u64 = 60000
+
+/// The request was thrown away before it started: ask again if the row comes back.
+pub fn Posters.dropped(mut p: Posters, rec: u32) { let _ = p.asked.remove(rec) }
+
+pub fn Posters.reset(mut p: Posters) {
+    p.held = Map.new()
+    p.asked = Map.new()
+}
+
+/// Room for `n` more: the images to release, those unused for longest. Call it when the shell has no room.
+pub fn Posters.trim(mut p: Posters, n: u64) -> Vec<ui.ImageId> {
+    let out: Vec<ui.ImageId> = []
+    for i in 0..n {
+        let _ = i
+        if p.oldest() is .Some(rec) { if p.held.remove(rec) is .Some(e) { out.push(e.image) } }
+    }
+    out
+}
+
+fn Posters.oldest(p: Posters) -> Option<u32> {
+    let out: Option<u32> = .None
+    let used = std.u64.MAX
+    for k in p.held.keys_view() {
+        let at = if p.held.get_view(k) is .Some(e) { e.used } else { std.u64.MAX }
+        if at < used {
+            used = at
+            out = .Some(k)
+        }
+    }
+    out
+}
+
+pub fn Posters.count(p: Posters) -> u64 { p.held.len() }
+
+/// Another list: the entry numbers mean other things now. Every picture held, to release.
+pub fn Posters.forget(mut p: Posters) -> Vec<ui.ImageId> {
+    p.asked = Map.new()
+    p.trim(p.held.len())
+}

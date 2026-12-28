@@ -1,0 +1,139 @@
+namespace liste
+
+fn list_of(rows: Vec<str>, group: str) -> str {
+    let s = ""
+    for i in 0..rows.len() { s.push(episode(rows[i], group, 100 + i)) }
+    s
+}
+
+fn ids(c: Catalog, recs: [u32]) -> str {
+    let out = ""
+    for i in 0..recs.len() { out.push("${c.rec(recs[i]).id} ") }
+    out
+}
+
+fn all_shown() -> Hidden { Hidden.nothing() }
+
+test "one_show_from_two_groups" {
+    let s = episode("Ad (2020) TR S01 Bölüm 1", "TR A", 1)
+    s.push(episode("AD (2020) TR S01 Bölüm 2", "TR B", 2))
+    let c = catalog(s)
+    assert c.show_count() == 1
+    assert c.show(0).title == "Ad"
+    assert c.show(0).year == 2020
+    assert c.show(0).episodes == 2
+    assert c.items(0).len() == 1
+    assert c.items(1).len() == 1
+}
+
+test "hidden_group_hides_its_episodes" {
+    let s = episode("Ad TR S01 Bölüm 1", "TR A", 1)
+    s.push(episode("Ad TR S02 Bölüm 1", "TR B", 2))
+    let c = catalog(s)
+    let h = Hidden.defaults(c)
+    h.set(1, true)
+    assert c.seasons(0, h) == [1u32]
+    assert c.after(0, h).is_none()
+    assert c.seasons(0, all_shown()) == [1u32, 2]
+}
+
+test "other_year_is_other_show" {
+    let c = catalog(list_of(["Ad (2023) TR S01 Bölüm 1", "Ad (2025) TR S01 Bölüm 1", "Ad TR S01 Bölüm 1"], "TR"))
+    assert c.show_count() == 3
+}
+
+test "numbered_season_is_sorted" {
+    let c = catalog(list_of(["Ad TR S01 Bölüm 3", "Ad TR S01 Bölüm 1", "Ad TR S01 Bölüm 2"], "TR"))
+    assert ids(c, c.episodes(0, 1, all_shown())) == "101 102 100 "
+}
+
+test "mixed_season_keeps_list_order" {
+    let c = catalog(list_of(["Ad TR S01 Bölüm 3", "Ad TR S01 Pilot", "Ad TR S01 Bölüm 2", "Ad TR S02 Bölüm 2", "Ad TR S02 Bölüm 1"], "TR"))
+    assert ids(c, c.episodes(0, 1, all_shown())) == "100 101 102 "
+    assert ids(c, c.episodes(0, 2, all_shown())) == "104 103 "
+}
+
+test "same_episode_twice_stays_twice" {
+    let c = catalog(list_of(["Ad TR S01 Bölüm 1", "Ad TR S01 Bölüm 1"], "TR"))
+    assert ids(c, c.episodes(0, 1, all_shown())) == "100 101 "
+}
+
+test "after_crosses_seasons" {
+    let c = catalog(list_of(["Ad TR S02 Bölüm 1", "Ad TR S01 Bölüm 2", "Ad TR S01 Bölüm 1"], "TR"))
+    assert c.after(2, all_shown()) == .Some(1)
+    assert c.after(1, all_shown()) == .Some(0)
+    assert c.after(0, all_shown()).is_none()
+}
+
+test "after_a_film_is_none" {
+    assert catalog(film("A", "TR", 1)).after(0, all_shown()).is_none()
+}
+
+test "poster_from_first_episode_with_one" {
+    let s = "#EXTINF:-1 group-title=\"TR\",Ad TR S01 Bölüm 1\nhttp://h/series/1.mkv\n"
+    s.push(episode("Ad TR S01 Bölüm 2", "TR", 2))
+    assert catalog(s).show(0).poster == 1
+}
+
+test "show_of" {
+    let s = film("A", "TR", 1)
+    s.push(episode("Ad TR S01 Bölüm 1", "TR", 2))
+    let c = catalog(s)
+    assert c.show_of(0).is_none()
+    assert c.show_of(1) == .Some(0)
+}
+
+test "episode_nought_comes_first" {
+    let c = catalog(list_of(["Ad TR S01 E02", "Ad TR S01 E01", "Ad TR S01 E00"], "TR"))
+    assert ids(c, c.episodes(0, 1, all_shown())) == "102 101 100 "
+}
+
+// Two groups hold the same show: A has 1, 2, 3, 4 and B 5, 6, 7, 8.
+fn twice(rows: Vec<str>) -> Catalog {
+    let s = ""
+    for i in 0..rows.len() { s.push(episode(rows[i], "TR A", 1 + i)) }
+    for i in 0..rows.len() { s.push(episode(rows[i], "TR B", 5 + i)) }
+    catalog(s)
+}
+
+fn next_id(c: Catalog, r: u32) -> u32 { if c.after(r, all_shown()) is .Some(n) { c.rec(n).id } else { 0 } }
+
+test "after_never_repeats_an_episode_from_another_group" {
+    let c = twice(["Ad TR S01 Bölüm 1", "Ad TR S01 Bölüm 2", "Ad TR S02 Bölüm 1", "Ad TR S02 Bölüm 2"])
+    assert next_id(c, 0) == 2
+    assert next_id(c, 1) == 3
+    assert next_id(c, 3) == 0
+    assert next_id(c, 4) == 6
+    assert next_id(c, 5) == 7
+    assert next_id(c, 7) == 0
+}
+
+test "after_without_numbers_stays_in_its_group" {
+    let c = twice(["Ad TR S01 Pilot", "Ad TR S01 Son", "Ad TR S02 Giriş", "Ad TR S02 Final"])
+    assert next_id(c, 0) == 2
+    assert next_id(c, 1) == 3
+    assert next_id(c, 3) == 0
+    assert next_id(c, 5) == 7
+}
+
+test "after_goes_to_another_group_for_what_its_own_lacks" {
+    let s = episode("Ad TR S01 Bölüm 1", "TR A", 1)
+    s.push(episode("Ad TR S01 Bölüm 2", "TR B", 2))
+    s.push(episode("Ad TR S02 Bölüm 1", "TR B", 3))
+    s.push(episode("Ad TR S03 Bölüm 1", "TR A", 4))
+    let c = catalog(s)
+    assert next_id(c, 0) == 2
+    assert next_id(c, 1) == 3
+    assert next_id(c, 2) == 4
+}
+
+test "episodes_of_a_hidden_group_are_left_out" {
+    let c = twice(["Ad TR S01 Bölüm 1", "Ad TR S01 Bölüm 2"])
+    let h = Hidden.defaults(c)
+    h.set(0, true)
+    assert ids(c, c.episodes(0, 1, h)) == "5 6 "
+}
+
+test "poster_is_the_first_of_several" {
+    assert catalog(list_of(["Ad TR S01 Bölüm 1", "Ad TR S01 Bölüm 2", "Ad TR S01 Bölüm 3"], "TR")).show(0).poster == 0
+}

@@ -1,0 +1,162 @@
+/// The drawings' icons, drawn with lines in a 24 by 24 square.
+namespace phoneapp
+
+pub enum Icon { Home, Live, Film, Show, Search, Eye, EyeOff, Back, Down, Check, Plus, Play, Pause, Tv, Phone, Gear, Close, Sound, Subs, Next, Prev, Stop, Back10, On10, Fetch, Again }
+
+struct Pen { k: f32, ink: ui.Color }
+
+priv fn Pen.path(p: Pen, mut c: ui.canvas.Ctx, at: [f32]) {
+    let st = ui.canvas.StrokeStyle { width: 2.0 * p.k, ink: p.ink, caps: ui.CAP_ROUND }
+    for i in 0..at.len() / 2 - 1 {
+        c.line(ui.canvas.Pt.new(at[2 * i] * p.k, at[2 * i + 1] * p.k), ui.canvas.Pt.new(at[2 * i + 2] * p.k, at[2 * i + 3] * p.k), st)
+    }
+}
+
+priv fn Pen.arc(p: Pen, mut c: ui.canvas.Ctx, x: f32, y: f32, r: f32, from: f32, to: f32) {
+    c.arc(ui.canvas.Pt.new(x * p.k, y * p.k), r * p.k, from, to, ui.canvas.StrokeStyle { width: 2.0 * p.k, ink: p.ink, caps: ui.CAP_ROUND })
+}
+
+priv fn Pen.solid(p: Pen, mut c: ui.canvas.Ctx, t: [f32; 6]) {
+    let k = p.k
+    c.tri_solid(ui.canvas.Pt.new(t[0] * k, t[1] * k), ui.canvas.Pt.new(t[2] * k, t[3] * k), ui.canvas.Pt.new(t[4] * k, t[5] * k), p.ink, 0)
+}
+
+/// "10", small, inside an arrow that goes round.
+priv fn Pen.ten(p: Pen, mut c: ui.canvas.Ctx) {
+    let thin = Pen { k: p.k, ink: p.ink }
+    thin.path(mut c, [9.0, 11.2, 9.0, 15.4])
+    thin.arc(mut c, 13.4, 13.3, 1.9, 0.0, ROUND)
+}
+
+const ROUND: f32 = 6.2831853
+
+/// What a button does that shows only this picture.
+fn icon_name(what: Icon) -> str {
+    match what {
+        .Back => "Geri", .Close => "Kapat", .Gear => "Ayarlar", .Plus => "Listeme ekle", .Check => "Listemden çıkar"
+        .Play => "Oynat", .Pause => "Duraklat", .Stop => "Durdur", .Prev => "Önceki", .Next => "Sonraki"
+        .Back10 => "10 saniye geri", .On10 => "10 saniye ileri", .Sound => "Ses dili", .Subs => "Altyazı"
+        _ => ""
+    }
+}
+
+/// The name of the button around it, for screen readers: a speck of text nobody sees.
+fn name_it(mut v: ui.View<Msg>, name: str) {
+    let unseen = v.style(ui.Style { color: .Some(ink().with_alpha(0.0)), font: ui.Font.sized(1.0, REGULAR) })
+    v.text_box("said", name, .Fixed(1.0), .Fixed(1.0), unseen)
+}
+
+pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, what: Icon, size: f32, ink: ui.Color) {
+    let p = Pen { k: size / 24.0, ink }
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        match what {
+            .Home => { p.path(mut c, [4.0, 11.0, 12.0, 4.0, 20.0, 11.0, 20.0, 20.0, 15.0, 20.0, 15.0, 14.0, 9.0, 14.0, 9.0, 20.0, 4.0, 20.0, 4.0, 11.0]) }
+            .Sound => {
+                p.path(mut c, [4.0, 10.0, 7.0, 10.0, 11.0, 6.0, 11.0, 18.0, 7.0, 14.0, 4.0, 14.0, 4.0, 10.0])
+                p.arc(mut c, 12.0, 12.0, 3.5, -0.8, 0.8)
+                p.arc(mut c, 12.0, 12.0, 7.5, -0.8, 0.8)
+            }
+            .Subs => {
+                p.path(mut c, [3.0, 5.0, 21.0, 5.0, 21.0, 19.0, 3.0, 19.0, 3.0, 5.0])
+                p.path(mut c, [7.0, 12.0, 11.0, 12.0])
+                p.path(mut c, [14.0, 12.0, 17.0, 12.0])
+                p.path(mut c, [7.0, 15.5, 15.0, 15.5])
+            }
+            .Next => {
+                p.solid(mut c, [6.0, 5.0, 6.0, 19.0, 16.0, 12.0])
+                p.path(mut c, [18.0, 6.0, 18.0, 18.0])
+            }
+            .Prev => {
+                p.solid(mut c, [18.0, 5.0, 18.0, 19.0, 8.0, 12.0])
+                p.path(mut c, [6.0, 6.0, 6.0, 18.0])
+            }
+            .Stop => {
+                p.solid(mut c, [6.0, 6.0, 18.0, 6.0, 18.0, 18.0])
+                p.solid(mut c, [6.0, 6.0, 18.0, 18.0, 6.0, 18.0])
+            }
+            .Back10 => {
+                p.arc(mut c, 12.0, 13.0, 8.0, -1.9, 3.6)
+                p.solid(mut c, [10.6, 1.6, 10.6, 8.6, 5.6, 5.1])
+                p.ten(mut c)
+            }
+            .On10 => {
+                p.arc(mut c, 12.0, 13.0, 8.0, -0.46, 5.04)
+                p.solid(mut c, [13.4, 1.6, 13.4, 8.6, 18.4, 5.1])
+                p.ten(mut c)
+            }
+            .Live => {
+                p.arc(mut c, 12.0, 12.0, 1.5, 0.0, ROUND)
+                p.arc(mut c, 12.0, 12.0, 7.0, 2.35, 3.93)
+                p.arc(mut c, 12.0, 12.0, 7.0, -0.79, 0.79)
+            }
+            .Film => {
+                p.path(mut c, [4.0, 4.0, 20.0, 4.0, 20.0, 20.0, 4.0, 20.0, 4.0, 4.0])
+                p.path(mut c, [8.0, 4.0, 8.0, 20.0])
+                p.path(mut c, [16.0, 4.0, 16.0, 20.0])
+                for y in [9.0f32, 15.0] {
+                    p.path(mut c, [4.0, y, 8.0, y])
+                    p.path(mut c, [16.0, y, 20.0, y])
+                }
+            }
+            .Show => {
+                p.path(mut c, [3.0, 8.0, 21.0, 8.0, 21.0, 20.0, 3.0, 20.0, 3.0, 8.0])
+                p.path(mut c, [8.0, 3.0, 12.0, 8.0, 16.0, 3.0])
+            }
+            .Search => {
+                p.arc(mut c, 11.0, 11.0, 6.5, 0.0, ROUND)
+                p.path(mut c, [16.0, 16.0, 20.5, 20.5])
+            }
+            .Eye => { eye(p, mut c) }
+            .EyeOff => {
+                eye(p, mut c)
+                p.path(mut c, [4.0, 20.0, 20.0, 4.0])
+            }
+            .Back => { p.path(mut c, [15.0, 5.0, 8.0, 12.0, 15.0, 19.0]) }
+            .Down => { p.path(mut c, [6.0, 9.0, 12.0, 15.0, 18.0, 9.0]) }
+            .Check => { p.path(mut c, [5.0, 12.5, 9.5, 17.0, 19.0, 7.5]) }
+            .Plus => {
+                p.path(mut c, [12.0, 5.0, 12.0, 19.0])
+                p.path(mut c, [5.0, 12.0, 19.0, 12.0])
+            }
+            .Close => {
+                p.path(mut c, [6.0, 6.0, 18.0, 18.0])
+                p.path(mut c, [18.0, 6.0, 6.0, 18.0])
+            }
+            .Play => { p.solid(mut c, [7.0, 4.5, 7.0, 19.5, 19.0, 12.0]) }
+            .Pause => {
+                p.path(mut c, [8.0, 5.0, 8.0, 19.0])
+                p.path(mut c, [16.0, 5.0, 16.0, 19.0])
+            }
+            .Tv => {
+                p.path(mut c, [3.0, 5.0, 21.0, 5.0, 21.0, 17.0, 3.0, 17.0, 3.0, 5.0])
+                p.path(mut c, [8.0, 21.0, 16.0, 21.0])
+            }
+            .Phone => {
+                p.path(mut c, [7.0, 3.0, 17.0, 3.0, 17.0, 21.0, 7.0, 21.0, 7.0, 3.0])
+                p.path(mut c, [11.0, 18.0, 13.0, 18.0])
+            }
+            .Fetch => {
+                p.path(mut c, [12.0, 4.0, 12.0, 15.0])
+                p.path(mut c, [7.0, 10.5, 12.0, 15.5, 17.0, 10.5])
+                p.path(mut c, [5.0, 20.0, 19.0, 20.0])
+            }
+            .Again => {
+                p.arc(mut c, 12.0, 13.0, 7.5, -0.46, 5.04)
+                p.solid(mut c, [13.4, 2.1, 13.4, 9.1, 18.4, 5.6])
+            }
+            .Gear => {
+                p.path(mut c, [4.0, 7.0, 13.0, 7.0])
+                p.path(mut c, [19.0, 7.0, 20.0, 7.0])
+                p.path(mut c, [4.0, 17.0, 5.0, 17.0])
+                p.path(mut c, [11.0, 17.0, 20.0, 17.0])
+                p.arc(mut c, 16.0, 7.0, 2.6, 0.0, ROUND)
+                p.arc(mut c, 8.0, 17.0, 2.6, 0.0, ROUND)
+            }
+        }
+    }
+}
+
+priv fn eye(p: Pen, mut c: ui.canvas.Ctx) {
+    p.path(mut c, [2.5, 12.0, 6.0, 8.0, 12.0, 5.5, 18.0, 8.0, 21.5, 12.0, 18.0, 16.0, 12.0, 18.5, 6.0, 16.0, 2.5, 12.0])
+    p.arc(mut c, 12.0, 12.0, 2.8, 0.0, ROUND)
+}

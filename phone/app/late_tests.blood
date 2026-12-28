@@ -1,0 +1,103 @@
+namespace phoneapp
+
+// What came too late or was given too early.
+
+test "an_address_typed_during_a_download_is_tried_next" {
+    let s = ready()
+    s.status = .Ready
+    listed(mut s, "address\nhttp://h/old")
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH]
+    listed(mut s, "address\nhttp://h/new")
+    listed(mut s, "done\n3\n")
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_ADDRESS, LIST_FETCH]
+}
+
+test "an_address_given_while_the_link_fell_is_given_again" {
+    let s = paired()
+    from_box(mut s, info("aaa", ""))
+    listed(mut s, "address\nhttp://h/new")
+    s.orders.clear()
+    s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+    assert s.house.list.owed
+    s.house.list.from_box = .None
+    s.list_up(false)
+    s.orders.clear()
+    s.link.lists.push("{\"t\":\"list_info\",\"version\":3,\"size\":9,\"sha\":\"aaa\",\"count\":7,\"every\":24,\"last\":0,\"has_url\":true}")
+    s.list_news()
+    assert jobs(s).contains(LIST_TELL) && !s.house.list.owed
+}
+
+test "more_places_are_asked_for_until_all_are_here" {
+    let s = paired()
+    s.orders.clear()
+    from_box(mut s, "{\"t\":\"positions\",\"n\":0,\"more\":true,\"all\":[{\"key\":\"k\",\"pos\":70000,\"dur\":600000,\"at\":5,\"rev\":41,\"watched\":false}]}")
+    assert spoken(s).contains("\"positions\"") && spoken(s).contains("\"since\":41")
+    s.orders.clear()
+    from_box(mut s, "{\"t\":\"positions\",\"n\":0,\"all\":[]}")
+    assert !spoken(s).contains("\"positions\"")
+}
+
+test "a_dragged_row_keeps_its_name" {
+    let s = ready()
+    s.rows.clear()
+    for g in 0..3u32 { s.rows.push(Row { title: "G$g", group: g, items: [], strip: Strip { x: 0.0, item: 100.0, gap: 10.0, pad: 10.0, count: 30 } }) }
+    s.take_row(.Some(1))
+    s.pan.drag(-20.0, 0.0)
+    let more: Vec<Row> = [Row { title: "Yeni", group: 9, items: [], strip: Strip { x: 0.0, item: 100.0, gap: 10.0, pad: 10.0, count: 30 } }]
+    for i in 0..s.rows.len() { more.push(s.rows[i].clone()) }
+    s.rows = move more
+    s.moved(-50.0, 0.0)
+    assert s.rows[1].strip.x == 0.0 && s.rows[2].strip.x == 50.0
+    s.rows.truncate(2)
+    s.moved(-50.0, 0.0)
+    for i in 0..s.rows.len() { assert s.rows[i].strip.x == 0.0 }
+}
+
+test "a_late_poster_of_an_old_list_is_dropped" {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(4)
+    b.push_u32_le(1 | (1 << 16))
+    b.push_u32_le(7)
+    b.push_u32_le(0)
+    let s = ready()
+    s.version = 8
+    assert !s.poster_fits(b.view_of())
+    s.version = 7
+    assert s.poster_fits(b.view_of())
+    assert poster_size(b.view_of()) == (1, 1)
+}
+
+test "play_and_pause_are_two_words" {
+    let s = watching(FILM)
+    s.orders.clear()
+    s.press("play")
+    assert spoken(s).is_empty()
+    s.press("pause")
+    assert spoken(s).contains("\"pause\"")
+    s.orders.clear()
+    s.link.state.phase = .Paused
+    s.press("pause")
+    assert spoken(s).is_empty()
+    s.press("play")
+    assert spoken(s).contains("\"resume\"")
+}
+
+test "work_of_a_screen_that_is_gone_is_not_mistaken_for_this_ones" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s) == [LIST_GET]
+    listed(mut s, "done\n3\nio") // begun before this screen was made
+    assert s.house.list.job == LIST_GET && s.house.list.why.is_empty()
+    listed(mut s, "sha\nbbb")
+    listed(mut s, "done\n1\n")
+    assert s.house.list.job == 0
+    listed(mut s, "done\n3\n")
+    assert s.house.list.last == s.wall + s.now
+}
+
+test "a_full_box_says_so" {
+    let s = paired()
+    from_box(mut s, "{\"t\":\"note\",\"why\":\"full\"}")
+    assert s.toast_ == "Mi Box'ta yer kalmadı. Kutudan bir uygulama sil."
+}

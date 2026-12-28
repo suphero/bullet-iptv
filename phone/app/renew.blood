@@ -1,0 +1,381 @@
+/// Where the list comes from and when it is fetched again. With a box, the box fetches and the phones take it from
+/// there; a phone alone fetches by itself. The address holds the subscription: it lies in the shell's vault, passes
+/// through here once and is never kept, shown or logged.
+namespace phoneapp
+
+/// `what` of an `Order.List`. GET and PUT carry where the box is and the token.
+pub const LIST_GET: u32 = 1
+pub const LIST_PUT: u32 = 2
+pub const LIST_FETCH: u32 = 3
+/// Keeps the address in the body; an empty one is forgotten.
+pub const LIST_ADDRESS: u32 = 4
+/// Lets the person type or paste an address.
+pub const LIST_ENTER: u32 = 5
+/// Gives the kept address back once, for a box that has none.
+pub const LIST_TELL: u32 = 6
+/// Ends a FETCH: the subscription is good for one place at a time.
+pub const LIST_STOP: u32 = 7
+
+const LIST_AGAIN_MS: u64 = 60000
+const HOUR_MS: u64 = 3600000
+
+/// The list of the box, as it told.
+pub struct BoxList {
+    pub version: u64
+    pub sha: str
+    pub has_url: bool
+    pub every: u64
+    pub last: u64
+    pub why: str
+    pub busy: bool
+    pub asks: Option<u64>
+}
+
+pub struct Renew {
+    /// What this phone does by itself. Times are times of day in milliseconds.
+    pub has_url: bool = false
+    pub every: u64 = 24
+    pub last: u64 = 0
+    pub tried: u64 = 0
+    pub why: str = ""
+    /// The list in use was chosen on this phone and the box does not have it yet.
+    pub fresh: bool = false
+    /// Keys of what the last new list brought.
+    pub arrived: Vec<str> = []
+    /// Of the list in use; empty until the shell has counted it.
+    pub sha: str = ""
+    pub from_box: Option<BoxList> = .None
+    /// What the shell is busy with, 0 when nothing.
+    job: u32 = 0
+    stopping: bool = false
+    wanted: bool = false
+    choosing: bool = false
+    hand: bool = false
+    /// Not before this, in the time of `State.now`.
+    not_before: u64 = 0
+    /// A list of the box this phone could not use.
+    useless: str = ""
+    /// This list, on this phone, the box did not want.
+    refused: str = ""
+    asked: Vec<u32> = []
+    /// The command that carries this phone's address, and whether the box must be given it again.
+    given: u32 = 0
+    owed: bool = false
+}
+
+fn read_box_list(text: str) -> Option<BoxList> {
+    let l = box_list(text) catch { _ => return .None }
+    .Some(l)
+}
+
+priv fn box_list(text: str) -> BoxList fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let asks = c.u64_or("asks", 0)?
+    BoxList {
+        version: c.u64_or("version", 0)?, sha: c.str_or("sha", "")?, has_url: c.bool_or("has_url", false)?, every: c.u64_or("every", 24)?
+        last: c.u64_or("last", 0)?, why: c.str_or("why", "")?, busy: c.bool_or("busy", false)?, asks: if asks > 0 { .Some(asks) } else { .None }
+    }
+}
+
+/// The part of this phone's file about the list.
+fn Renew.text(r: Renew) -> str {
+    "{\"has_url\":${r.has_url},\"every\":${r.every},\"last\":${r.last},\"tried\":${r.tried},\"why\":${std.json.encode<str>(r.why)},\"fresh\":${r.fresh},\"arrived\":${std.json.encode<Vec<str>>(r.arrived)}}"
+}
+
+fn Renew.of(c: std.json.Cursor) -> Renew fails { std.json.Bad } {
+    let r = Renew {}
+    r.has_url = c.bool_or("has_url", false)?
+    r.every = c.u64_or("every", 24)?
+    r.last = c.u64_or("last", 0)?
+    r.tried = c.u64_or("tried", 0)?
+    r.why = c.str_or("why", "")?
+    r.fresh = c.bool_or("fresh", false)?
+    if c.opt_field("arrived")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(x) { r.arrived.push(x.as_str()?) }
+    }
+    r
+}
+
+priv fn State.box_is_up(s: State) -> bool { s.on_box() && s.link.phase == .Up }
+
+priv fn State.day_ms(s: State) -> u64 { s.wall + s.now }
+
+/// The next thing to do about the list, if any. Called whenever something changed that could matter.
+fn State.renew(mut s: State) {
+    let r = s.house.list.clone()
+    let phase = s.link.state.phase
+    let moving = phase == .Opening || phase == .Playing || phase == .Waiting
+    if r.job == LIST_FETCH && moving && !r.stopping {
+        s.house.list.stopping = true
+        s.list_order(LIST_STOP, "")
+    }
+    if r.job != 0 { return }
+    let what: u32 = if s.on_box() {
+        let .Some(b) = r.from_box else { return }
+        // A list on its way must not make the picture stutter.
+        if s.link.phase != .Up || moving || r.sha.is_empty() || s.now < r.not_before { 0 }
+        else if b.sha == r.sha { 0 }
+        else if r.fresh || b.version == 0 { if r.sha == r.refused { 0 } else { LIST_PUT } }
+        else if b.sha != r.useless { LIST_GET }
+        else { 0 }
+    } else if !r.has_url || moving || phase == .Paused { 0 }
+    else if r.wanted || (r.every > 0 && s.wall > 0 && s.long_since(r.last, r.every * HOUR_MS) && s.long_since(r.tried, HOUR_MS)) { LIST_FETCH }
+    else { 0 }
+    if what == 0 { return }
+    s.house.list.job = what
+    if what == LIST_FETCH {
+        s.house.list.wanted = false
+        s.house.list.tried = s.day_ms()
+        s.house.dirty = true
+        s.list_order(what, "")
+    } else if s.link.known is .Some(b) { s.list_order(what, "${b.host}\n${b.port}\n${b.print}\n${b.token}") }
+}
+
+/// A clock that was set back must not put it off for ever.
+priv fn State.long_since(s: State, then: u64, span: u64) -> bool { then == 0 || then > s.day_ms() || s.day_ms() - then >= span }
+
+priv fn State.list_order(mut s: State, what: u32, body: str) { s.orders.push(.List { what, body: body.clone() }) }
+
+priv fn State.ask_list(mut s: State, what: str, more: str) {
+    let (n, orders) = s.link.ask(s.now, what, more)
+    for i in 0..orders.len() { s.orders.push(orders[i].clone()) }
+    s.house.list.asked.push(n)
+}
+
+/// The connection is up. A box that was just paired gets this phone's address, unless it has one.
+fn State.list_up(mut s: State, new: bool) {
+    s.house.list.from_box = .None
+    s.house.list.hand = new && s.house.list.has_url
+    s.ask_list("list_info", "")
+}
+
+/// What the box said of its list.
+fn State.list_news(mut s: State) {
+    for x in std.mem.take(mut s.link.lists) {
+        if read_box_list(x) is .Some(b) {
+            if s.house.list.owed || (s.house.list.hand && !b.has_url) { s.list_order(LIST_TELL, "") }
+            s.house.list.hand = false
+            s.house.list.owed = false
+            s.house.list.from_box = .Some(b)
+        }
+    }
+    s.renew()
+}
+
+/// True: the answer was to a command about the list.
+fn State.list_heard(mut s: State, r: Reply) -> bool {
+    if !s.house.list.asked.contains(r.n) { return false }
+    s.house.list.asked = s.house.list.asked.filter { n => n != r.n }
+    if r.why == "playing" { s.toast("Önce TV'deki yayını durdur. Aboneliğin aynı anda tek yerde açılıyor.") }
+    else if r.why == "bad" { s.toast("Mi Box bu adresi kabul etmedi.") }
+    else if r.why == "failed" { s.toast("Mi Box adresi saklayamadı. Yeniden dene.") }
+    else if r.why == "lost" {
+        let address = r.n == s.house.list.given
+        if address { s.house.list.owed = true }
+        s.toast(if address { "Mi Box'a ulaşılamadı. Adres, bağlanınca yeniden verilecek." } else { "Mi Box'a ulaşılamadı." })
+    }
+    true
+}
+
+/// LINK_LIST: the first line says what it is.
+fn State.list_told(mut s: State, body: str) {
+    let end = body.find("\n") catch { _ => return }
+    let what = body[0..end].clone()
+    let rest = body[end + 1..body.len()].clone()
+    if what == "sha" {
+        s.house.list.sha = rest.clone()
+        if s.house.list.choosing {
+            s.house.list.choosing = false
+            s.house.list.fresh = s.link.known.is_some()
+            s.house_mark()
+        }
+    } else if what == "done" { s.list_done(rest) }
+    else if what == "address" { s.address_entered(rest.trim()) }
+    else if what == "kept" { if s.box_is_up() { s.give_address(rest) } }
+    s.renew()
+}
+
+priv fn State.list_done(mut s: State, text: str) {
+    let f = text.split("\n")
+    if f.len() < 2 { return }
+    // The shell's work outlives the screen that asked for it.
+    let number = std.num.parse_u64(f[0]) catch { _ => return }
+    let job = number.to_u32()
+    if s.house.list.job != 0 && s.house.list.job != job { return }
+    let why = f[1].clone()
+    s.house.list.job = 0
+    s.house.list.stopping = false
+    if job == LIST_FETCH && why == "stopped" { s.house.list.wanted = true }
+    else if job == LIST_FETCH {
+        if why.is_empty() { s.house.list.last = s.day_ms() }
+        s.house.list.why = why.clone()
+    } else if job == LIST_PUT && (why.is_empty() || why == "ask") {
+        // The person has already said yes to this list, on this phone.
+        if why == "ask" { s.ask_list("list_accept", "") }
+        s.house.list.fresh = false
+    } else if !why.is_empty() {
+        s.house.list.not_before = s.now + LIST_AGAIN_MS
+        let bad = why == "not_a_list" || why == "empty" || why == "too_big" || why == "cut"
+        if bad && job == LIST_PUT {
+            s.house.list.refused = s.house.list.sha.clone()
+            s.toast("Mi Box bu listeyi kabul etmedi. Listeyi yeniden indirip seç.")
+        }
+        if bad && job == LIST_GET { if s.house.list.from_box is .Some(b) { s.house.list.useless = b.sha.clone() } }
+    }
+    s.house_mark()
+}
+
+priv fn State.house_mark(mut s: State) {
+    s.house.dirty = true
+    s.house_write()
+}
+
+priv fn State.address_entered(mut s: State, url: str) {
+    if url.is_empty() { return }
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        s.toast("Adres http:// ya da https:// ile başlamalı.")
+        return
+    }
+    s.toast_ = ""
+    s.list_order(LIST_ADDRESS, url)
+    s.house.list.has_url = true
+    s.house.list.last = 0
+    s.house.list.tried = 0
+    s.house.list.why = ""
+    if s.box_is_up() { s.give_address(url) } else { s.house.list.wanted = true }
+    s.house_mark()
+}
+
+priv fn State.give_address(mut s: State, url: str) {
+    s.ask_list("list_url", ",\"url\":${std.json.encode<str>(url)},\"every\":${s.list_every()}")
+    s.house.list.given = s.link.number
+}
+
+fn State.list_every(s: State) -> u64 {
+    if s.box_is_up() { if s.house.list.from_box is .Some(b) { if b.has_url { return b.every } } }
+    s.house.list.every
+}
+
+fn State.list_act(mut s: State, msg: Msg) {
+    let up = s.box_is_up()
+    match msg {
+        .ListAddress => { s.list_order(LIST_ENTER, "") }
+        .ListEvery => {
+            let e = s.list_every()
+            let next: u64 = if e == 24 { 168 } else if e == 168 { 0 } else if e == 0 { 12 } else { 24 }
+            s.house.list.every = next
+            if up {
+                if s.house.list.from_box is .Some(b) {
+                    let c = b.clone()
+                    c.every = next
+                    s.house.list.from_box = .Some(c)
+                }
+                s.ask_list("list_url", ",\"every\":$next")
+            }
+            s.house_mark()
+        }
+        .ListNow => {
+            let phase = s.link.state.phase
+            if up { s.ask_list("list_refresh", "") }
+            else if phase != .Idle && phase != .Ended && phase != .Failed { s.toast("Önce yayını kapat. Aboneliğin aynı anda tek yerde açılıyor.") }
+            else {
+                s.house.list.wanted = true
+                s.renew()
+            }
+        }
+        .ListForget => {
+            s.list_order(LIST_ADDRESS, "")
+            if up { s.ask_list("list_forget", "") }
+            s.house.list.has_url = false
+            s.house.list.wanted = false
+            s.house.list.why = ""
+            s.house_mark()
+        }
+        .ListTake { yes } => { s.ask_list(if yes { "list_accept" } else { "list_discard" }, "") }
+        _ => {}
+    }
+}
+
+fn every_text(hours: u64) -> str { if hours == 12 { "12 saatte bir" } else if hours == 24 { "Her gün" } else if hours == 168 { "Haftada bir" } else { "Yalnızca elle" } }
+
+fn ago(ms: u64) -> str {
+    let m = ms / 60000
+    if m < 2 { "az önce" } else if m < 60 { "$m dakika önce" } else if m < 48 * 60 { "${m / 60} saat önce" } else { "${m / 1440} gün önce" }
+}
+
+fn list_trouble(why: str) -> str {
+    if why == "refused" { "Sağlayıcı reddetti. Adresi kontrol et." }
+    else if why == "not_found" { "Bu adreste liste yok." }
+    else if why == "no_network" { "İnternet bağlantısı yok." }
+    else if why == "no_wifi" { "Wi-Fi yok. Bağlanınca yeniden denenir." }
+    else if why == "unavailable" { "Sağlayıcı şu an yanıt vermiyor." }
+    else if why == "not_a_list" || why == "empty" { "Adresten kanal listesi gelmedi." }
+    else if why == "too_big" { "Liste 100 MB'tan büyük." }
+    else { "İndirme yarım kaldı. Yeniden denenecek." }
+}
+
+/// How the last renewal went, in one line.
+fn State.renew_text(s: State) -> str {
+    let up = s.box_is_up()
+    let r = s.house.list.clone()
+    let busy = r.job == LIST_FETCH || r.wanted
+    let why = r.why.clone()
+    let last = r.last
+    if up {
+        let .Some(b) = r.from_box else { return "" }
+        busy = b.busy
+        why = b.why.clone()
+        last = b.last
+    }
+    if busy || r.job == LIST_GET { "Liste alınıyor…" }
+    else if !why.is_empty() { list_trouble(why) }
+    else if last > 0 && last <= s.day_ms() { "Son yenileme ${ago(s.day_ms() - last)}" }
+    else { "Henüz yenilenmedi" }
+}
+
+fn State.list_lines(s: State) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let r = s.house.list.clone()
+    let far = s.on_box() && s.link.phase != .Up
+    let has = if s.on_box() { if r.from_box is .Some(b) { b.has_url } else { false } } else { r.has_url }
+    if r.from_box is .Some(b) {
+        if b.asks is .Some(n) {
+            if s.box_is_up() {
+                out.push(item(.Check, "Gelen kısa listeyi kullan", "İçinde yalnızca ${grouped(n.to_u32())} kayıt var", .ListTake { yes: true }))
+                out.push(item(.Close, "Şimdiki listede kal", "Gelen liste silinir", .ListTake { yes: false }))
+            }
+        }
+    }
+    if far {
+        out.push(item(.Fetch, "Liste adresi", "Mi Box'a bağlanınca görünür", .Devices))
+        return out
+    }
+    out.push(item(.Fetch, "Liste adresi", if has { "Kayıtlı, gizli tutuluyor. Değiştirmek için dokun" } else { "Sağlayıcının verdiği adresi yapıştır" }, .ListAddress))
+    if has {
+        out.push(item(.Again, "Şimdi yenile", s.renew_text(), .ListNow))
+        out.push(item(.Gear, "Ne sıklıkla yenilensin?", every_text(s.list_every()), .ListEvery))
+        out.push(item(.Close, "Adresi unut", "Şimdiki liste kalır, yenilenmez", .ListForget))
+    }
+    out
+}
+
+const ARRIVED: u64 = 40
+
+/// Keeps what a new list brought: films and series in turn.
+fn State.note_arrivals(mut s: State, new: liste.Catalog) {
+    if s.status != .Ready || s.cat.count() == 0 { return }
+    let t = std.perf.now_ns()
+    let a = new.arrivals(s.cat)
+    s.times.push("APP arrivals us=${(std.perf.now_ns() - t) / 1000} films=${a.films.len()} shows=${a.shows.len()}")
+    if a.films.is_empty() && a.shows.is_empty() { return }
+    let keys: Vec<str> = []
+    let i: u64 = 0
+    while keys.len() < ARRIVED && (i < a.films.len() || i < a.shows.len()) {
+        if i < a.films.len() { keys.push(key_text(new.key(a.films[i]))) }
+        if i < a.shows.len() { keys.push(show_key(new, a.shows[i])) }
+        i += 1
+    }
+    s.house.list.arrived = move keys
+    s.house.dirty = true
+}

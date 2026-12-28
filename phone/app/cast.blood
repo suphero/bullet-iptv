@@ -1,0 +1,529 @@
+/// A Chromecast that plays what this phone gives it: finding the player there, loading, commands, and its news.
+/// Pure, like `Link`: the shell carries the messages and runs the server that `Serve` orders speak to.
+namespace phoneapp
+
+const CAST_PLAYER: str = "CC1AD845"
+const NS_CONNECT: str = "urn:x-cast:com.google.cast.tp.connection"
+const NS_BEAT: str = "urn:x-cast:com.google.cast.tp.heartbeat"
+const NS_RECEIVER: str = "urn:x-cast:com.google.cast.receiver"
+const NS_MEDIA: str = "urn:x-cast:com.google.cast.media"
+const CAST_PING_MS: u64 = 5000
+const CAST_SILENT_MS: u64 = 15000
+const CAST_ANSWER_MS: u64 = 20000
+const CAST_TRIES: u32 = 6
+/// How long to wait before a stream that ended or broke is opened again: about forty seconds in all.
+const CAST_AGAIN_MS: [u64; 6] = [0, 2000, 4000, 8000, 12000, 15000]
+const CAST_STEADY_MS: u64 = 60000
+/// A picture that stands still for so long does not go on by itself.
+const CAST_STUCK_LIVE_MS: u64 = 20000
+const CAST_STUCK_MS: u64 = 60000
+
+pub struct CastSpot { pub id: str, pub name: str }
+
+pub struct CastFilm { pub address: str, pub live: bool, pub from: u64, pub title: str, pub sub: str }
+
+@derive(Copy, Eq)
+pub enum CastPhase { Off, Dialing, Asking, Launching, Up, Waiting }
+
+pub enum CastEvent {
+    Connected { gen: u32 }
+    Closed { gen: u32 }
+    Said { gen: u32, ns: str, body: str }
+    /// The server here has the stream at this address of the home network.
+    /// `length` in milliseconds, 0 for a channel.
+    /// `worded`: subtitles come with it, so it is given as a list and not as one stream.
+    Served { turn: u32, url: str, length: u64, worded: bool, audio: Vec<Track>, subs: Vec<Track> }
+    /// The stream it reads now began here: at a whole picture, so not quite where it was wanted.
+    From { turn: u32, pos: u64 }
+    Broke { turn: u32, why: str }
+    /// The provider's connection is closed.
+    Dropped { turn: u32 }
+    Tick
+}
+
+/// For the player's page. No state: the stream is closed.
+pub struct CastNews { pub turn: u32, pub state: Option<BoxState> }
+
+pub struct Cast {
+    pub spot: CastSpot
+    pub phase: CastPhase = .Off
+    pub gen: u32 = 0
+    pub vol: u32 = 0
+    pub news: Vec<CastNews> = []
+    /// Someone else plays on it now.
+    pub taken: bool = false
+    turn: u32 = 0
+    film: Option<CastFilm> = .None
+    url: str = ""
+    loaded: bool = false
+    worded: bool = false
+    /// The subtitles were switched on there.
+    shown: bool = false
+    /// The chosen tracks. -1: what fits best, and for the words -2: none.
+    sound: i64 = -1
+    words: i64 = -1
+    size: u32 = 1
+    /// Paused for so long that its source was let go. It is opened anew when the person goes on.
+    parked: bool = false
+    /// It has shown a picture, so a pause in the data is a wait and not the opening.
+    begun: bool = false
+    /// The address given last, and which place of the film is its beginning.
+    given: str = ""
+    base: u64 = 0
+    /// How often it was given anew since it last went well, and from where.
+    again: u32 = 0
+    again_at: u64 = 0
+    /// When it is given again, or 0; `anew`: the phone has to open the source again too.
+    retry_at: u64 = 0
+    anew: bool = false
+    plays_since: u64 = 0
+    waits_since: u64 = 0
+    /// Nothing more comes of it, so the provider's connection was let go.
+    freed: bool = false
+    session: str = ""
+    room: str = ""
+    media: i64 = -1
+    state: BoxState
+    number: u32 = 0
+    tries: u32 = 0
+    since: u64 = 0
+    heard: u64 = 0
+    pinged: u64 = 0
+}
+
+pub fn Cast.new(spot: CastSpot) -> Cast { Cast { spot: spot.clone(), state: BoxState {} } }
+
+priv fn Cast.send(c: Cast, mut out: Vec<Order>, to: str, ns: str, body: str) { out.push(.CastSend { gen: c.gen, to: to.clone(), ns: ns.clone(), body: body.clone() }) }
+
+/// With a number, for what gets an answer. `rest` begins with a comma or is empty.
+priv fn Cast.ask(mut c: Cast, mut out: Vec<Order>, to: str, ns: str, what: str, rest: str) {
+    c.number += 1
+    c.send(mut out, to, ns, "{\"type\":\"$what\"$rest,\"requestId\":${c.number}}")
+}
+
+priv fn Cast.tell_media(mut c: Cast, mut out: Vec<Order>, what: str, rest: str) {
+    if c.phase != .Up || c.media < 0 { return }
+    let room = c.room.clone()
+    c.ask(mut out, room, NS_MEDIA, what, ",\"mediaSessionId\":${c.media}$rest")
+}
+
+priv fn Cast.dial(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    c.gen += 1
+    c.phase = .Dialing
+    c.since = now
+    out.push(.CastDial { gen: c.gen, id: c.spot.id.clone() })
+}
+
+priv fn Cast.report(mut c: Cast, phase: PlayPhase, why: str) {
+    c.state.phase = phase
+    c.state.why = why.clone()
+    c.state.vol = c.vol
+    c.news.push(CastNews { turn: c.turn, state: .Some(c.state.clone()) })
+}
+
+pub fn Cast.open(mut c: Cast, now: u64, turn: u32, film: CastFilm) -> Vec<Order> {
+    let out: Vec<Order> = []
+    c.turn = turn
+    let same = if c.film is .Some(old) { old.address == film.address } else { false }
+    if !same {
+        c.sound = -1
+        c.words = -1
+    }
+    c.film = .Some(film.clone())
+    c.url = ""
+    c.loaded = false
+    c.begun = false
+    c.again = 0
+    c.retry_at = 0
+    c.plays_since = 0
+    c.waits_since = 0
+    c.taken = false
+    c.parked = false
+    c.media = -1
+    c.tries = 0
+    c.state = BoxState { phase: .Opening, live: film.live, pos: film.from }
+    // First the call: until it is answered the stream waits, so it is never given to the one before.
+    if c.phase == .Off || c.phase == .Waiting { c.dial(now, mut out) }
+    c.serve(mut out)
+    out
+}
+
+priv fn Cast.serve(mut c: Cast, mut out: Vec<Order>) {
+    c.freed = false
+    if c.film is .Some(f) {
+        let live: u32 = if f.live { 1 } else { 0 }
+        out.push(.Serve { turn: c.turn, body: "open\n${f.address}\n${c.sound}\n${c.words}\n$live" })
+    }
+}
+
+/// The subscription allows one connection: a stream nobody can see any more must not hold it.
+priv fn Cast.free(mut c: Cast, mut out: Vec<Order>) {
+    c.url = ""
+    c.loaded = false
+    c.retry_at = 0
+    if !c.freed { out.push(.Serve { turn: c.turn, body: "drop" }) }
+    c.freed = true
+}
+
+priv fn Cast.fail(mut c: Cast, why: str, mut out: Vec<Order>) {
+    c.free(mut out)
+    c.report(.Failed, why)
+}
+
+/// It was let go at its end or after a failure, and the person wants it again.
+priv fn Cast.reopen(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    c.again = 0
+    c.begun = false
+    c.tries = 0
+    c.plays_since = 0
+    c.waits_since = 0
+    if c.phase == .Off || c.phase == .Waiting { c.dial(now, mut out) }
+    c.serve(mut out)
+    c.report(.Opening, "")
+}
+
+/// Another sound or other words: the phone makes the stream anew, and it goes on where it was.
+priv fn Cast.choose(mut c: Cast, mut out: Vec<Order>) {
+    if c.parked || c.film.is_none() { return }
+    c.url = ""
+    c.loaded = false
+    c.begun = false
+    c.again = 0
+    c.retry_at = 0
+    if c.state.phase != .Paused { c.report(.Waiting, "") }
+    c.serve(mut out)
+}
+
+/// How the words look: white with a dark edge, in the size the person chose.
+priv fn Cast.style(c: Cast) -> str {
+    let scale = if c.size == 0 { "0.8" } else if c.size == 1 { "1.0" } else { "1.3" }
+    "\"textTrackStyle\":{\"fontScale\":$scale,\"foregroundColor\":\"#FFFFFFFF\",\"backgroundColor\":\"#00000000\",\"edgeType\":\"OUTLINE\",\"edgeColor\":\"#000000FF\"}"
+}
+
+priv fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
+    if c.phase != .Up || c.url.is_empty() || c.loaded { return }
+    let .Some(f) = c.film else { return }
+    c.loaded = true
+    c.media = -1
+    c.base = if f.live { 0 } else { c.state.pos }
+    c.shown = false
+    let from = c.base
+    c.given = if c.worded { "${c.url}m.m3u8" } else { "${c.url}$from.mkv" }
+    let goes = c.state.phase != .Paused
+    let names = "\"metadata\":{\"metadataType\":0,\"title\":${std.json.encode<str>(f.title)},\"subtitle\":${std.json.encode<str>(f.sub)}}"
+    let room = c.room.clone()
+    if c.worded { // this one has all places of the film in it, so its clock is the film's own
+        c.base = 0
+        let whole = from / 1000
+        c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"currentTime\":$whole,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"application/x-mpegurl\",\"streamType\":\"BUFFERED\",\"hlsSegmentFormat\":\"fmp4\",\"hlsVideoSegmentFormat\":\"fmp4\",${c.style()},$names}")
+        return
+    }
+    c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"video/x-matroska\",\"streamType\":\"LIVE\",$names}")
+}
+
+pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
+    let out: Vec<Order> = []
+    let text = "{\"x\":0$more}"
+    let args = std.json.Cursor.new(std.bytes.of_str(text))
+    if c.freed && !c.parked && c.film.is_some() && (what == "resume" || what == "seek") {
+        c.state.pos = if what == "seek" { args.u64_or("pos", 0) catch { _ => return out } } else if c.state.phase == .Ended { 0 } else { c.state.pos }
+        c.reopen(now, mut out)
+        return out
+    }
+    if what == "pause" { c.tell_media(mut out, "PAUSE", "") }
+    else if what == "resume" { c.tell_media(mut out, "PLAY", "") }
+    else if what == "seek" {
+        let to = args.u64_or("pos", 0) catch { _ => return out }
+        c.state.pos = to
+        if c.worded && c.loaded && c.media >= 0 {
+            let whole = to / 1000
+            c.tell_media(mut out, "SEEK", ",\"currentTime\":$whole")
+            return out
+        }
+        // One stream has no other places: it is given anew from there.
+        if c.loaded && !c.state.live {
+            c.loaded = false
+            c.load(mut out)
+        }
+    }
+    else if what == "volume" {
+        let to = std.num.min<u64>(args.u64_or("level", 0) catch { _ => return out }, 100)
+        c.vol = to.to_u32()
+        let zero = if to < 10 { "0" } else { "" }
+        let level = if to == 100 { "1.0" } else { "0.$zero$to" }
+        if c.phase == .Up || c.phase == .Launching { c.ask(mut out, "receiver-0", NS_RECEIVER, "SET_VOLUME", ",\"volume\":{\"level\":$level}") }
+    }
+    else if what == "audio" || what == "subtitle" {
+        let id = args.i64_or("id", -1) catch { _ => return out }
+        if what == "audio" { c.sound = id } else { c.words = if id < 0 { -2 } else { id } }
+        c.choose(mut out)
+    }
+    else if what == "subsize" {
+        c.size = (args.u64_or("size", 1) catch { _ => return out }).to_u32()
+        c.state.size = c.size
+        if c.worded { c.tell_media(mut out, "EDIT_TRACKS_INFO", ",${c.style()}") }
+    }
+    else if what == "park" {
+        c.parked = true
+        out.push(.Serve { turn: c.turn, body: "drop" })
+    }
+    out
+}
+
+/// Gets the player there ready before there is something to play: it takes seconds.
+pub fn Cast.warm(mut c: Cast, now: u64) -> Vec<Order> {
+    let out: Vec<Order> = []
+    if c.phase == .Off { c.dial(now, mut out) }
+    out
+}
+
+/// Ends the stream. The news says closed when the provider's connection is.
+pub fn Cast.close(mut c: Cast, now: u64) -> Vec<Order> {
+    let out: Vec<Order> = []
+    c.tell_media(mut out, "STOP", "")
+    c.film = .None
+    c.loaded = false
+    c.media = -1
+    out.push(.Serve { turn: c.turn, body: "drop" })
+    out
+}
+
+/// Gives the TV back to its own idle screen.
+pub fn Cast.leave(mut c: Cast, now: u64) -> Vec<Order> {
+    let out: Vec<Order> = []
+    if c.phase == .Off { return out }
+    if !c.session.is_empty() && !c.taken && c.phase == .Up {
+        let session = c.session.clone()
+        c.ask(mut out, "receiver-0", NS_RECEIVER, "STOP", ",\"sessionId\":${std.json.encode<str>(session)}")
+    }
+    out.push(.CastHangUp { gen: c.gen })
+    c.phase = .Off
+    c.session = ""
+    out
+}
+
+pub fn Cast.on(mut c: Cast, now: u64, move ev: CastEvent) -> Vec<Order> {
+    let out: Vec<Order> = []
+    match ev {
+        .Connected { gen } => {
+            if gen != c.gen || c.phase != .Dialing { return out }
+            c.phase = .Asking
+            c.since = now
+            c.heard = now
+            c.pinged = now
+            c.send(mut out, "receiver-0", NS_CONNECT, "{\"type\":\"CONNECT\"}")
+            c.ask(mut out, "receiver-0", NS_RECEIVER, "GET_STATUS", "")
+        }
+        .Closed { gen } => { if gen == c.gen && c.phase != .Off && c.phase != .Waiting { c.lost(now, mut out) } }
+        .Said { gen, ns, body } => {
+            if gen != c.gen || c.phase == .Off || c.phase == .Waiting { return out }
+            c.heard = now
+            c.read(now, ns, body, mut out) catch { _ => {} }
+        }
+        .Served { turn, url, length, worded, audio, subs } => {
+            if turn != c.turn || c.film.is_none() { return out }
+            c.url = url.clone()
+            c.loaded = false
+            c.worded = worded
+            c.state.dur = length
+            c.state.audio = audio.clone()
+            c.state.subs = subs.clone()
+            c.load(mut out)
+        }
+        .From { turn, pos } => { if turn == c.turn && !c.state.live && !c.worded { c.base = pos } }
+        .Broke { turn, why } => {
+            if turn != c.turn || c.film.is_none() { return out }
+            if why == "unreachable" && c.resume_there(now, true, mut out) { return out }
+            c.fail(if why == "video_format" { "unsupported" } else if why == "unreachable" || why == "no_memory" { "unavailable" } else { why }, mut out)
+        }
+        .Dropped { turn } => { if turn == c.turn && c.film.is_none() { c.news.push(CastNews { turn, state: .None }) } }
+        .Tick => { c.tick(now, mut out) }
+    }
+    out
+}
+
+priv fn Cast.lost(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    c.phase = .Waiting
+    c.since = now
+    c.tries += 1
+    if c.film.is_none() || c.parked {
+        c.phase = .Off
+        return
+    }
+    if c.tries > CAST_TRIES {
+        c.phase = .Off
+        c.fail("no_cast", mut out)
+    }
+    else if c.begun && c.state.phase != .Waiting { c.report(.Waiting, "") }
+}
+
+priv fn Cast.tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    if c.phase == .Off { return }
+    if c.phase == .Waiting {
+        if now >= c.since + 1000 * std.num.min<u64>(c.tries.to_u64(), 5) { c.dial(now, mut out) }
+        return
+    }
+    if c.phase != .Up && now > c.since + CAST_ANSWER_MS || c.phase != .Dialing && now > c.heard + CAST_SILENT_MS {
+        out.push(.CastHangUp { gen: c.gen })
+        c.lost(now, mut out)
+        return
+    }
+    if c.retry_at > 0 && now >= c.retry_at { c.try_again(mut out) }
+    let stands = c.loaded && c.phase == .Up && (c.state.phase == .Waiting || c.state.phase == .Opening)
+    if !stands { c.waits_since = 0 }
+    else if c.waits_since == 0 { c.waits_since = now }
+    else if now > c.waits_since + (if c.state.live && c.begun { CAST_STUCK_LIVE_MS } else { CAST_STUCK_MS }) {
+        c.waits_since = 0
+        if !c.resume_there(now, true, mut out) { c.fail("unavailable", mut out) }
+    }
+    if c.phase != .Dialing && now >= c.pinged + CAST_PING_MS {
+        c.pinged = now
+        c.send(mut out, "receiver-0", NS_BEAT, "{\"type\":\"PING\"}")
+        // It only speaks up when something changes, and the place has to be kept meanwhile.
+        if c.state.phase == .Playing || c.state.phase == .Waiting { c.tell_media(mut out, "GET_STATUS", "") }
+    }
+}
+
+priv fn Cast.read(mut c: Cast, now: u64, ns: str, body: str, mut out: Vec<Order>) fails { std.json.Bad } {
+    let j = std.json.Cursor.new(std.bytes.of_str(body))
+    let what = j.str_or("type", "")?
+    if what == "PING" { c.send(mut out, "receiver-0", NS_BEAT, "{\"type\":\"PONG\"}") }
+    else if what == "RECEIVER_STATUS" { c.receiver(now, j, mut out)? }
+    else if what == "LAUNCH_ERROR" { c.fail("no_cast", mut out) }
+    else if what == "MEDIA_STATUS" { c.playing(now, j, mut out)? }
+    else if what == "LOAD_FAILED" && c.loaded { c.fail("unsupported", mut out) }
+}
+
+priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
+    let .Some(status) = j.opt_field("status")? else { return }
+    if status.opt_field("volume")? is .Some(v) { c.vol = (v.f64_or("level", 0.0)? * 100.0 + 0.5).to_u32() }
+    let session = ""
+    let room = ""
+    let busy = false
+    if status.opt_field("applications")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(a) {
+            if a.str_or("appId", "")? == CAST_PLAYER {
+                session = a.str_or("sessionId", "")?
+                room = a.str_or("transportId", "")?
+            } else if !a.bool_or("isIdleScreen", false)? { busy = true }
+        }
+    } else if c.phase == .Up { return }
+    if c.phase == .Up {
+        if session != c.session { c.let_go(mut out) }
+        return
+    }
+    if c.phase == .Asking && (session.is_empty() || (c.loaded && session != c.session)) {
+        if c.loaded {
+            c.let_go(mut out)
+            return
+        }
+        // Chosen, but nothing to play yet: whoever watches something there goes on.
+        if busy && c.film.is_none() {
+            c.let_go(mut out)
+            return
+        }
+        c.phase = .Launching
+        c.since = now
+        c.ask(mut out, "receiver-0", NS_RECEIVER, "LAUNCH", ",\"appId\":\"$CAST_PLAYER\"")
+        return
+    }
+    if session.is_empty() { return }
+    c.phase = .Up
+    c.tries = 0
+    c.session = move session
+    c.room = room.clone()
+    c.send(mut out, room, NS_CONNECT, "{\"type\":\"CONNECT\"}")
+    if c.loaded { c.ask(mut out, room, NS_MEDIA, "GET_STATUS", "") } else { c.load(mut out) }
+}
+
+/// Someone else took the TV: no word to it any more, only our own stream ends.
+priv fn Cast.let_go(mut c: Cast, mut out: Vec<Order>) {
+    c.session = ""
+    // What comes next has to call it again and take the TV back.
+    out.push(.CastHangUp { gen: c.gen })
+    c.phase = .Off
+    if c.parked || c.freed || c.film.is_none() { return }
+    c.taken = true
+    c.film = .None
+    c.loaded = false
+    c.media = -1
+    out.push(.Serve { turn: c.turn, body: "drop" })
+}
+
+/// The stream ended or broke before its time: a pause that was too long, a gap in the network. It goes on where it was.
+priv fn Cast.resume_there(mut c: Cast, now: u64, broke: bool, mut out: Vec<Order>) -> bool {
+    let steady = c.plays_since > 0 && now > c.plays_since + CAST_STEADY_MS
+    if steady || !c.state.live && c.state.pos > c.again_at + 10000 { c.again = 0 }
+    if !c.begun || c.again.to_u64() >= CAST_AGAIN_MS.len() { return false }
+    let wait = CAST_AGAIN_MS[c.again.to_u64()]
+    c.again += 1
+    c.again_at = c.state.pos
+    c.plays_since = 0
+    c.loaded = false
+    // A channel's line does not come back by itself, nor does one that was given up: the phone opens it anew.
+    c.anew = c.state.live || broke
+    c.retry_at = now + wait
+    c.report(.Waiting, "")
+    if wait == 0 { c.try_again(mut out) }
+    true
+}
+
+priv fn Cast.try_again(mut c: Cast, mut out: Vec<Order>) {
+    c.retry_at = 0
+    if c.film.is_none() || c.parked { return }
+    if c.anew {
+        c.url = ""
+        c.serve(mut out)
+    } else { c.load(mut out) }
+}
+
+/// A Chromecast finds the words in the list, but shows them only when it is told to.
+priv fn Cast.show_words(mut c: Cast, m: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
+    let .Some(all) = m.opt_field("tracks")? else { return }
+    let list = all
+    while list.next_elem()? is .Some(t) {
+        if t.str_or("type", "")? == "TEXT" {
+            let id = t.i64_or("trackId", -1)?
+            c.shown = true
+            c.tell_media(mut out, "EDIT_TRACKS_INFO", ",\"activeTrackIds\":[$id],${c.style()}")
+            return
+        }
+    }
+}
+
+priv fn Cast.playing(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
+    if !c.loaded { return }
+    let .Some(all) = j.opt_field("status")? else { return }
+    let list = all
+    let .Some(x) = list.next_elem()? else { return }
+    let id = x.i64_or("mediaSessionId", -1)?
+    if x.opt_field("media")? is .Some(m) {
+        if m.str_or("contentId", "")? == c.given {
+            c.media = id
+            if c.worded && !c.shown { c.show_words(m, mut out)? }
+        }
+    }
+    if id != c.media { return }
+    let phase = x.str_or("playerState", "")?
+    if phase == "IDLE" {
+        let why = x.str_or("idleReason", "")?
+        let early = c.state.live || c.state.pos + 15000 < c.state.dur
+        if (why == "ERROR" || why == "FINISHED" && early) && c.resume_there(now, false, mut out) { return }
+        if why == "FINISHED" {
+            c.free(mut out)
+            c.report(.Ended, "")
+        }
+        else if why == "ERROR" { c.fail(if c.begun { "unavailable" } else { "unsupported" }, mut out) }
+        return
+    }
+    let at = x.f64_or("currentTime", 0.0)?
+    if at > 0.0 && !c.state.live { c.state.pos = c.base + (at * 1000.0).to_u64() }
+    if phase == "PLAYING" {
+        c.begun = true
+        if c.plays_since == 0 { c.plays_since = now }
+        c.report(.Playing, "")
+    }
+    else if phase == "PAUSED" { c.report(.Paused, "") }
+    else { c.report(if c.begun { .Waiting } else { .Opening }, "") }
+}

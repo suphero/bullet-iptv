@@ -1,0 +1,63 @@
+namespace phoneapp
+
+test "a_long_list_of_subtitles_scrolls_in_the_player_of_this_device" {
+    let s = playing_here(1)
+    let subs = ""
+    for i in 0..40 {
+        if i > 0 { subs.push(",") }
+        subs.push("{\"id\":$i,\"lang\":\"tur\"}")
+    }
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000,\"audio\":[],\"subs\":[$subs]}")
+    assert s.nav.page() == .Watch
+    let _ = s.touch(200.0, 200.0, 0)
+    s.scroll(-300.0)
+    assert s.y_of(TRACKS) == 0.0 // nothing is open: the film does not move
+    apply(mut s, .Panel { of: .Some(false) })
+    s.scroll(-300.0)
+    assert s.y_of(TRACKS) == 300.0
+}
+
+test "a_press_reaches_the_next_episode_of_the_same_series" {
+    let next = LOCK_FILM.replace("film-a", "episode-2").replace("Film A", "Dizi")
+    assert lock_command(next, "toggle", "episode-1\nDizi") == "{\"t\":\"pause\",\"n\":1}"
+    assert lock_command(next, "stop", "episode-1\nDizi") == "{\"t\":\"stop\",\"n\":1}"
+    assert lock_command(next, "stop", "film-x\nFilm X").is_empty()
+    assert lock_command(next.replace("Dizi", ""), "stop", "film-x\n").is_empty() // no name is no proof
+}
+
+test "the_lock_screen_is_told_again_before_the_name_grows_old" {
+    let s = watching(FILM)
+    assert s.now_news().is_some() && s.now_news().is_none()
+    s.now += 299000
+    assert s.now_news().is_none()
+    s.now += 1000
+    assert s.now_news() is .Some(t) && t.starts_with("playing")
+    assert s.now_news().is_none()
+}
+
+test "the_lock_screen_is_told_again_when_the_box_is_back" {
+    let s = watching(FILM)
+    let _ = s.now_news()
+    s.link.phase = .Waiting
+    assert s.now_news().is_none()
+    s.link.phase = .Up
+    assert s.now_news() is .Some(t) && t.starts_with("playing")
+}
+
+test "an_app_that_starts_for_a_press_says_nothing_before_the_box_has" {
+    let s = paired()
+    s.link.heard_state = false
+    s.link.state = BoxState {}
+    assert s.now_news().is_none()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.now_news() == .Some("none") // a control left from yesterday ends
+    assert s.now_news().is_none()
+}
+
+test "a_failure_on_this_device_does_not_blame_the_box" {
+    for why in ["no_network", "refused", "unavailable", "not_found", "unsupported", "whatever"] {
+        let here = failure_text(why, true)
+        assert !here.is_empty() && !here.contains("Mi Box") && !here.contains("TV")
+    }
+    assert failure_text("unsupported", false).contains("Mi Box")
+}

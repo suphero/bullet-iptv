@@ -1,0 +1,34 @@
+namespace phoneapp
+
+/// How much louder or quieter one press makes it.
+const LOUDER: u32 = 5
+
+/// A key of the Mac, by name. The shell sends none while something is typed, but escape.
+fn State.key(mut s: State, what: str) {
+    let x = s.link.state.phase
+    let open = x != .Idle && x != .Failed
+    if what == "space" { if open { s.act(.Toggle) } }
+    else if what == "click" {
+        // On the picture, and no second one followed. After the end it would start something.
+        if s.nav.page() == .Watch && (x == .Playing || x == .Waiting || x == .Paused) { s.act(.Toggle) }
+    }
+    else if what == "find" { if s.nav.page() != .Watch { s.act(.Tab { page: .Find }) } }
+    else if what == "left" { if open { s.act(.Skip { by: -10000 }) } }
+    else if what == "right" { if open { s.act(.Skip { by: 10000 }) } }
+    else if what == "up" || what == "down" { if open { s.louder(what == "up") } }
+    else if what == "escape" {
+        if s.own.panel.is_some() { s.own.panel = .None }
+        else if s.can_go_back() { s.act(.Back) }
+    }
+}
+
+priv fn State.louder(mut s: State, up: bool) {
+    let elsewhere = s.on_box() || s.own.there
+    let was = if elsewhere { s.link.state.vol } else { s.own.vol }
+    let to = if up { std.num.min<u32>(was + LOUDER, 100) } else if was < LOUDER { 0 } else { was - LOUDER }
+    if elsewhere { s.act(.Slide { what: .Loudness, part: to.to_f32() / 100.0, done: true }) } else {
+        s.own.vol = to
+        s.own_say("volume", ",\"level\":$to")
+    }
+    s.toast("Ses %$to")
+}

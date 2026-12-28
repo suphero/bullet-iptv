@@ -1,0 +1,59 @@
+namespace phoneapp
+
+priv fn ticks(mut f: Frames, mut at: u64, n: u64, step: u64) {
+    for _i in 0..n {
+        at += step
+        f.tick(at)
+    }
+}
+
+test "steady 60 Hz ticks are all on time" {
+    let f = Frames.new()
+    f.start()
+    let at: u64 = 0
+    ticks(mut f, mut at, 61, 16700000)
+    let r = f.report()
+    assert r.frames == 60 && r.on_time == 60 && r.worst_us == 16700
+}
+
+test "a gap counts every frame it missed" {
+    let f = Frames.new()
+    f.start()
+    let at: u64 = 0
+    ticks(mut f, mut at, 31, 16700000)
+    ticks(mut f, mut at, 1, 50000000)
+    ticks(mut f, mut at, 30, 16700000)
+    let r = f.report()
+    assert r.frames == 62 && r.on_time == 60 && r.worst_us == 50000
+}
+
+test "90 Hz ticks are all on time" {
+    let f = Frames.new()
+    f.start()
+    let at: u64 = 0
+    ticks(mut f, mut at, 91, 11100000)
+    let r = f.report()
+    assert r.frames == 90 && r.on_time == 90
+}
+
+test "work is summed up per frame" {
+    let f = Frames.new()
+    f.start()
+    f.work(2000000)
+    f.work(9000000)
+    f.work(4000000)
+    let r = f.report()
+    assert r.work_us == 5000 && r.worst_work_us == 9000
+}
+
+test "start forgets the measurement before it" {
+    let f = Frames.new()
+    f.start()
+    let at: u64 = 0
+    ticks(mut f, mut at, 5, 90000000)
+    f.start()
+    let r = f.report()
+    assert r.frames == 0 && r.on_time == 0 && r.worst_us == 0
+    ticks(mut f, mut at, 1, 90000000)
+    assert f.report().frames == 0
+}

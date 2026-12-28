@@ -1,0 +1,63 @@
+namespace phoneapp
+
+priv fn shared_out(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..s.orders.len() { if s.orders[i] is .Share { body } { out.push(body.clone()) } }
+    s.orders.clear()
+    out
+}
+
+priv fn number_of(command: str) -> u64 {
+    let body = std.bytes.of_str(command)
+    std.json.Cursor.new(body).u64_or("n", 0) catch { _ => 0 }
+}
+
+test "an_invitation_for_a_mac_is_asked_and_shared" {
+    let s = watching(FILM)
+    apply(mut s, .Invite)
+    let asked = commands(sent(mut s), "invite")
+    assert asked.len() == 1
+    let n = number_of(asked[0])
+    told(mut s, "{\"t\":\"invited\",\"n\":$n,\"link\":\"iptvbox://pair?h=1&k=2\"}")
+    assert shared_out(mut s) == ["iptvbox://pair?h=1&k=2"]
+    // Said again, or by itself: nothing opens.
+    told(mut s, "{\"t\":\"invited\",\"n\":$n,\"link\":\"iptvbox://pair?h=1&k=3\"}")
+    assert shared_out(mut s).is_empty()
+}
+
+test "only_a_link_to_a_box_is_shared" {
+    let s = watching(FILM)
+    apply(mut s, .Invite)
+    let n = number_of(commands(sent(mut s), "invite")[0])
+    told(mut s, "{\"t\":\"invited\",\"n\":$n,\"link\":\"https://example.com\"}")
+    assert shared_out(mut s).is_empty()
+}
+
+test "a_mac_is_never_told_to_scan" {
+    let all: Vec<Trouble> = [.WrongCode, .OldCode, .NoAnswer, .Unpaired]
+    for t in all {
+        let s = paired()
+        s.mac = true
+        s.link.trouble = t
+        assert !s.trouble_text().is_empty()
+        assert !s.trouble_text().contains("okut") && s.trouble_text().contains("Mac'i ekle")
+        s.mac = false
+        assert s.trouble_text().contains("okut")
+    }
+}
+
+test "a_mac_asks_about_the_link_not_the_code" {
+    let s = paired()
+    s.mac = true
+    s.offered = .Some(Offer { code: "iptvbox://pair?h=192.168.0.9&p=1&f=a&k=b&i=c", name: "Mac" })
+    let .Some(n) = s.notice() else { assert false; return }
+    assert n.text.contains("telefonundan") && !n.text.contains("okut")
+}
+
+test "after_agreeing_the_page_with_the_answer_is_open" {
+    let s = ready()
+    s.mac = true
+    s.offered = .Some(Offer { code: "iptvbox://pair?h=192.168.0.9&p=1&f=a&k=b&i=c", name: "Mac" })
+    apply(mut s, .TakeOffer)
+    assert s.offered.is_none() && s.nav.page() == .Device
+}

@@ -1,0 +1,4 @@
+<resources>
+    <item name="blood" type="id" />
+    <style name="App" parent="android:Theme.Material.NoActionBar" />
+</resources>

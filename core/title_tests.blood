@@ -1,0 +1,35 @@
+namespace liste
+
+fn cut_line(name: str) -> str {
+    let t = split(name)
+    "${t.show}|${t.year}|${t.season}|${t.number ?? 0}|${t.rest}"
+}
+
+test "split_forms" {
+    assert cut_line("Örnek Dizi (2023) TR S01 Bölüm 5") == "Örnek Dizi|2023|1|5|"
+    assert cut_line("Örnek Dizi (2023) TR S01 E05") == "Örnek Dizi|2023|1|5|"
+    assert cut_line("Örnek Dizi (2023) TR S01E05") == "Örnek Dizi|2023|1|5|"
+    assert cut_line("Örnek Dizi TR S02 5. Bölüm") == "Örnek Dizi|0|2|5|"
+    assert cut_line("Örnek TR S01 BÖLÜM 12 - Son") == "Örnek|0|1|12|Son"
+}
+
+test "split_titled" {
+    assert cut_line("Örnek TR S01 Pilot") == "Örnek|0|1|0|Pilot"
+    assert cut_line("Örnek TR S01 Örnek S10E00") == "Örnek|0|1|0|Örnek S10E00"
+    assert cut_line("Örnek TR S01 12 Öfkeli Adam") == "Örnek|0|1|0|12 Öfkeli Adam"
+    assert cut_line("Örnek TR S01") == "Örnek|0|1|0|"
+}
+
+test "split_odd_names" {
+    assert cut_line("1899 (2022) TR S01 Bölüm 1") == "1899|2022|1|1|"
+    assert cut_line("Sezonsuz Ad") == "Sezonsuz Ad|0|0|0|"
+    assert cut_line("S01 Bölüm 1") == "S01 Bölüm 1|0|0|0|"
+    assert cut_line("(2022) TR S01 Bölüm 1") == "(2022)|0|1|1|"
+    assert cut_line("Metre S9999 Ad") == "Metre S9999 Ad|0|0|0|"
+    assert cut_line("Ters TR S01 Bölüm 99999999999") == "Ters|0|1|0|Bölüm 99999999999"
+}
+
+test "episode_nought_is_a_number" {
+    assert split("Örnek TR S01 E00").number == .Some(0)
+    assert split("Örnek TR S01 Pilot").number.is_none()
+}

@@ -1,0 +1,124 @@
+/// What the review of the first half found.
+namespace phoneapp
+
+priv fn two_films(order: [u32]) -> liste.Catalog {
+    let t = "#EXTM3U\n"
+    for i in order { t.push("#EXTINF:-1 group-title=\"TR FİLM\",Film $i\nhttp://h/movie/u/p/$i.mkv\n") }
+    list(t)
+}
+
+priv fn film_on_tv() -> State {
+    let s = paired()
+    let _ = s.attach(two_films([1, 2, 3]), 2)
+    let key = std.json.encode<str>(key_text(s.cat.key(2)))
+    told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$key,\"title\":\"Film 3\",\"pos\":1000,\"dur\":600000}")
+    s
+}
+
+test "a_new_list_finds_the_film_on_the_tv_again" {
+    let s = film_on_tv()
+    assert s.on_tv == .Some(2)
+    let _ = s.attach(two_films([3, 1]), 3)
+    assert s.on_tv == .Some(0)
+    let _ = s.attach(two_films([1]), 4)
+    assert s.on_tv == .None
+    assert s.next_name().is_empty()
+}
+
+test "a_state_before_the_list_is_understood_with_the_list" {
+    let s = film_on_tv()
+    s.on_tv = .None
+    let _ = s.attach(two_films([1, 2, 3]), 3)
+    assert s.on_tv == .Some(2)
+}
+
+test "what_was_chosen_stays_itself_in_a_new_list" {
+    let s = paired()
+    let _ = s.attach(two_films([1, 2, 3]), 2)
+    s.want = .Some(Want { rec: 2, from: .None })
+    let _ = s.attach(two_films([3, 1]), 3)
+    assert (s.want ?? Want { rec: 9, from: .None }).rec == 0
+    let _ = s.attach(two_films([1]), 4)
+    assert s.want.is_none()
+}
+
+test "episodes_that_follow_here_stay_themselves_in_a_new_list" {
+    let s = ready()
+    let _ = s.attach(two_films([1, 2, 3]), 2)
+    s.own.items = [0, 1, 2]
+    s.own.index = 1
+    let _ = s.attach(two_films([3, 9, 2, 1]), 3)
+    assert s.own.items == [3, 2, 0] && s.own.index == 1
+    // The one that plays is gone: nothing follows it.
+    let _ = s.attach(two_films([3, 1]), 4)
+    assert s.own.items.is_empty() && s.own.index == 0
+}
+
+test "a_code_from_outside_is_asked_about_first" {
+    let s = ready()
+    let code = "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC&i=box7&k=K1"
+    s.linked(text_event(LINK_ASK, 0, "$code\nTelefon"))
+    assert s.link.pairing.is_none()
+    let .Some(n) = s.notice() else { return }
+    assert n.text.contains("192.168.0.9")
+    apply(mut s, .Unoffer)
+    assert s.notice().is_none() && s.link.pairing.is_none()
+    s.linked(text_event(LINK_ASK, 0, "$code\nTelefon"))
+    apply(mut s, .TakeOffer)
+    assert s.link.pairing.is_some() && s.notice().is_none()
+}
+
+test "a_box_is_only_looked_for_at_home" {
+    for host in ["8.8.8.8", "evil.example", "172.32.0.1", "192.169.0.1"] {
+        assert read_code("iptvbox://pair?h=$host&p=27800&f=AbC&i=box7&k=K1").is_none()
+    }
+    for host in ["192.168.0.9", "10.0.2.2", "172.16.4.1", "172.31.0.1", "127.0.0.1", "169.254.1.2"] {
+        assert read_code("iptvbox://pair?h=$host&p=27800&f=AbC&i=box7&k=K1").is_some()
+    }
+}
+
+test "a_poster_that_failed_is_asked_for_again_a_minute_later" {
+    let p = Posters.new(4)
+    assert p.want(7, 1000)
+    p.failed(7, 2000)
+    assert !p.want(7, 30000)
+    assert p.want(7, 62001)
+    assert !p.want(7, 62002)
+}
+
+test "leaving_the_box_closes_its_remote" {
+    let s = watching(FILM)
+    apply(mut s, .Remote)
+    apply(mut s, .Devices)
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Back)
+    assert s.nav.page() == .Home
+}
+
+test "nothing_is_said_about_a_lost_command_after_leaving" {
+    let s = watching(FILM)
+    apply(mut s, .Toggle)
+    apply(mut s, .LeaveBox)
+    s.hear_replies()
+    assert s.toast_now().is_none()
+}
+
+test "the_first_pairing_waits_for_the_question_about_the_network" {
+    let l = Link.new()
+    let _ = l.on(0, .Pair { code: "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC&i=box7&k=K1", name: "x" })
+    let _ = l.on(15000, .Tick)
+    assert l.trouble == .None && l.pairing.is_some()
+    let _ = l.on(26000, .Tick)
+    assert l.trouble == .NoAnswer
+}
+
+test "a_short_break_keeps_the_lock_screen_control" {
+    let s = watching(FILM)
+    assert (s.now_news() ?? "").starts_with("playing")
+    s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+    assert s.now_news().is_none()
+    s.now += 300000
+    assert s.now_news().is_none()
+    s.now += 301000
+    assert s.now_news() == .Some("none")
+}

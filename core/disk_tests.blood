@@ -1,0 +1,81 @@
+namespace liste
+
+fn sample() -> Catalog {
+    let s = three()
+    s.push(episode("Dizi (2021) TR S01 Pilot", "TR | DIZI", 50))
+    s.push(episode("Dizi (2021) TR S02 Bölüm 1", "TR | DIZI 2", 51))
+    s.push(film("Mahkûm", "XXX | A", 52))
+    s.push("çöp\n")
+    catalog(s)
+}
+
+fn stale(d: [u8], len: u64) -> bool {
+    let bad = false
+    decode(d, len) catch { Stale {} => { bad = true; catalog("") } }
+    bad
+}
+
+test "round_trip" {
+    let a = sample()
+    let d = std.bytes.Bytes.new()
+    encode(a, 777, mut d)
+    let b = decode(d, 777) catch { Stale {} => { assert false; catalog("") } }
+    assert b.recs == a.recs
+    assert b.names == a.names
+    assert same(b.folded, a.folded)
+    assert b.starts == a.starts
+    assert b.items_ == a.items_
+    assert b.eps == a.eps
+    assert b.seasons_ == a.seasons_
+    assert b.numbers_ == a.numbers_
+    assert b.show_ == a.show_
+    assert same(b.show_folds, a.show_folds)
+    assert b.skipped == 1
+    assert group_list(b, .Live) == group_list(a, .Live)
+    assert b.groups_.len() == a.groups_.len()
+    assert b.group(b.groups(.Film)[1]).hidden_by_default
+    assert b.show(0).title == "Dizi"
+    assert b.show(0).year == 2021
+    assert b.show(0).groups == a.show(0).groups
+    assert b.show(0).poster == a.show(0).poster
+    assert ids(b, b.episodes(0, 1, all_shown())) == ids(a, a.episodes(0, 1, all_shown()))
+    assert find_in(b, "mahkum", Hidden.nothing()).films == find_in(a, "mahkum", Hidden.nothing()).films
+    // Written again, it is the same file
+    let again = std.bytes.Bytes.new()
+    encode(b, 777, mut again)
+    assert same(again, d)
+}
+
+test "empty_round_trip" {
+    let d = std.bytes.Bytes.new()
+    encode(catalog(""), 0, mut d)
+    assert !stale(d, 0)
+}
+
+test "other_source_length_is_stale" {
+    let d = std.bytes.Bytes.new()
+    encode(sample(), 777, mut d)
+    assert stale(d, 778)
+}
+
+test "every_cut_is_stale" {
+    let d = std.bytes.Bytes.new()
+    encode(sample(), 777, mut d)
+    for n in 0..d.len() { assert stale(d.view_of()[0..n], 777) }
+    d.push_byte(0)
+    assert stale(d, 777)
+}
+
+test "any_changed_byte_is_stale" {
+    let d = std.bytes.Bytes.new()
+    encode(sample(), 777, mut d)
+    for i in 0..d.len() {
+        let old = d.view_of()[i]
+        let v = d.view_of().to_vec()
+        for bit in [1u8, 128] {
+            v[i] = old ^ bit
+            assert stale(v, 777)
+        }
+    }
+    assert !stale(d, 777)
+}

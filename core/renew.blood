@@ -1,0 +1,181 @@
+namespace liste
+
+@derive(Copy, Eq)
+pub enum Why { Empty, NotAList, Cut }
+
+/// What to do with a list that has just arrived. Ask: it is less than half of the old one, or may be cut.
+@derive(Copy, Eq)
+pub enum Verdict { Take, Ask, Reject(Why) }
+
+/// before is the number of entries of the list in use, 0 without one.
+pub fn judge(before: u64, new: Catalog) -> Verdict {
+    if new.count() == 0 { return .Reject(if new.skipped > 0 { .NotAList } else { .Empty }) }
+    if new.open_end { return .Reject(.Cut) }
+    if new.count() * 2 < before || new.odd_end { .Ask } else { .Take }
+}
+
+/// How the phone remembers a channel, a film or an episode. only: nothing else in its list had this name.
+pub struct Key { pub kind: Kind, pub id: u32, pub name: str, pub group: str, pub only: bool }
+
+pub fn Catalog.key(c: Catalog, r: u32) -> Key {
+    let x = c.recs[r.to_u64()]
+    let same_name: u64 = 0
+    for i in 0..c.recs.len() { if c.recs[i].kind == x.kind && c.name(i.to_u32()) == c.name(r) { same_name += 1 } }
+    Key { kind: x.kind, id: x.id, name: c.name(r).to_owned(), group: c.groups_[x.group.to_u64()].name.clone(), only: same_name == 1 }
+}
+
+/// The keys of many entries, with one walk over the list.
+pub fn Catalog.keys(c: Catalog, rs: [u32]) -> Vec<Key> {
+    let same: Map<str, u32> = Map.new()
+    for r in rs { same.insert(c.name(r).to_owned(), 0) }
+    let kind = if rs.len() == 0 { Kind.Live } else { c.recs[rs[0].to_u64()].kind }
+    let mixed = false
+    for r in rs { if c.recs[r.to_u64()].kind != kind { mixed = true } }
+    let out: Vec<Key> = []
+    if mixed {
+        for r in rs { out.push(c.key(r)) }
+        return out
+    }
+    for i in 0..c.recs.len() {
+        if c.recs[i].kind != kind { continue }
+        if same.lookup(c.name(i.to_u32())) is .Some(n) { same.insert(c.name(i.to_u32()).to_owned(), n + 1) }
+    }
+    for r in rs {
+        let x = c.recs[r.to_u64()]
+        out.push(Key { kind: x.kind, id: x.id, name: c.name(r).to_owned(), group: c.groups_[x.group.to_u64()].name.clone(), only: (same.lookup(c.name(r)) ?? 0) == 1 })
+    }
+    out
+}
+
+/// The same thing in this list, or none when it could be another one: providers give numbers out anew,
+/// and one name can stand for two films. First by name and group, then by a name that was and is the only one.
+pub fn Catalog.find(c: Catalog, k: Key) -> Option<u32> {
+    let named: Vec<u32> = []
+    for i in 0..c.recs.len() {
+        if c.recs[i].name_len.to_u64() == k.name.len() && c.name(i.to_u32()) == k.name { named.push(i.to_u32()) }
+    }
+    c.pick(k, named)
+}
+
+/// `find` for many keys, with one walk over the list.
+pub fn Catalog.find_all(c: Catalog, ks: [Key]) -> Vec<Option<u32>> {
+    let out: Vec<Option<u32>> = []
+    let at: Map<str, u32> = Map.new()
+    let hits: Vec<Vec<u32>> = []
+    for k in ks {
+        out.push(.None)
+        if !at.contains(k.name) {
+            at.insert(k.name.clone(), hits.len().to_u32())
+            hits.push([])
+        }
+    }
+    if ks.len() == 0 { return out }
+    for i in 0..c.recs.len() {
+        if at.lookup(c.name(i.to_u32())) is .Some(h) { hits[h.to_u64()].push(i.to_u32()) }
+    }
+    for i in 0..ks.len() {
+        let mine = hits[(at.lookup(ks[i].name) ?? 0).to_u64()].clone()
+        out[i] = c.pick(ks[i], mine)
+    }
+    out
+}
+
+/// The rule of `find`, for entries that all have the key's name.
+priv fn Catalog.pick(c: Catalog, k: Key, named: [u32]) -> Option<u32> {
+    let all: u64 = 0
+    let near: u64 = 0
+    let last: u32 = NONE
+    let own: u32 = NONE
+    let exact: u32 = NONE
+    for r in named {
+        let x = c.recs[r.to_u64()]
+        if x.kind != k.kind { continue }
+        all += 1
+        last = r
+        if c.groups_[x.group.to_u64()].name != k.group { continue }
+        near += 1
+        own = r
+        if x.id == k.id { exact = r }
+    }
+    if near == 1 { return .Some(own) }
+    if near > 1 { return if exact == NONE { .None } else { .Some(exact) } }
+    if all == 1 && k.only { .Some(last) } else { .None }
+}
+
+pub fn Catalog.find_show(c: Catalog, title: str, year: u32) -> Option<u32> {
+    let want = std.bytes.Bytes.new()
+    fold(title, mut want)
+    let d = c.show_folds.view_of()
+    for s in 0..c.shows_.len() {
+        if c.shows_[s].year == year && same(d[c.shows_[s].fold_at.to_u64()..c.shows_[s].fold_to.to_u64()], want.view_of()) { return .Some(s.to_u32()) }
+    }
+    .None
+}
+
+pub fn Catalog.find_group(c: Catalog, kind: Kind, name: str) -> Option<u32> {
+    for g in 0..c.groups_.len() {
+        if c.groups_[g].kind == kind && c.groups_[g].name == name { return .Some(g.to_u32()) }
+    }
+    .None
+}
+
+// Kind and folded name in one number.
+@overflow(wrap)
+fn Catalog.mark(c: Catalog, r: u64) -> u64 {
+    let x = c.recs[r]
+    let d = c.folded.view_of()
+    let h: u64 = 14695981039346656037 + kind_number(x.kind)
+    for i in x.fold_at.to_u64()..x.fold_at.to_u64() + x.fold_len.to_u64() { h = (h ^ d[i].to_u64()) * 1099511628211 }
+    h
+}
+
+/// Films and shows of the new list, in its order.
+pub struct Added { pub films: Vec<u32>, pub shows: Vec<u32> }
+
+/// What came with the new list: films by a new name, shows with an episode by a new name.
+pub fn added(old: Catalog, new: Catalog, h: Hidden, limit: u64) -> Added {
+    let known: Set<u64> = Set.new()
+    for r in 0..old.recs.len() { known.insert(old.mark(r)) }
+    let out = Added { films: [], shows: [] }
+    let taken = Vec.filled<bool>(new.shows_.len(), false)
+    for r in 0..new.recs.len() {
+        let x = new.recs[r]
+        if x.kind == .Live || h.has(x.group) || known.contains(new.mark(r)) { continue }
+        if x.kind == .Film {
+            if out.films.len() < limit { out.films.push(r.to_u32()) }
+            continue
+        }
+        let s = new.show_[r].to_u64()
+        if !taken[s] && out.shows.len() < limit { out.shows.push(s.to_u32()) }
+        taken[s] = true
+    }
+    out
+}
+
+/// Films and shows that came with a new list, in its order.
+pub struct Arrivals { pub films: Vec<u32>, pub shows: Vec<u32> }
+
+/// What `old` did not have, by name. Nothing when most of it is unknown: then the list is another one, not a newer one.
+pub fn Catalog.arrivals(c: Catalog, old: Catalog) -> Arrivals {
+    let out = Arrivals { films: [], shows: [] }
+    let films: Set<str> = Set.new()
+    for i in 0..old.recs.len() {
+        if old.recs[i].kind == .Film { let _ = films.insert(old.name(i.to_u32()).to_owned()) }
+    }
+    let known: u64 = 0
+    for i in 0..c.recs.len() {
+        if c.recs[i].kind != .Film { continue }
+        if old.recs.len() > 0 && films.contains(c.name(i.to_u32())) { known += 1 }
+        // The same film again in another group is not news twice.
+        else if films.insert(c.name(i.to_u32()).to_owned()) { out.films.push(i.to_u32()) }
+        else { known += 1 }
+    }
+    if out.films.len() > known { out.films.clear() }
+    let shows: Set<str> = Set.new()
+    for i in 0..old.show_count() { let _ = shows.insert("${old.show(i.to_u32()).year}:${old.show(i.to_u32()).title}") }
+    for i in 0..c.show_count() {
+        if !shows.contains("${c.show(i.to_u32()).year}:${c.show(i.to_u32()).title}") { out.shows.push(i.to_u32()) }
+    }
+    if out.shows.len() * 2 > c.show_count() { out.shows.clear() }
+    out
+}

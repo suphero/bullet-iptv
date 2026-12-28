@@ -1,0 +1,417 @@
+/// The shared data on this phone's pages: which entries it means in the list at hand, and telling the box.
+namespace phoneapp
+
+/// A film left after a mere glance is not worth going on with.
+const GLANCE_MS: u32 = 60000
+/// A place under this and a key says until when that entry is off the row of what was begun; under this alone, all of them.
+/// It travels like any other place, so the box and the other devices need to know nothing new.
+const OFF: str = "-"
+
+/// A series is remembered by its title and year; "3" stands where entries have their kind.
+fn show_key(c: liste.Catalog, show: u32) -> str {
+    let x = c.show(show)
+    "3:${x.year}:0:0:${x.title}"
+}
+
+fn State.wall_now(s: State) -> u64 { s.wall + s.now }
+
+fn State.set_fav(mut s: State, key: str, on: bool) {
+    if key.is_empty() { return }
+    s.house.fav(key, on)
+    s.resolve()
+    s.house_changed()
+}
+
+/// Whether an entry, or the series it stands for, is on the list.
+fn State.has(s: State, rec: u32) -> bool {
+    let show: Option<u32> = if s.cat.rec(rec).kind == .Episode { s.cat.show_of(rec) } else { .None }
+    if show.is_none() { return s.mine_.contains(rec) }
+    for r in s.mine_ { if s.cat.show_of(r) == show { return true } }
+    false
+}
+
+fn State.turn_mine(mut s: State, rec: u32) {
+    if s.has(rec) {
+        s.drop_mine(rec)
+        return
+    }
+    let show: Option<u32> = if s.cat.rec(rec).kind == .Episode { s.cat.show_of(rec) } else { .None }
+    s.set_fav(if show is .Some(w) { show_key(s.cat, w) } else { key_text(s.cat.key(rec)) }, true)
+    s.toast("Listene eklendi.")
+}
+
+/// Takes off whatever was kept that means this entry: after a renewal its key may be another than the one kept.
+priv fn State.drop_mine(mut s: State, rec: u32) {
+    let show: Option<u32> = if s.cat.rec(rec).kind == .Episode { s.cat.show_of(rec) } else { .None }
+    let kept = s.house.favs.clone()
+    let keys: Vec<liste.Key> = []
+    let from: Vec<u64> = []
+    for i in 0..kept.len() {
+        if read_key(kept[i]) is .Some(k) {
+            keys.push(k.clone())
+            from.push(i)
+        } else if show.is_some() && s.show_of_key(kept[i]) == show { s.house.fav(kept[i], false) }
+    }
+    let all = s.cat.find_all(keys)
+    for n in 0..all.len() {
+        let same = if all[n] is .Some(r) { r == rec || (show.is_some() && s.cat.show_of(r) == show) } else { false }
+        if same { s.house.fav(kept[from[n]], false) }
+    }
+    s.resolve()
+    s.house_changed()
+    s.toast("Listenden çıkarıldı.")
+}
+
+/// "40 dk kaldı"
+fn left_text(w: Seen) -> str { "${(w.dur - w.pos + 59999) / 60000} dk kaldı" }
+
+fn State.set_hidden(mut s: State, kind: liste.Kind, groups: [u32], on: bool) {
+    let names: Vec<str> = []
+    for g in groups { names.push(s.cat.group(g).name.clone()) }
+    s.house.hide(kind_ix(kind).to_u32(), names, on)
+    for g in groups { s.hidden.set(g, on) }
+    s.resolve()
+    s.regroup()
+    s.house_changed()
+}
+
+/// The groups changed: every page that lists something is made anew, where it was.
+priv fn State.regrouped(mut s: State) {
+    let kept = s.remember()
+    s.wish_groups()
+    s.resolve()
+    s.find_again(kept)
+    s.fill()
+    s.seek()
+    s.settle()
+}
+
+/// Groups for adults are hidden from the start; what somebody chose counts more.
+fn State.wish_groups(mut s: State) {
+    s.hidden = liste.Hidden.defaults(s.cat)
+    for w in s.house.wishes {
+        if w.kind > 2 { continue }
+        if s.cat.find_group(kind_at(w.kind.to_u64()), w.name) is .Some(g) { s.hidden.set(g, w.on) }
+    }
+}
+
+/// Finds everything the house remembers in this list. What is not in it stays remembered and is not shown.
+fn State.resolve(mut s: State) {
+    s.near = liste.NONE
+    if s.status != .Ready { return }
+    let keys: Vec<liste.Key> = []
+    // Favourites and what a new list brought: films, channels and series mixed.
+    let mixed = s.house.favs.clone()
+    for x in s.house.list.arrived { mixed.push(x.clone()) }
+    let what: Vec<u32> = []
+    for i in 0..mixed.len() {
+        if read_key(mixed[i]) is .Some(k) {
+            keys.push(k.clone())
+            what.push(i.to_u32())
+        }
+    }
+    let favs = keys.len()
+    for x in s.house.recents { if read_key(x) is .Some(k) { keys.push(k.clone()) } }
+    let recents = keys.len()
+    let places: Vec<Place> = []
+    let names = s.house.places.keys_view()
+    let gone: Vec<liste.Key> = []
+    let gone_at: Vec<u64> = []
+    s.off_all = if s.house.places.lookup(OFF) is .Some(p) { p.at } else { 0 }
+    for i in 0..names.len() {
+        if names[i].len() > 1 && names[i].starts_with(OFF) {
+            if read_key(names[i][1..names[i].len()]) is .Some(k) {
+                gone.push(k.clone())
+                gone_at.push(s.house.places.values_view()[i].at)
+            }
+        } else if read_key(names[i]) is .Some(k) {
+            keys.push(k.clone())
+            places.push(s.house.places.values_view()[i].clone())
+        }
+    }
+    let all = s.cat.find_all(keys)
+    // Films and channels by their entry, series by an episode that stands for them; in the order of the favourites.
+    let mine: Vec<u32> = []
+    let arrived: Vec<u32> = []
+    let n: u64 = 0
+    for i in 0..mixed.len() {
+        let r = if n < favs && what[n] == i.to_u32() {
+            n += 1
+            if all[n - 1] is .Some(r) { if s.hidden.has(s.cat.rec(r).group) { liste.NONE } else { r } } else { liste.NONE }
+        } else if s.show_of_key(mixed[i]) is .Some(w) { s.show_picture(w) } else { liste.NONE }
+        if r == liste.NONE { continue }
+        if i < s.house.favs.len() { mine.push(r) } else { arrived.push(r) }
+    }
+    s.arrived_ = move arrived
+    s.mine_ = move mine
+    let channels: Vec<u32> = []
+    for i in favs..recents { if all[i] is .Some(r) { if !s.hidden.has(s.cat.rec(r).group) { channels.push(r) } } }
+    s.recent_ = move channels
+    let seen: Map<u32, Seen> = Map.new()
+    for i in recents..keys.len() {
+        let .Some(r) = all[i] else { continue }
+        let p = places[i - recents].clone()
+        seen.insert(r, Seen { pos: small(p.pos), dur: small(p.dur), at: p.at, done: p.dur > 0 && p.pos * 100 >= p.dur * 95 })
+    }
+    s.seen = move seen
+    let off: Map<u32, u64> = Map.new()
+    let which = s.cat.find_all(gone)
+    for i in 0..which.len() { if which[i] is .Some(r) { off.insert(r, gone_at[i]) } }
+    s.off = move off
+    s.rows_due = true
+}
+
+priv fn small(ms: u64) -> u32 { std.num.min<u64>(ms, 4294967295).to_u32() }
+
+priv fn State.show_of_key(s: State, key: str) -> Option<u32> {
+    if !key.starts_with("3:") { return .None }
+    let f = key.split(":")
+    if f.len() < 5 { return .None }
+    let year = std.num.parse_u64(f[1]) catch { _ => return .None }
+    let at = 2 + f[1].len() + 1 + 4
+    if at > key.len() || !key.is_char_boundary(at) { return .None }
+    s.cat.find_show(key[at..key.len()], small(year))
+}
+
+fn State.mine(s: State) -> Vec<u32> { s.mine_.clone() }
+
+@derive(Copy)
+struct Going { rec: u32, at: u64 }
+
+/// Films and series that were begun and not finished, the last one first. A series goes on with its next episode.
+fn State.going_on(s: State) -> Vec<u32> {
+    let all: Vec<Going> = []
+    let shows: Map<u32, Going> = Map.new()
+    // A series was taken off with all its episodes, whichever stands for it.
+    let off: Map<u32, u64> = Map.new()
+    for i in 0..s.off.keys_view().len() {
+        let t = s.off.values_view()[i]
+        if s.cat.show_of(s.off.keys_view()[i]) is .Some(show) { if t > (off.lookup(show) ?? 0) { off.insert(show, t) } }
+    }
+    let recs = s.seen.keys_view()
+    for i in 0..recs.len() {
+        let r = recs[i]
+        let w = s.seen.values_view()[i]
+        if s.hidden.has(s.cat.rec(r).group) || w.pos < GLANCE_MS || w.at <= s.off_all { continue }
+        if s.cat.show_of(r) is .Some(show) {
+            if off.lookup(show) is .Some(t) { if w.at <= t { continue } }
+            let newer = if shows.lookup(show) is .Some(g) { w.at > g.at } else { true }
+            if newer { shows.insert(show, Going { rec: r, at: w.at }) }
+        } else if !w.done && w.at > (s.off.lookup(r) ?? 0) { all.push(Going { rec: r, at: w.at }) }
+    }
+    for g in shows.values_view() {
+        let done = if s.seen.lookup(g.rec) is .Some(w) { w.done } else { false }
+        if !done { all.push(g.clone()) }
+        else if s.cat.after(g.rec, s.hidden) is .Some(next) { all.push(Going { rec: next, at: g.at }) }
+    }
+    all.sort_by { a, b => if a.at > b.at { Ordering.Less } else if a.at < b.at { Ordering.Greater } else { Ordering.Equal } }
+    let out: Vec<u32> = []
+    for g in all { if out.len() < ROW_ITEMS { out.push(g.rec) } }
+    out
+}
+
+/// Watched on this phone.
+fn State.saw(mut s: State, rec: u32, pos: u64, dur: u64) {
+    let live = s.cat.rec(rec).kind == .Live
+    if !live && dur == 0 { return }
+    // Finding the key walks through the list, and this comes every second.
+    if s.near != rec {
+        s.near = rec
+        s.near_key = key_text(s.cat.key(rec))
+    }
+    if live {
+        s.house.seen(s.near_key)
+        return
+    }
+    let at = s.wall_now()
+    s.house.place(s.near_key, pos, dur, at)
+    s.seen.insert(rec, Seen { pos: small(pos), dur: small(dur), at, done: pos * 100 >= dur * 95 })
+}
+
+/// Now, but never before anything that was watched: the box's clock may be ahead.
+priv fn State.off_now(s: State) -> u64 {
+    let t = s.wall_now()
+    for w in s.seen.values_view() { t = std.num.max<u64>(t, w.at) }
+    t
+}
+
+/// Off the row; its place stays, and watching it again brings it back.
+fn State.take_off(mut s: State, rec: u32) {
+    if s.editing == .Some(.Channels) {
+        s.house.unseen(key_text(s.cat.key(rec)))
+        s.off_sure = false
+        s.after_off()
+        return
+    }
+    let t = s.off_now()
+    s.house.place("$OFF${key_text(s.cat.key(rec))}", 0, 0, t)
+    s.off.insert(rec, t)
+    s.off_sure = false
+    s.after_off()
+}
+
+fn State.take_all_off(mut s: State) {
+    if s.editing == .Some(.Channels) {
+        s.house.unseen("")
+        s.after_off()
+        return
+    }
+    s.off_all = s.off_now()
+    s.house.place(OFF, 0, 0, s.off_all)
+    s.after_off()
+}
+
+priv fn State.after_off(mut s: State) {
+    s.resolve()
+    let empty = if s.editing == .Some(.Channels) { s.recent_.is_empty() } else { s.going_on().is_empty() }
+    if empty { s.edit_row(.None) }
+    s.pour()
+}
+
+fn State.edit_row(mut s: State, what: Option<RowOf>) {
+    s.editing = what
+    s.off_sure = false
+}
+
+// The box
+
+/// Sends one change after the other; each waits for the answer of the one before.
+fn State.pour(mut s: State) {
+    if !s.on_box() || s.link.phase != .Up || s.house.deaf || s.house.sending.is_some() || s.house.changes.is_empty() { return }
+    let c = s.house.changes[0].clone()
+    let under: Vec<Change> = [c.clone()]
+    let (what, more) = if c.what != .Hide { s.house.say(c) } else {
+        // Many groups at once are one command.
+        while under.len() < 500 && under.len() < s.house.changes.len() {
+            let d = s.house.changes[under.len()].clone()
+            if d.what != .Hide || d.kind != c.kind || d.on != c.on { break }
+            under.push(move d)
+        }
+        let names: Vec<str> = []
+        for d in under { names.push(d.key.clone()) }
+        ("hide", ",\"kind\":${c.kind},\"names\":${std.json.encode<Vec<str>>(names)},\"on\":${c.on}")
+    }
+    s.house.sending = .Some(s.ask_house(what, more))
+    s.house.under = move under
+}
+
+priv fn State.ask_house(mut s: State, what: str, more: str) -> u32 {
+    let (n, orders) = s.link.ask(s.now, what, more)
+    for i in 0..orders.len() { s.orders.push(orders[i].clone()) }
+    s.house.asked.push(n)
+    n
+}
+
+priv fn State.ask_places(mut s: State) { if !s.house.deaf { let _ = s.ask_house("positions", ",\"since\":${s.house.since}") } }
+
+/// The connection is up: first what the box has, then what it has not heard.
+fn State.house_up(mut s: State, new: bool) {
+    let id = if s.link.known is .Some(b) { b.id.clone() } else { "" }
+    s.house.deaf = false
+    s.house.sending = .None
+    s.house.asked.clear()
+    let other = new || s.house.box != id
+    if other {
+        s.house.offer_all()
+        s.house.box = id
+    }
+    let _ = s.ask_house("shared", "")
+    s.list_up(other)
+    s.ask_places()
+}
+
+/// A command somebody gave is still without its answer; what the house or the list asks by itself does not count.
+fn State.awaits(s: State) -> bool {
+    for n in s.link.pending { if !s.house.asked.contains(n) && !s.house.list.asked.contains(n) { return true } }
+    false
+}
+
+/// True: the answer was to a command of the house, not to one of the person's.
+fn State.house_heard(mut s: State, r: Reply) -> bool {
+    if !s.house.asked.contains(r.n) { return false }
+    s.house.asked = s.house.asked.filter { n => n != r.n }
+    // An app on the box from before rows could be cleared: it keeps its row, and everything else is still shared.
+    let old = r.why == "unknown" && s.house.sending == .Some(r.n) && s.house.under.len() > 0 && s.house.under[0].what == .Seen && !s.house.under[0].on
+    if r.why == "unknown" && !s.house.deaf && !old {
+        s.house.deaf = true
+        if s.house.sending.is_some() { s.toast("Favoriler bu cihazda duruyor. Mi Box'takilerle birleşmesi için kutudaki uygulamanın güncellenmesi gerekiyor.") }
+    }
+    if s.house.sending != .Some(r.n) { return true }
+    s.house.sending = .None
+    if r.why == "lost" || r.why == "unknown" && !old { return true }
+    // Done, or refused for good.
+    for c in std.mem.take(mut s.house.under) { s.house.drop_first(c) }
+    true
+}
+
+/// What the link read for the house.
+fn State.house_news(mut s: State) {
+    for x in std.mem.take(mut s.link.shared) {
+        let groups = s.house.wish_text()
+        if !s.house.take_shared(x) { continue }
+        if s.house.wish_text() != groups && s.status == .Ready { s.regrouped() } else { s.resolve() }
+    }
+    for x in std.mem.take(mut s.link.places) {
+        if s.house.take_places(x) { s.resolve() }
+        if more_places(x) { s.ask_places() }
+    }
+}
+
+/// After what plays on the box has stopped or changed, the box knows the new place.
+fn State.places_due(mut s: State, before: BoxState) {
+    let now = s.link.state.phase
+    let resting = now == .Paused || now == .Ended || now == .Idle
+    if s.on_box() && s.link.phase == .Up && ((resting && before.phase != now) || (before.key != s.link.state.key && !before.key.is_empty())) { s.ask_places() }
+}
+
+// This phone's own file
+
+/// Somebody changed something: it is written and told right away.
+fn State.house_changed(mut s: State) {
+    s.house_write()
+    s.pour()
+}
+
+fn State.house_write(mut s: State) {
+    if !s.house.dirty { return }
+    s.house.dirty = false
+    s.house.saved_at = .Some(s.now)
+    s.orders.push(.House { body: s.house.write() })
+}
+
+/// Playing moves the place on every second; the file follows more slowly.
+fn State.house_tick(mut s: State) {
+    let due = if s.house.saved_at is .Some(t) { s.now >= t + SAVE_MS } else { true }
+    if due { s.house_write() }
+}
+
+/// "time of day\nthe file" at the start.
+fn State.house_opened(mut s: State, body: str) {
+    let end = body.find("\n") catch { _ => return }
+    s.tell_time(body[0..end])
+    // The list may have been opened first; what is known of it is not in the file.
+    let sha = s.house.list.sha.clone()
+    s.house = House.read(body[end + 1..body.len()])
+    s.house.list.sha = sha.clone()
+    if s.house.away {
+        s.tv_on = s.house.tv_on
+        s.link.left = true
+        if s.link.phase != .Off { s.happen(.Leave) }
+    }
+    if s.status == .Ready { s.regrouped() }
+}
+
+/// Whether this phone left the box, and whether the TV played then, outlives the app.
+fn State.note_away(mut s: State) {
+    let tv = s.link.left && s.tv_on
+    if s.house.away == s.link.left && s.house.tv_on == tv { return }
+    s.house.away = s.link.left
+    s.house.tv_on = tv
+    s.house.dirty = true
+    s.house_write()
+}
+
+fn State.tell_time(mut s: State, text: str) {
+    let t = std.num.parse_u64(text) catch { _ => return }
+    if t > s.now { s.wall = t - s.now }
+}

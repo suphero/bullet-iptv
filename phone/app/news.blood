@@ -1,0 +1,94 @@
+/// What the app says about taking in a list.
+namespace phoneapp
+
+/// What the shell is asked to do.
+pub const ASK_CHOOSE: u32 = 1
+pub const ASK_ACCEPT: u32 = 2
+pub const ASK_DISCARD: u32 = 3
+
+/// Beside the verdicts of the list store: it is being read, and it could not be read.
+pub const TAKING: u32 = 7
+
+@derive(Copy, Eq)
+pub enum News { Nothing, Taking, Ask { before: u64, now: u64 }, Refused { why: u32 } }
+
+/// A page of its own with at most two buttons.
+pub struct Notice { title: str, text: str, choose: bool, take: bool, close: bool, pair: bool = false, here: bool = false }
+
+/// LIST_NEWS: the verdict as u32, then how many entries there were and are, as u64.
+fn State.hear(mut s: State, data: [u8]) {
+    if data.len() != 20 { return }
+    let verdict = u32_at(data, 0)
+    // The next list that is taken into use is the one the person chose.
+    if verdict == TAKING { s.house.list.choosing = true } else if verdict > 1 { s.house.list.choosing = false }
+    s.news = if verdict == 0 { News.Nothing }
+        else if verdict == TAKING { News.Taking }
+        else if verdict == 1 { News.Ask { before: u64_at(data, 4), now: u64_at(data, 12) } }
+        else { News.Refused { why: verdict } }
+}
+
+fn State.notice(s: State) -> Option<Notice> {
+    let ready = s.status == .Ready
+    if s.offered is .Some(o) {
+        let host = if read_code(o.code) is .Some((to, _)) { to.host.clone() } else { "" }
+        if !host.is_empty() {
+            return .Some(Notice { title: "Mi Box ile eşleşilsin mi?", text: "Bu istek uygulamanın dışından geldi. Adres: $host. ${if s.mac { "Bağlantıyı telefonundan sen göndermediysen vazgeç." } else { "TV'deki kodu sen okutmadıysan vazgeç." }}", choose: false, take: false, close: false, pair: true })
+        }
+    }
+    if s.own.check is .Some(c) {
+        if c.asks { return .Some(Notice { title: "TV'de yayın sürüyor", text: "Aboneliğin aynı anda tek yayına izin veriyor. Burada açarsan TV'deki durur.", choose: false, take: false, close: false, here: true }) }
+    }
+    match s.news {
+        .Taking => .Some(Notice { title: "Liste hazırlanıyor", text: "Birkaç saniye sürebilir.", choose: false, take: false, close: false })
+        .Ask { before, now } => {
+            let text = if before == 0 { "Dosya eksik olabilir. İçinde ${grouped(now.to_u32())} kayıt var. Yine de kullanılsın mı?" }
+                else { "Yeni listede ${grouped(now.to_u32())} kayıt var, şimdikinde ${grouped(before.to_u32())}. Dosya eksik olabilir. Yine de geçilsin mi?" }
+            .Some(Notice { title: "Bu liste çok daha kısa", text, choose: false, take: true, close: true })
+        }
+        .Refused { why } => {
+            let text = if why == 2 { "Listede hiç yayın yok. Başka bir dosya seç." }
+                else if why == 3 { "Bu dosya bir kanal listesi değil. Adı .m3u ile biten dosyayı seç." }
+                else if why == 4 { "Dosya yarım kalmış. Listeyi yeniden indir, sonra onu seç." }
+                else if why == 5 { "Bu liste zaten kullanılıyor. Yenisini indirdiysen onu seç." }
+                else if why == 6 { "Dosya 100 MB'tan büyük. Daha küçük bir liste seç." }
+                else { "Dosya okunamadı. Cihazda boş yer olduğuna bak, sonra yeniden seç." }
+            .Some(Notice { title: "Liste eklenmedi", text, choose: true, take: false, close: ready })
+        }
+        .Nothing => if s.status == .Missing {
+            .Some(Notice { title: "Kanal listeni ekle", text: "Sağlayıcından aldığın .m3u dosyasını seç. Kanallar, filmler ve diziler birkaç saniyede hazır olur.", choose: true, take: false, close: false })
+        } else { .None }
+    }
+}
+
+fn notice_page(s: State, n: Notice, mut v: ui.View<Msg>) {
+    v.col("notice", ui.Box { h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(28.0, 0.0) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(s.fit(320.0)), gap: 14.0, align: .Center }) { mut v =>
+            let big = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(26.0, TITLE, .Center) })
+            let quiet = v.style(ui.Style { color: .Some(muted()), font: ui.Font.aligned(16.0, REGULAR, .Center) })
+            v.text("title", n.title.clone(), big)
+            v.describe_heading()
+            v.text("text", n.text.clone(), quiet)
+            v.rect("space", ui.Box { h: .Fixed(6.0) })
+            if n.pair {
+                button(mut v, "pair", "Eşleş", true, .TakeOffer)
+                button(mut v, "unpair", "Vazgeç", false, .Unoffer)
+            }
+            if n.here {
+                button(mut v, "here", "Burada aç", true, .StopTv { yes: true })
+                button(mut v, "there", "TV'de kalsın", false, .StopTv { yes: false })
+            }
+            if n.choose { button(mut v, "choose", "Liste dosyası seç", true, .ChooseList) }
+            if n.take { button(mut v, "take", "Yeni listeyi kullan", true, .TakeList) }
+            if n.close { button(mut v, "close", if n.take { "Eskisi kalsın" } else { "Kapat" }, false, .KeepList) }
+        }
+    }
+}
+
+fn button(mut v: ui.View<Msg>, key: str, say: str, main: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(if main { ink() } else { raised() }), pressed_bg: .Some(if main { muted() } else { raised_more() }), radius: 10.0 })
+    v.row(key, ui.Box { h: .Fixed(50.0), align: .Center, justify: .Center, style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let bold = v.style(words(17.0, SEMIBOLD, if main { ground() } else { ink() }))
+        v.text("say", say, bold)
+    }
+}

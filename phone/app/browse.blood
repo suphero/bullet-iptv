@@ -1,0 +1,333 @@
+/// A kind's groups and what is in the chosen one.
+namespace phoneapp
+
+pub const PILLS_H: f32 = 60.0
+const PILL_H: f32 = 44.0
+const GROUP_H: f32 = 50.0
+/// The line above the posters: how many there are.
+const COUNT_H: f32 = 44.0
+const CHANNEL_H: f32 = 76.0
+const EDIT_H: f32 = 56.0
+const EDIT_HEAD_H: f32 = 64.0
+
+/// Groups of a kind that are not hidden.
+pub fn State.visible(s: State, kind: liste.Kind) -> Vec<u32> { s.cat.groups(kind).filter { g => !s.hidden.has(g) } }
+
+/// The chosen group, or the first one when that is hidden or gone.
+pub fn State.shown_group(s: State, kind: liste.Kind) -> Option<u32> {
+    let c = s.chosen[kind_ix(kind)]
+    if c != liste.NONE && !s.hidden.has(c) { return .Some(c) }
+    let all = s.visible(kind)
+    if all.is_empty() { .None } else { .Some(all[0]) }
+}
+
+fn State.items_of(s: State, kind: liste.Kind) -> [u32] {
+    let .Some(g) = s.shown_group(kind) else { return s.nothing.view_of() }
+    s.cat.items(g)
+}
+
+/// What the open tab shows: entries, or shows on the tab of series.
+pub fn State.items(s: State) -> [u32] { s.items_of(s.kind()) }
+
+/// The episode whose picture stands for a show: never one of a hidden group.
+pub fn State.show_picture(s: State, show: u32) -> u32 {
+    let p = s.cat.show(show).poster
+    if p != liste.NONE && !s.hidden.has(s.cat.rec(p).group) { return p }
+    let any = liste.NONE
+    for season in s.cat.seasons(show, s.hidden) {
+        for e in s.cat.episodes(show, season, s.hidden) {
+            if s.cat.rec(e).logo_len > 0 { return e }
+            if any == liste.NONE { any = e }
+        }
+    }
+    any
+}
+
+/// The entry whose picture an item of the open tab has.
+fn State.picture_of(s: State, item: u32) -> u32 { if s.kind() == .Episode { s.show_picture(item) } else { item } }
+
+/// Items side by side, and the width of one.
+fn State.grid_of(s: State, kind: liste.Kind) -> (u32, f32) {
+    let room = s.frame().main.w - 2.0 * SIDE
+    if kind == .Live {
+        let n: u32 = if room < 560.0 { 1 } else { 2 }
+        return (n, (room + GAP) / n.to_f32() - GAP)
+    }
+    posters(room)
+}
+
+pub fn State.grid(s: State) -> (u32, f32) { s.grid_of(s.kind()) }
+
+fn State.line_h(s: State, kind: liste.Kind) -> f32 {
+    let (_, w) = s.grid_of(kind)
+    if kind == .Live { CHANNEL_H } else { w * 1.5 + GAP }
+}
+
+fn State.lines(s: State) -> u64 {
+    let (n, _) = s.grid()
+    (s.items().len() + n.to_u64() - 1) / n.to_u64()
+}
+
+fn State.grid_h(s: State) -> f32 { COUNT_H + s.lines().to_f32() * s.line_h(s.kind()) + SIDE }
+
+/// The first item seen in a kind's list.
+fn State.first_of(s: State, kind: liste.Kind) -> u32 {
+    if s.view_w == 0.0 { return 0 }
+    let y = s.places.lookup(GRID + kind_ix(kind).to_u32()) ?? 0.0
+    let (n, _) = s.grid_of(kind)
+    std.num.max<f32>(0.0, (y - COUNT_H) / s.line_h(kind)).to_u32() * n
+}
+
+pub fn State.first_seen(s: State) -> u32 { s.first_of(s.kind()) }
+
+/// Scrolls a kind's list so that `item` is in the first line. The top stays the top.
+fn State.show_first(mut s: State, kind: liste.Kind, item: u32) {
+    if item == 0 { return }
+    let (n, _) = s.grid_of(kind)
+    s.places.insert(GRID + kind_ix(kind).to_u32(), COUNT_H + (item / n).to_f32() * s.line_h(kind))
+}
+
+/// The lines to declare: the count is line 0.
+pub fn State.grid_window(s: State) -> ui.ListAt {
+    let count = s.lines() + 1
+    let h = s.line_h(s.kind())
+    let y = s.y_of(GRID)
+    let past = y - COUNT_H
+    let first = if past < 0.0 { 0 } else { std.num.min<u64>(1 + (past / h).to_u64(), count - 1) }
+    let top = if first == 0 { 0.0 - y } else { (first - 1).to_f32() * h - past }
+    let end = std.num.max<f32>(0.0, (past + s.room(GRID)) / h).to_u64() + 3
+    ui.ListAt { first, end: std.num.min<u64>(end, count), anchor: first, top, sticky: .None, count }
+}
+
+/// After groups were hidden or shown.
+fn State.regroup(mut s: State) {
+    s.fill()
+    s.hold_all()
+}
+
+// Another list numbers everything anew, so what is open is kept by name.
+
+struct Kept { groups: Vec<str>, pages: Vec<KeptPage> }
+enum KeptPage { Film { key: liste.Key }, Show { title: str, year: u32 }, Other { page: Page } }
+
+fn State.remember(s: State) -> Kept {
+    let groups: Vec<str> = []
+    for k in 0..3u64 { groups.push(if s.chosen[k] == liste.NONE { "" } else { s.cat.group(s.chosen[k]).name.clone() }) }
+    let pages: Vec<KeptPage> = []
+    for i in 0..s.nav.over.len() {
+        match s.nav.over[i] {
+            .Film { rec } => pages.push(.Film { key: s.cat.key(rec) })
+            .Show { show } => pages.push(.Show { title: s.cat.show(show).title.clone(), year: s.cat.show(show).year })
+            other => pages.push(.Other { page: other })
+        }
+    }
+    Kept { groups: move groups, pages: move pages }
+}
+
+fn State.find_again(mut s: State, kept: Kept) {
+    for k in 0..3u64 { s.chosen[k] = s.cat.find_group(kind_at(k), kept.groups[k]) ?? liste.NONE }
+    s.nav.over.clear()
+    for i in 0..kept.pages.len() {
+        match kept.pages[i] {
+            .Film { key } => { if s.cat.find(key) is .Some(rec) { s.nav.over.push(.Film { rec }) } }
+            .Show { title, year } => { if s.cat.find_show(title, year) is .Some(show) { s.nav.over.push(.Show { show }) } }
+            .Other { page } => { s.nav.over.push(page) }
+        }
+    }
+}
+
+// Drawing
+
+fn browse(s: State, mut v: ui.View<Msg>) {
+    let f = s.frame()
+    v.row("browse", ui.Box { h: .Fill }) { mut v =>
+        if f.groups_w > 0.0 { groups(s, mut v, f) }
+        v.col("middle", ui.Box { w: .Fixed(f.main.w), h: .Fill }) { mut v =>
+            if f.cols == 1 { group_button(s, mut v) }
+            grid(s, mut v)
+        }
+        if s.beside().is_some() {
+            v.col("beside", ui.Box { w: .Fixed(f.detail_w), h: .Fill, pad: ui.Insets { left: 8.0, top: 0.0, right: 16.0, bottom: 0.0 } }) { mut v =>
+                let card = v.style(ui.Style { bg: .Some(raised()), radii: .Some(ui.CornerRadii.new(14.0, 14.0, 0.0, 0.0)), clip_children: true })
+                v.col("card", ui.Box { h: .Fill, style: card }) { mut v => detail(s, mut v) }
+            }
+        }
+    }
+}
+
+priv fn groups(s: State, mut v: ui.View<Msg>, f: Frame) {
+    let all = s.side_groups()
+    let ask = s.asks_land(s.kind())
+    let lead: u64 = if ask { 1 } else { 0 }
+    let count = all.len() + 1 + lead
+    let y = s.y_of(GROUPS)
+    let first = std.num.min<u64>((y / GROUP_H).to_u64(), count - 1)
+    let end = std.num.min<u64>(count, first + (f.main.h / GROUP_H).to_u64() + 2)
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * GROUP_H - y, sticky: .None, count }
+    let shown = s.shown_group(s.kind())
+    v.list("groups", ui.Box { w: .Fixed(f.groups_w), h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            if ask && i == 0 {
+                v.row_ix(i, ui.Box { h: .Fixed(GROUP_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                    drop_button(mut v, "land", land_name(land_of(s.cat.group(all[0]).name)), "Ülke", .Lands)
+                }
+                continue
+            }
+            if i + 1 == count {
+                v.row_ix(i, ui.Box { h: .Fixed(GROUP_H), align: .Center, gap: 8.0, pad: ui.Insets.xy(26.0, 0.0) }) { mut v =>
+                    v.on_click(.EditGroups { kind: s.kind() })
+                    icon(mut v, "eye", .Eye, 20.0, muted())
+                    let quiet = v.style(words(15.0, SEMIBOLD, muted()))
+                    v.text("edit", "Grupları düzenle", quiet)
+                }
+                continue
+            }
+            let g = all[i - lead]
+            let on = shown == .Some(g)
+            v.row_ix(i, ui.Box { h: .Fixed(GROUP_H), pad: ui.Insets.xy(12.0, 1.0) }) { mut v =>
+                let back = v.style(ui.Style { bg: if on { .Some(raised()) } else { .None }, pressed_bg: .Some(raised()), radius: 8.0, clip_children: true })
+                v.row("in", ui.Box { h: .Fill, align: .Center, gap: 8.0, pad: ui.Insets.xy(14.0, 0.0), style: back }) { mut v =>
+                    v.on_click(.Pick { group: g })
+                    let name = v.style(words(15.0, SEMIBOLD, ink()))
+                    let quiet = v.style(words(14.0, REGULAR, muted()))
+                    v.text_box("name", if ask { plain_group(s.cat.group(g).name) } else { s.cat.group(g).name.clone() }, .Fill, .Hug, name)
+                    v.text("count", grouped(s.cat.group(g).count), quiet)
+                }
+            }
+        }
+    }
+}
+
+/// The chosen group; a tap opens the page with all of them.
+priv fn group_button(s: State, mut v: ui.View<Msg>) {
+    v.row("group", ui.Box { h: .Fixed(PILLS_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        if s.shown_group(s.kind()) is .Some(g) {
+            let name = s.cat.group(g).name.clone()
+            if s.asks_land(s.kind()) { drop_button(mut v, "choose", short(plain_group(name), 24), land_name(land_of(name)), .ChooseGroup) }
+            else { drop_button(mut v, "choose", short(name, 30), "", .ChooseGroup) }
+        }
+    }
+}
+
+fn pill(mut v: ui.View<Msg>, ix: u64, name: str, w: f32, on: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(if on { ink() } else { raised() }), pressed_bg: .Some(if on { ink() } else { raised_more() }), radius: PILL_H * 0.5, clip_children: true })
+    v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(PILL_H), align: .Center, justify: .Center, style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let say = v.style(words(15.0, SEMIBOLD, if on { ground() } else { ink() }))
+        v.text("name", name, say)
+    }
+}
+
+priv fn grid(s: State, mut v: ui.View<Msg>) {
+    let kind = s.kind()
+    let items = s.items()
+    let (n, w) = s.grid()
+    let at = s.grid_window()
+    v.list("grid", ui.Box { h: .Fill }, at) { mut v =>
+        for line in at.first..at.end {
+            if line == 0 {
+                count_line(s, mut v, kind, items.len())
+                continue
+            }
+            v.row_ix(line, ui.Box { h: .Fixed(s.line_h(kind)), gap: GAP, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+                let from = (line - 1) * n.to_u64()
+                for i in from..std.num.min<u64>(items.len(), from + n.to_u64()) {
+                    if kind == .Live { channel(s, mut v, i - from, items[i], w) }
+                    else {
+                        v.col_ix(i - from, ui.Box { w: .Fixed(w), h: .Fixed(w * 1.5) }) { mut v =>
+                            v.on_click(if kind == .Episode { Msg.Show { show: items[i] } } else { Msg.Film { rec: items[i] } })
+                            picture(s, mut v, s.picture_of(items[i]), .Tall, w, w * 1.5, if kind == .Episode { s.cat.show(items[i]).title.clone() } else { "" })
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn count_line(s: State, mut v: ui.View<Msg>, kind: liste.Kind, n: u64) {
+    v.row_ix(0, ui.Box { h: .Fixed(COUNT_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        let quiet = v.style(words(15.0, REGULAR, muted()))
+        let what = match kind { .Live => "kanal", .Film => "film", .Episode => "dizi" }
+        let say = if s.visible(kind).is_empty() { "Bütün gruplar gizli" } else { "${grouped(n.to_u32())} $what" }
+        v.text_box("count", say, .Fill, .Hug, quiet)
+        if s.frame().cols == 1 {
+            v.row("edit", ui.Box { w: .Hug, h: .Fixed(COUNT_H), align: .Center, gap: 7.0 }) { mut v =>
+                v.on_click(.EditGroups { kind })
+                icon(mut v, "eye", .Eye, 20.0, ink())
+                let name = v.style(words(15.0, SEMIBOLD, ink()))
+                v.text("name", "Grupları düzenle", name)
+            }
+        }
+    }
+}
+
+fn channel(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, w: f32) {
+    let press = v.style(ui.Style { pressed_bg: .Some(raised()), radius: 10.0, clip_children: true })
+    v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(CHANNEL_H), align: .Center, gap: 14.0, style: press }) { mut v =>
+        v.on_click(.Open { rec })
+        let card = v.style(ui.Style { bg: .Some(raised()), radius: 8.0, clip_children: true })
+        v.stack("logo", ui.Box { w: .Fixed(96.0), h: .Fixed(60.0), align: .Center, justify: .Center, style: card }) { mut v =>
+            let image = s.posters.peek(picture_key(rec, .Logo))
+            if !image.is_none() { v.image("picture", ui.Size { w: 96.0, h: 60.0 }, image) }
+        }
+        let name = v.style(words(16.0, SEMIBOLD, ink()))
+        v.text_box("name", s.cat.name(rec).to_owned(), .Fill, .Hug, name)
+        let on = s.has(rec)
+        v.col("list", ui.Box { w: .Fixed(48.0), h: .Fixed(CHANNEL_H), align: .Center, justify: .Center }) { mut v =>
+            v.on_click(.Mine { rec })
+            icon(mut v, "icon", if on { .Check } else { .Plus }, 20.0, if on { amber() } else { muted() })
+            name_it(mut v, icon_name(if on { .Check } else { .Plus }))
+        }
+    }
+}
+
+/// Every group of a kind with a switch.
+fn edit_groups(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
+    let all = s.cat.groups(kind)
+    let y = s.y_of(EDIT)
+    let past = y - EDIT_HEAD_H
+    let count = all.len() + 1
+    let first = if past < 0.0 { 0 } else { std.num.min<u64>(1 + (past / EDIT_H).to_u64(), count - 1) }
+    let top = if first == 0 { 0.0 - y } else { (first - 1).to_f32() * EDIT_H - past }
+    let end = std.num.min<u64>(count, first + (s.room(EDIT) / EDIT_H).to_u64() + 3)
+    let at = ui.ListAt { first, end, anchor: first, top, sticky: .None, count }
+    v.list("edit", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            if i == 0 {
+                v.row_ix(0, ui.Box { h: .Fixed(EDIT_HEAD_H), align: .Center, gap: 10.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+                    pill(mut v, 0, "Tümünü göster", 150.0, false, .HideAll { kind, on: false })
+                    pill(mut v, 1, "Tümünü gizle", 140.0, false, .HideAll { kind, on: true })
+                }
+                continue
+            }
+            let g = all[i - 1]
+            let off = s.hidden.has(g)
+            let press = v.style(ui.Style { pressed_bg: .Some(raised()) })
+            v.row_ix(i, ui.Box { h: .Fixed(EDIT_H), align: .Center, gap: 12.0, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
+                v.on_click(.Hide { group: g, on: !off })
+                let name = v.style(words(16.0, SEMIBOLD, if off { muted() } else { ink() }))
+                let quiet = v.style(words(14.0, REGULAR, muted()))
+                v.text_box("name", s.cat.group(g).name, .Fill, .Hug, name)
+                v.text("count", grouped(s.cat.group(g).count), quiet)
+                switch(mut v, !off)
+            }
+        }
+    }
+}
+
+priv fn switch(mut v: ui.View<Msg>, on: bool) {
+    let track = v.style(ui.Style { bg: .Some(if on { amber() } else { raised_more() }), radius: 15.0 })
+    v.row("switch", ui.Box { w: .Fixed(50.0), h: .Fixed(30.0), align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(3.0, 0.0), style: track }) { mut v =>
+        let knob = v.style(ui.Style { bg: .Some(if on { on_amber() } else { ink() }), radius: 12.0 })
+        v.rect("knob", ui.Box { w: .Fixed(24.0), h: .Fixed(24.0), style: knob })
+    }
+}
+
+/// 97794 -> "97.794".
+pub fn grouped(n: u32) -> str {
+    if n < 1000 { return "$n" }
+    let rest = n % 1000
+    let zeros = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${grouped(n / 1000)}.$zeros$rest"
+}

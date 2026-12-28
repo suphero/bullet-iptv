@@ -1,0 +1,49 @@
+namespace liste
+
+// What core/native/list_store.c needs. Only bytes cross; the C side keeps the files.
+// A program can export only from its own package: an app repeats the three exports at the end, calling these.
+
+// Apart, so that the list is given back before the index is copied.
+fn encode_list(src: [u8], mut d: std.bytes.Bytes) {
+    let b = Builder.new()
+    feed(mut b, src, true)
+    encode(finish(b), src.len(), mut d)
+}
+
+/// Writes the index of a list and returns its length. Nothing is written when out is too short.
+pub fn index_into(src: [u8], mut out: [u8]) -> u64 {
+    let d = std.bytes.Bytes.new()
+    encode_list(src, mut d)
+    if d.len() <= out.len() {
+        let v = d.view_of()
+        for i in 0..v.len() { out[i] = v[i] }
+    }
+    d.len()
+}
+
+/// Entries of the list an index was made from, or the largest number when the index is stale.
+pub fn count_in(index: [u8], source_len: u64) -> u64 {
+    let c = decode(index, source_len) catch { Stale {} => return std.u64.MAX }
+    c.count()
+}
+
+/// 0 take, 1 ask, 2 empty, 3 not a list, 4 cut, 9 stale index.
+pub fn verdict_code(before: u64, index: [u8], source_len: u64) -> u32 {
+    let c = decode(index, source_len) catch { Stale {} => return 9 }
+    match judge(before, c) {
+        .Take => 0
+        .Ask => 1
+        .Reject(.Empty) => 2
+        .Reject(.NotAList) => 3
+        .Reject(.Cut) => 4
+    }
+}
+
+@export("liste_index")
+pub fn c_index(src: [u8], mut out: [u8]) -> u64 { index_into(src, mut out) }
+
+@export("liste_count")
+pub fn c_count(index: [u8], source_len: u64) -> u64 { count_in(index, source_len) }
+
+@export("liste_judge")
+pub fn c_judge(before: u64, index: [u8], source_len: u64) -> u32 { verdict_code(before, index, source_len) }

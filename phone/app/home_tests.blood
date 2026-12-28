@@ -1,0 +1,127 @@
+namespace phoneapp
+
+fn list(text: str) -> liste.Catalog {
+    let b = liste.Builder.new()
+    liste.feed(mut b, std.bytes.of_str(text), true)
+    liste.finish(b)
+}
+
+// Two groups of films with 6 and 1, one of channels, one hidden from the start
+pub fn sample() -> liste.Catalog {
+    let t = "#EXTM3U\n"
+    for i in 0..6u64 { t.push("#EXTINF:-1 tvg-logo=\"http://p/$i.jpg\" group-title=\"TR AKSİYON\",Film $i\nhttp://h/movie/u/p/$i.mkv\n") }
+    t.push("#EXTINF:-1 group-title=\"TR DRAM\",Yalnız\nhttp://h/movie/u/p/50.mkv\n")
+    t.push("#EXTINF:-1 group-title=\"TR ULUSAL\",Kanal\nhttp://h/live/u/p/60.ts\n")
+    t.push("#EXTINF:-1 group-title=\"XXX\",Gizli\nhttp://h/movie/u/p/70.mkv\n")
+    list(t)
+}
+
+fn ready() -> State {
+    let s = State.new()
+    s.resize(390.0, 700.0)
+    let _ = s.attach(sample(), 1)
+    s
+}
+
+test "home_has_a_row_for_every_group_that_is_not_hidden" {
+    let s = ready()
+    assert s.rows.len() == 2
+    assert s.rows[0].title == "TR AKSİYON"
+    assert s.rows[0].strip.count == 6
+}
+
+test "a_finger_finds_the_row_under_it" {
+    let s = ready()
+    assert s.row_at(60.0).is_none()
+    let top = s.row_top(0)
+    assert s.row_at(top + 60.0) == .Some(0)
+    assert s.row_at(top + s.row_h() + 60.0) == .Some(1)
+    assert s.row_at(top + 2.0 * s.row_h() + 5.0).is_none()
+}
+
+test "sideways_moves_only_the_row_under_the_finger" {
+    let s = ready()
+    s.touch(100.0, s.row_top(0) + 60.0, 0)
+    s.moved(-12.0, 0.0)
+    s.moved(-40.0, 0.0)
+    assert s.rows[0].strip.x == 40.0
+    assert s.rows[1].strip.x == 0.0
+    assert s.y_of(HOME) == 0.0
+}
+
+test "down_moves_the_page_and_stops_at_its_ends" {
+    let s = ready()
+    s.touch(100.0, s.row_top(0) + 60.0, 0)
+    s.moved(0.0, -12.0)
+    s.moved(0.0, -100.0)
+    assert s.y_of(HOME) == 100.0
+    s.moved(0.0, -9000.0)
+    assert s.y_of(HOME) == s.tall(HOME) - s.room(HOME)
+    s.moved(0.0, 9000.0)
+    assert s.y_of(HOME) == 0.0
+}
+
+test "a_touch_on_a_moving_row_stops_it_and_opens_nothing" {
+    let s = ready()
+    let ms: u64 = 1000000
+    assert !s.touch(100.0, 100.0, 10 * ms)
+    s.coasted(100 * ms)
+    assert s.touch(100.0, 100.0, 116 * ms)
+    // Standing still by then
+    s.coasted(200 * ms)
+    assert !s.touch(100.0, 100.0, 400 * ms)
+}
+
+fn drawn(s: State, mut v: ui.View<Msg>) { screen(s, mut v) { mut v => v.rect("search", ui.Box {}) } }
+
+priv fn shows(s: State, id: ui.Id) -> bool {
+    let w = ui.Scene.open<Msg>(4096, 390.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, drawn)
+    w.rect_of(id).is_some()
+}
+
+test "home_draws_only_what_is_near_the_screen" {
+    let s = ready()
+    let row = ui.key("root").child("page").child("under").child("home").index(1).child("films")
+    assert shows(s, row.child("in").index(0))
+    assert !shows(s, row.child("in").index(5))
+}
+
+test "turning_the_device_keeps_the_place_in_the_page" {
+    let s = ready()
+    s.touch(100.0, 100.0, 0)
+    s.moved(0.0, -300.0)
+    let before = s.y_of(HOME)
+    s.resize(844.0, 390.0)
+    assert s.y_of(HOME) == before
+}
+
+test "another_list_gives_every_picture_back" {
+    let s = ready()
+    let _ = s.posters.put(3, ui.ImageId { raw: 8 })
+    let _ = s.posters.put(4, ui.ImageId { raw: 9 })
+    assert s.attach(sample(), 2).len() == 2
+    assert s.posters.peek(3).is_none()
+}
+
+test "a_decoded_list_is_handed_over_once" {
+    let index = std.bytes.Bytes.new()
+    liste.encode(sample(), 1000, mut index)
+    assert boxed_list(index.view_of(), 999) == 0
+    let box = boxed_list(index.view_of(), 1000)
+    let s = State.new()
+    s.resize(390.0, 800.0)
+    let _ = s.take_list(box, 1)
+    assert s.status == .Ready && s.rows.len() == 2
+    // A second message with the same box changes nothing.
+    let _ = s.take_list(box, 7)
+    assert s.version == 1
+}
+
+test "a_long_name_is_cut_between_words" {
+    assert short("Gece Treni", 20) == "Gece Treni"
+    assert short("Son Bir Atış - One Last Shot (2026)", 20) == "Son Bir Atış - One…"
+    assert short("İğüşöçığüşöçığüşöçığüşöç", 10) == "İğüşöçığüş…"
+    assert short("", 10) == ""
+}

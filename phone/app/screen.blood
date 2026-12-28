@@ -1,0 +1,190 @@
+/// The whole screen: bars around the open page.
+namespace phoneapp
+
+pub fn screen(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
+    let root = v.style(ui.Style { bg: .Some(ground()) })
+    if s.notice() is .Some(n) {
+        v.col("root", ui.Box { h: .Fill, style: root }) { mut v => notice_page(s, n, mut v) }
+        return
+    }
+    if s.status != .Ready {
+        v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
+            let quiet = v.style(words(17.0, REGULAR, muted()))
+            v.text("say", "Liste açılıyor", quiet)
+        }
+        return
+    }
+    let f = s.frame()
+    let page = s.nav.page()
+    if page == .Watch {
+        v.stack("film", ui.Box { h: .Fill }) { mut v =>
+            watch_page(s, mut v)
+            if s.toast_now() is .Some(t) { toast_over(s, mut v, t) }
+        }
+        return
+    }
+    if s.toast_now() is .Some(t) {
+        if page != .Remote && !s.strip_shown() {
+            v.stack("told", ui.Box { h: .Fill }) { mut v =>
+                pages(s, mut v, f, page, field)
+                toast_over(s, mut v, t)
+            }
+            return
+        }
+    }
+    pages(s, mut v, f, page, field)
+}
+
+/// A word that goes by itself, above the tabs.
+priv fn toast_over(s: State, mut v: ui.View<Msg>, text: str) {
+    let low = s.edges.bottom + if s.frame().tabs_below { TABS_H + 10.0 } else { 16.0 }
+    v.col("over", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: low } }) { mut v =>
+        let back = v.style(ui.Style { bg: .Some(ink()), radius: 12.0 })
+        let say = v.style(words(15.0, SEMIBOLD, ground()))
+        v.col("toast", ui.Box { w: .Fixed(s.fit(420.0)), h: .Hug, pad: ui.Insets.xy(16.0, 13.0), style: back }) { mut v => v.text("say", text, say) }
+    }
+}
+
+priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.View<Msg>) -> ()) {
+    let root = v.style(ui.Style { bg: .Some(ground()) })
+    v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        // These run under the status bar, with the way back on the picture.
+        let alone = is_detail(page) && s.beside().is_none()
+        if !alone && !(page == .Home && f.tabs_below) { bar(s, mut v, f, page, field) }
+        v.col("page", ui.Box { h: .Fill }) { mut v =>
+            match page {
+                .Home => {
+                    if f.tabs_below {
+                        v.stack("under", ui.Box { h: .Fill }) { mut v =>
+                            home(s, mut v)
+                            corner(s, mut v)
+                        }
+                    } else { home(s, mut v) }
+                }
+                .Groups { kind } => { edit_groups(s, mut v, kind) }
+                .Choose { kind } => { choose_page(s, mut v, kind) }
+                .Settings => { settings_page(s, mut v) }
+                .Find => { find_page(s, mut v) }
+                .Device => { device_page(s, mut v) }
+                .Remote => { remote_page(s, mut v) }
+                .Tracks { audio } => { tracks_page(s, mut v, audio) }
+                _ => { if alone { page_alone(s, mut v) } else { browse(s, mut v) } }
+            }
+        }
+        if s.floats() {
+            // These do not scroll, so their lower end stays above the glass.
+            if page == .Remote || page == .Device { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
+            return
+        }
+        if s.strip_shown() { tv_strip(s, mut v) }
+        if f.tabs_below && page != .Remote { tabs(s, mut v) }
+    }
+}
+
+pub const TABS: [Page; 5] = [.Home, .Live, .Films, .Shows, .Find]
+
+fn title(p: Page) -> str {
+    match p {
+        .Home => "Ana sayfa"
+        .Live => "Canlı"
+        .Films => "Film"
+        .Shows => "Dizi"
+        .Find => "Ara"
+        .Groups { .. } => "Grupları düzenle"
+        .Choose { .. } => "Grup seç"
+        .Settings => "Ayarlar"
+        .Device => "Nerede izliyorsun?"
+        .Remote => "Kumanda"
+        .Tracks { audio } => if audio { "Ses" } else { "Altyazı" }
+        _ => ""
+    }
+}
+
+priv fn tab_icon(p: Page) -> Icon { match p { .Home => .Home, .Live => .Live, .Films => .Film, .Shows => .Show, _ => .Search } }
+
+priv fn tabs(s: State, mut v: ui.View<Msg>) {
+    let pad = ui.Insets { left: 6.0, top: 6.0, right: 6.0, bottom: s.edges.bottom }
+    v.row("tabs", ui.Box { h: .Fixed(TABS_H + s.edges.bottom), pad }) { mut v =>
+        for i in 0..5u64 {
+            let on = s.nav.tab == TABS[i]
+            let c = if on { ink() } else { muted() }
+            v.col_ix(i, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+                v.on_click(.Tab { page: TABS[i] })
+                icon(mut v, "icon", tab_icon(TABS[i]), 23.0, c)
+                let say = v.style(words(12.0, if on { SEMIBOLD } else { REGULAR }, c))
+                v.text("name", title(TABS[i]), say)
+            }
+        }
+    }
+}
+
+/// On a narrow screen the page's name, else the tabs.
+priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.View<Msg>) -> ()) {
+    let e = s.edges
+    let pad = ui.Insets { left: e.left + if f.tabs_below { SIDE } else { 12.0 }, top: e.top, right: e.right + 8.0, bottom: 0.0 }
+    v.row("bar", ui.Box { h: .Fixed(BAR_H + e.top), align: .Center, gap: 4.0, pad }) { mut v =>
+        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Device || page == .Remote || page is .Tracks { .. }
+        if page == .Find && f.tabs_below {
+            find_bar(s, mut v, field)
+            return
+        }
+        if over {
+            way_back(s, mut v, 26.0)
+        }
+        if f.tabs_below || over {
+            let big = v.style(words(if over { 22.0 } else { 30.0 }, TITLE, ink()))
+            v.text_box("title", title(page), .Fill, .Hug, big)
+            v.describe_heading()
+            if page != .Device { tools(s, mut v) }
+            return
+        }
+        for i in 0..4u64 {
+            let on = s.nav.tab == TABS[i]
+            v.col_ix(i, ui.Box { w: .Hug, h: .Fixed(BAR_H), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                v.on_click(.Tab { page: TABS[i] })
+                let say = v.style(words(17.0, SEMIBOLD, if on { ink() } else { muted() }))
+                v.text("name", title(TABS[i]), say)
+                let line = v.style(ui.Style { bg: if on { .Some(ink()) } else { .None }, radius: 1.5 })
+                v.rect("line", ui.Box { h: .Fixed(3.0), style: line })
+            }
+        }
+        v.rect("space", ui.Box {})
+        if page == .Find { find_bar(s, mut v, field) } else {
+            let back = v.style(ui.Style { bg: .Some(raised()), radius: 12.0 })
+            v.row("ask", ui.Box { w: .Fixed(search_w(s.view_w)), h: .Fixed(44.0), align: .Center, justify: if search_w(s.view_w) < 90.0 { .Center } else { .Start }, gap: 10.0, pad: ui.Insets.xy(if search_w(s.view_w) < 90.0 { 12.0 } else { 14.0 }, 0.0), style: back }) { mut v =>
+                v.on_click(.AskField)
+                icon(mut v, "icon", .Search, 20.0, muted())
+                let quiet = v.style(words(15.0, REGULAR, muted()))
+                let wide = search_w(s.view_w)
+                if wide < 90.0 { name_it(mut v, "Ara") } else { v.text("say", if wide < 260.0 { "Ara" } else { "Film, dizi ya da kanal ara" }, quiet) }
+            }
+        }
+        v.rect("gap", ui.Box { w: .Fixed(8.0) })
+        tools(s, mut v)
+    }
+}
+
+/// A film's or series' page on its own, with the way back on its picture.
+priv fn page_alone(s: State, mut v: ui.View<Msg>) {
+    v.stack("alone", ui.Box { h: .Fill }) { mut v =>
+        detail(s, mut v)
+        let round = v.style(ui.Style { bg: .Some(ground().with_alpha(0.7)), radius: 22.0 })
+        let none = v.style(ui.Style {})
+        v.row("top", ui.Box { h: .Fixed(s.edges.top + 50.0), pad: ui.Insets { left: s.edges.left + 10.0, top: s.edges.top + 6.0, right: s.edges.right + 8.0, bottom: 0.0 } }) { mut v =>
+            v.row("back", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: if s.floats() { none } else { round } }) { mut v =>
+                if !s.floats() {
+                    v.on_click(.Back)
+                    icon(mut v, "icon", .Back, 24.0, ink())
+                    name_it(mut v, icon_name(.Back))
+                }
+            }
+            v.rect("space", ui.Box {})
+            tools(s, mut v)
+        }
+    }
+}
+
+/// The device button over a page that has no bar.
+priv fn corner(s: State, mut v: ui.View<Msg>) {
+    v.row("corner", ui.Box { h: .Fixed(s.edges.top + 50.0), justify: .End, pad: ui.Insets { left: 0.0, top: s.edges.top + 6.0, right: s.edges.right + 8.0, bottom: 0.0 } }) { mut v => tools(s, mut v) }
+}

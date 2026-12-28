@@ -1,0 +1,140 @@
+/// Search over all kinds at once, and lists whose lines differ in height.
+namespace phoneapp
+
+/// Where lines of different heights begin.
+pub struct Ladder { tops: Vec<f32>, end: f32 }
+
+pub fn Ladder.new() -> Ladder { Ladder { tops: [], end: 0.0 } }
+
+pub fn Ladder.add(mut l: Ladder, h: f32) {
+    l.tops.push(l.end)
+    l.end += h
+}
+
+pub fn Ladder.tall(l: Ladder) -> f32 { l.end }
+
+/// The lines seen from `y` on, and one more.
+pub fn Ladder.window(l: Ladder, y: f32, room: f32) -> ui.ListAt {
+    let count = l.tops.len()
+    if count == 0 { return ui.ListAt.none() }
+    let lo: u64 = 0
+    let hi = count
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if l.tops[mid] <= y { lo = mid } else { hi = mid }
+    }
+    let end = lo
+    while end < count && l.tops[end] < y + room { end += 1 }
+    ui.ListAt { first: lo, end: std.num.min<u64>(count, end + 1), anchor: lo, top: l.tops[lo] - y, sticky: .None, count }
+}
+
+pub enum FindLine { Head { kind: liste.Kind, total: u32 }, Film { rec: u32 }, Show { show: u32 }, Channel { rec: u32 } }
+
+const HEAD_H: f32 = 52.0
+const HIT_H: f32 = 84.0
+
+fn FindLine.h(l: FindLine) -> f32 { match l { .Head { .. } => HEAD_H, .Channel { .. } => CHANNEL_H, _ => HIT_H } }
+
+/// Answers the query. An empty box shows nothing.
+fn State.seek(mut s: State) {
+    s.lines_found.clear()
+    s.find_ladder = Ladder.new()
+    s.places.insert(FIND, 0.0)
+    if s.status != .Ready || s.query.trim().is_empty() { return }
+    s.cat.search(s.query, s.hidden, mut s.found)
+    if s.found.show_total > 0 { s.lines_found.push(.Head { kind: .Episode, total: s.found.show_total }) }
+    for i in 0..s.found.shows.len() { s.lines_found.push(.Show { show: s.found.shows[i] }) }
+    if s.found.film_total > 0 { s.lines_found.push(.Head { kind: .Film, total: s.found.film_total }) }
+    for i in 0..s.found.films.len() { s.lines_found.push(.Film { rec: s.found.films[i] }) }
+    if s.found.live_total > 0 { s.lines_found.push(.Head { kind: .Live, total: s.found.live_total }) }
+    for i in 0..s.found.live.len() { s.lines_found.push(.Channel { rec: s.found.live[i] }) }
+    for i in 0..s.lines_found.len() { s.find_ladder.add(s.lines_found[i].h()) }
+}
+
+/// What tells two entries of one name apart: the group.
+fn State.about(s: State, rec: u32) -> str { s.cat.group(s.cat.rec(rec).group).name.clone() }
+
+fn State.fetch_found(mut s: State) needs { Shell } {
+    let at = s.find_ladder.window(s.y_of(FIND), s.room(FIND))
+    for i in at.first..at.end {
+        match s.lines_found[i] {
+            .Film { rec } => s.need(rec, .Tall)
+            .Show { show } => s.need(s.show_picture(show), .Tall)
+            .Channel { rec } => s.need(rec, .Logo)
+            .Head { .. } => {}
+        }
+    }
+}
+
+fn find_page(s: State, mut v: ui.View<Msg>) {
+    if s.lines_found.is_empty() {
+        let quiet = v.style(words(16.0, REGULAR, muted()))
+        v.col("say", ui.Box { h: .Fill, pad: ui.Insets.xy(SIDE, 28.0) }) { mut v =>
+            v.text("none", if s.query.trim().is_empty() { "Film, dizi ya da kanal adı yaz." } else { "Bu adla bir şey yok. Gizli gruplarda aranmaz." }, quiet)
+        }
+        return
+    }
+    let at = s.find_ladder.window(s.y_of(FIND), s.room(FIND))
+    v.list("found", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            match s.lines_found[i] {
+                .Head { kind, total } => { found_head(mut v, i, kind, total) }
+                .Film { rec } => { hit(s, mut v, i, rec, s.cat.name(rec).to_owned(), s.about(rec), .Film { rec }) }
+                .Show { show } => {
+                    let n = s.cat.seasons(show, s.hidden).len()
+                    hit(s, mut v, i, s.show_picture(show), s.show_name(show), "$n sezon, ${s.cat.show(show).episodes} bölüm", .Show { show })
+                }
+                .Channel { rec } => {
+                    v.row_ix(i, ui.Box { h: .Fixed(CHANNEL_H), pad: ui.Insets.xy(SIDE, 0.0) }) { mut v => channel(s, mut v, 0, rec, s.view_w - 2.0 * SIDE) }
+                }
+            }
+        }
+    }
+}
+
+priv fn found_head(mut v: ui.View<Msg>, ix: u64, kind: liste.Kind, total: u32) {
+    v.row_ix(ix, ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+        let big = v.style(words(20.0, TITLE, ink()))
+        let quiet = v.style(words(14.0, REGULAR, muted()))
+        v.text_box("name", match kind { .Live => "Kanallar", .Film => "Filmler", .Episode => "Diziler" }, .Fill, .Hug, big)
+        v.describe_heading()
+        v.text("total", if total > liste.FOUND_LIMIT.to_u32() { "${grouped(total)} sonuçtan ilk ${liste.FOUND_LIMIT}" } else { "${grouped(total)} sonuç" }, quiet)
+    }
+}
+
+priv fn hit(s: State, mut v: ui.View<Msg>, ix: u64, picture_rec: u32, name: str, about: str, msg: Msg) {
+    let press = v.style(ui.Style { pressed_bg: .Some(raised()) })
+    v.row_ix(ix, ui.Box { h: .Fixed(HIT_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
+        v.on_click(msg.clone())
+        picture(s, mut v, picture_rec, .Tall, 50.0, 75.0, "")
+        let clip = v.style(ui.Style { clip_children: true })
+        v.col("words", ui.Box { h: .Fixed(68.0), gap: 2.0, justify: .Center, style: clip }) { mut v =>
+            let bold = v.style(words(16.0, SEMIBOLD, ink()))
+            let quiet = v.style(words(14.0, REGULAR, muted()))
+            v.text("name", name, bold)
+            v.text("about", about, quiet)
+        }
+    }
+}
+
+/// The box in the bar. Each shell declares the field itself its own way.
+fn find_bar(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
+    let back = v.style(ui.Style { bg: .Some(raised()), radius: 12.0, clip_children: true })
+    v.row("box", ui.Box { h: .Fixed(44.0), align: .Center, gap: 4.0, pad: ui.Insets { left: 12.0, top: 0.0, right: 0.0, bottom: 0.0 }, style: back }) { mut v =>
+        icon(mut v, "icon", .Search, 20.0, muted())
+        field(mut v)
+        if !s.query.is_empty() {
+            v.row("clear", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
+                v.on_click(.Clear)
+                icon(mut v, "x", .Close, 18.0, muted())
+                name_it(mut v, "Aramayı temizle")
+            }
+        }
+    }
+}
+
+pub fn search_id() -> ui.Id { ui.key("root").child("bar").child("box").child("search") }
+
+pub fn field_style() -> ui.Style {
+    ui.Style { bg: .Some(raised()), color: .Some(ink()), font: ui.Font.sized(17.0, REGULAR), pad: ui.Insets.xy(6.0, 10.0) }
+}

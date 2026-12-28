@@ -1,0 +1,79 @@
+namespace phoneapp
+
+fn typed(q: str) -> State {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page: .Find })
+    apply(mut s, .Query { text: q.clone() })
+    s
+}
+
+test "results_are_split_by_kind_with_totals" {
+    let s = typed("film")
+    assert s.found.film_total == 90
+    assert s.lines_found.len() > 1
+    assert s.lines_found[0] is .Head { kind, total } && kind == .Film && total == 90
+    let t = typed("gece")
+    assert t.lines_found[0] is .Head { kind, total } && kind == .Episode && total == 1
+    assert t.lines_found[1] is .Show { .. }
+}
+
+test "clear_empties_the_box" {
+    let s = typed("kanal")
+    apply(mut s, .Clear)
+    assert s.query == "" && s.lines_found.is_empty()
+}
+
+test "hidden_groups_are_not_found" {
+    assert typed("yalnız gizli").lines_found.is_empty()
+}
+
+test "same_named_films_show_their_group" {
+    let s = State.new()
+    s.resize(390.0, 844.0)
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR AKSİYON\",Köprü (2021)\nhttp://h/movie/u/p/1.mkv\n#EXTINF:-1 group-title=\"TR DRAM\",Köprü (2021)\nhttp://h/movie/u/p/2.mkv\n"), 1)
+    assert s.about(0) == "TR AKSİYON"
+    assert s.about(1) == "TR DRAM"
+}
+
+test "restart_opens_with_an_empty_box" { assert State.new().query == "" }
+
+test "returning_keeps_the_query" {
+    let s = typed("film 1")
+    apply(mut s, .Film { rec: s.found.films[0] })
+    assert s.nav.back()
+    assert s.nav.page() == .Find && s.query == "film 1"
+    apply(mut s, .Tab { page: .Home })
+    apply(mut s, .Tab { page: .Find })
+    assert s.query == "film 1"
+}
+
+test "a_new_query_starts_at_the_top" {
+    let s = typed("film")
+    s.touch(100.0, 500.0, 0)
+    s.moved(0.0, -10.0)
+    s.moved(0.0, -500.0)
+    assert s.y_of(FIND) == 500.0
+    apply(mut s, .Query { text: "film 1" })
+    assert s.y_of(FIND) == 0.0
+}
+
+test "a_ladder_shows_only_what_is_near" {
+    let l = Ladder.new()
+    for i in 0..50u64 { l.add(if i % 10 == 0 { 50.0 } else { 80.0 }) }
+    assert l.tall() == 5.0 * 50.0 + 45.0 * 80.0
+    let at = l.window(0.0, 400.0)
+    assert at.first == 0 && at.end == 7
+    let at = l.window(130.0, 400.0)
+    assert at.first == 2 && at.top == 0.0
+    let at = l.window(l.tall() - 400.0, 400.0)
+    assert at.end == 50 && at.first == 45
+}
+
+test "touching_the_field_in_the_header_opens_its_page_with_the_keyboard" {
+    let s = ready()
+    let cmds = ui.Cmds.new<Msg>()
+    s.on(Msg.AskField, mut cmds)
+    assert s.nav.page() == .Find && cmds.len() == 1
+    s.on(Msg.Tab { page: .Home }, mut cmds)
+    assert cmds.len() == 1
+}

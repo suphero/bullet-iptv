@@ -1,0 +1,59 @@
+package ev.iptv.box.ui
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.os.SystemClock
+import android.text.TextPaint
+import android.text.TextUtils
+import android.view.View
+import ev.iptv.box.play.Item
+import ev.iptv.box.play.Phase
+import ev.iptv.box.play.Status
+
+/** Title, time and trouble along the bottom of the picture. Shows itself for four seconds after a command. */
+class InfoBar(context: Context) : View(context) {
+    private var status = Status()
+    private var next: Item? = null
+    private var countdown: Int? = null
+    private var until = 0L
+    private var out = false
+    /** Told when the bar appears or goes, so that the subtitles make room. */
+    var onShown: (Boolean) -> Unit = {}
+    private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shade: Shader? = null
+
+    fun set(s: Status, next: Item?, countdown: Int?) { status = s; this.next = next; this.countdown = countdown; invalidate() }
+    fun poke() { until = SystemClock.elapsedRealtime() + 4000; invalidate() }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { shade = LinearGradient(0f, h * .66f, 0f, h.toFloat(), 0, 0xE6000000.toInt(), Shader.TileMode.CLAMP) }
+
+    override fun onDraw(c: Canvas) {
+        val i = status.item ?: return
+        val left = until - SystemClock.elapsedRealtime()
+        val trouble = Words.trouble(status)
+        val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null
+        if (on != out) { out = on; post { onShown(on) } }
+        if (!on) return
+        if (left > 0) postInvalidateDelayed(minOf(left, 500))
+        val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
+        fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height.toFloat(), fill); fill.shader = null
+        line(c, i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
+        val under = countdown?.let { "Sıradaki: ${next?.title ?: ""} · $it sn" } ?: trouble ?: i.sub
+        line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
+        if (i.live || status.dur <= 0 || status.sound) { if (i.live) line(c, "CANLI", x, 1000 * u, 28 * u, 0xFFFF6B5E.toInt(), w); return }
+        val y = 985 * u; val h = 6 * u
+        fill.color = 0x55FFFFFF; c.drawRoundRect(x, y, x + w, y + h, h, h, fill)
+        fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, y, x + w * (status.pos.toFloat() / status.dur).coerceIn(0f, 1f), y + h, h, h, fill)
+        val sign = if (status.phase == Phase.PAUSED) "Duraklatıldı · " else ""
+        line(c, "$sign${Words.time(status.pos)} / ${Words.time(status.dur)}", x, 1032 * u, 28 * u, 0xFFD0D8DE.toInt(), w)
+    }
+
+    private fun line(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, w: Float) {
+        text.textSize = size; text.color = color
+        c.drawText(TextUtils.ellipsize(s, text, w, TextUtils.TruncateAt.END).toString(), x, y, text)
+    }
+}

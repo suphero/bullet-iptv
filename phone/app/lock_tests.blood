@@ -1,0 +1,33 @@
+namespace phoneapp
+
+const LOCK_FILM: str = "{\"t\":\"state\",\"seq\":3,\"phase\":\"playing\",\"key\":\"film-a\",\"title\":\"Film A\",\"sub\":\"Dram\",\"live\":false,\"pos\":61000,\"dur\":5400000}"
+
+test "the_lock_screen_chooses_the_command_from_what_the_box_says_now" {
+    assert lock_command(LOCK_FILM, "toggle", "film-a") == "{\"t\":\"pause\",\"n\":1}"
+    assert lock_command(LOCK_FILM.replace("playing", "paused"), "toggle", "film-a") == "{\"t\":\"resume\",\"n\":1}"
+    assert lock_command(LOCK_FILM, "back", "film-a") == "{\"t\":\"skip\",\"n\":1,\"delta\":-10000}"
+    assert lock_command(LOCK_FILM, "on", "film-a") == "{\"t\":\"skip\",\"n\":1,\"delta\":10000}"
+    assert lock_command(LOCK_FILM, "stop", "film-a") == "{\"t\":\"stop\",\"n\":1}"
+}
+
+test "a_press_for_an_older_title_does_nothing" {
+    for what in ["toggle", "back", "on", "stop"] { assert lock_command(LOCK_FILM, what, "film-b").is_empty() }
+}
+
+test "a_press_when_nothing_plays_does_nothing" {
+    for phase in ["idle", "failed"] { assert lock_command(LOCK_FILM.replace("playing", phase), "toggle", "film-a").is_empty() }
+    assert lock_command("not json", "toggle", "film-a").is_empty()
+    assert lock_command(LOCK_FILM, "eject", "film-a").is_empty()
+}
+
+test "a_channel_cannot_be_wound" {
+    let live = LOCK_FILM.replace("\"live\":false", "\"live\":true")
+    assert lock_command(live, "back", "film-a").is_empty() && lock_command(live, "on", "film-a").is_empty()
+    assert !lock_command(live, "toggle", "film-a").is_empty()
+}
+
+test "the_lock_screen_learns_what_plays_now" {
+    assert lock_news(LOCK_FILM) == "0\nfilm-a\nFilm A\nDram"
+    assert lock_news(LOCK_FILM.replace("playing", "idle")) == "none"
+    assert lock_news("not json") == "none"
+}

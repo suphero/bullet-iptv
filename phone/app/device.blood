@@ -1,0 +1,303 @@
+/// Where it plays: on the box or here. Choosing it, and pairing.
+namespace phoneapp
+
+/// First byte of a LINK event; then the connection's number as u32, then what belongs to it.
+pub const LINK_TICK: u8 = 0
+pub const LINK_CONNECTED: u8 = 1
+pub const LINK_BYTES: u8 = 2
+pub const LINK_CLOSED: u8 = 3
+/// "id\nhost\nport" of a box on the network.
+pub const LINK_FOUND: u8 = 4
+/// The box in the vault, as `Keep` wrote it.
+pub const LINK_OPEN: u8 = 5
+/// "code\nthis phone's name"
+pub const LINK_CODE: u8 = 6
+pub const LINK_SLEEP: u8 = 7
+pub const LINK_WAKE: u8 = 8
+pub const LINK_NO_CAMERA: u8 = 9
+/// A key or a button outside the app, like "toggle" or "level 40".
+pub const LINK_PRESS: u8 = 10
+/// News of this phone's own player, as JSON; its number is the stream's.
+pub const LINK_OWN: u8 = 11
+/// As LINK_CODE, but from outside the app: the person is asked first.
+pub const LINK_ASK: u8 = 12
+/// "time of day in milliseconds\nthe file `House` wrote", once at the start.
+pub const LINK_HOUSE: u8 = 13
+/// About the list: "sha", "done", "address" or "kept", a new line, and what belongs to it.
+pub const LINK_LIST: u8 = 14
+/// "id\nname\nhost" of a Chromecast on the network.
+pub const LINK_CAST_FOUND: u8 = 15
+pub const LINK_CAST_UP: u8 = 16
+/// "language\nmessage"
+pub const LINK_CAST_SAID: u8 = 17
+pub const LINK_CAST_DOWN: u8 = 18
+/// The server here: "served\naddress", "broke\nwhy" or "dropped"; its number is the stream's.
+pub const LINK_SERVE: u8 = 19
+
+pub struct Offer { pub code: str, pub name: str }
+
+pub const ASK_SCAN: u32 = 4
+
+fn State.happen(mut s: State, move ev: LinkEvent) {
+    let before = s.link.state.clone()
+    let here = !s.on_box()
+    let was_up = s.link.phase == .Up
+    let at = s.link.pos(s.now)
+    let pairing = s.link.pairing.is_some()
+    for o in s.link.on(s.now, move ev) { s.orders.push(o.clone()) }
+    // The connection's ups and downs do not touch what plays on this phone.
+    if s.link.phase == .Up && s.link.heard_state { s.tv_on = streams(s.link.tv) }
+    if here && !s.on_box() { s.link.state = before.clone() }
+    if here && s.on_box() && s.own.stage != .Shut && !s.own.leave { s.own_goes_along(before.live, at) }
+    // What was just chosen stays on the screen until the box knows of it.
+    if before.phase == .Opening && s.link.state.phase == .Idle && (s.want.is_some() || s.awaits()) { s.link.state = before.clone() }
+    s.give_up_want()
+    s.brought()
+    s.checked()
+    s.hear_replies()
+    if s.link.phase == .Up && !was_up { s.house_up(pairing) }
+    s.house_news()
+    s.places_due(before)
+    s.list_news()
+    s.pour()
+    if s.nav.page() != .Watch { s.refresh_rows() }
+    s.follow()
+    // The finger keeps what it holds, whatever the box says meanwhile.
+    if s.loud is .Some(l) { s.link.state.vol = l }
+    s.note_away()
+    if s.on_box() && !s.house.cast.id.is_empty() {
+        s.cast_choose(CastSpot { id: "", name: "" })
+        s.cast_rest()
+    }
+}
+
+fn State.linked(mut s: State, data: [u8]) {
+    if data.len() < 5 { return }
+    let gen = u32_at(data, 1)
+    let kind = data[0]
+    if kind == LINK_BYTES {
+        s.happen(.Bytes { gen, data: data[5..data.len()].to_vec() })
+        return
+    }
+    let body = std.text.from_utf8_slice(data[5..data.len()]) catch { std.Malformed => return }
+    let f = body.split("\n")
+    if kind == LINK_OWN {
+        s.own_heard(gen, body)
+        return
+    }
+    if kind == LINK_SERVE {
+        s.served(gen, body)
+        return
+    }
+    if kind == LINK_CAST_SAID {
+        let end = body.find("\n") catch { _ => return }
+        s.cast_on(.Said { gen, ns: body[0..end].clone(), body: body[end + 1..body.len()].clone() })
+        return
+    }
+    if kind == LINK_HOUSE {
+        s.house_opened(body)
+        return
+    }
+    if kind == LINK_LIST {
+        s.list_told(body)
+        return
+    }
+    if kind == LINK_TICK {
+        s.house_tick()
+        s.happen(.Tick)
+        if s.cast.phase != .Off { s.cast_on(.Tick) }
+        s.own_tick()
+    } else if kind == LINK_CONNECTED { s.happen(.Connected { gen }) }
+    else if kind == LINK_CLOSED { s.happen(.Closed { gen }) }
+    else if kind == LINK_CAST_UP { s.cast_on(.Connected { gen }) }
+    else if kind == LINK_CAST_DOWN { s.cast_on(.Closed { gen }) }
+    else if kind == LINK_CAST_FOUND && f.len() == 3 { s.cast_found(f[0], f[1], f[2]) }
+    else if kind == LINK_FOUND && f.len() == 3 { s.happen(.Found { id: f[0].clone(), host: f[1].clone(), port: port_of(f[2]) }) }
+    else if kind == LINK_OPEN && f.len() == 5 { s.happen(.Open { to: KnownBox { host: f[0].clone(), port: port_of(f[1]), print: f[2].clone(), id: f[3].clone(), token: f[4].clone() } }) }
+    else if kind == LINK_ASK && f.len() == 2 { s.offered = .Some(Offer { code: f[0].clone(), name: f[1].clone() }) }
+    else if kind == LINK_CODE && f.len() == 2 { s.happen(.Pair { code: f[0].clone(), name: f[1].clone() }) }
+    else if kind == LINK_SLEEP {
+        // A phone goes on feeding the TV; a Mac that sleeps cannot, and would keep the subscription's one stream.
+        if s.mac && s.own.there { s.own_stop() }
+        s.house_write()
+        s.own_sleep()
+        s.happen(.Sleep)
+    }
+    else if kind == LINK_WAKE {
+        // The clock `now` comes from may have stood still meanwhile.
+        s.tell_time(body)
+        s.happen(.Wake)
+    }
+    else if kind == LINK_PRESS {
+        s.press(body)
+        s.after_act()
+    }
+    else if kind == LINK_NO_CAMERA { s.no_camera = true }
+}
+
+priv fn port_of(text: str) -> u32 { (std.num.parse_u64(text) catch { _ => 0 }).to_u32() }
+
+/// An order as the shell takes it: what to do, for which connection, and the rest.
+fn order_wire(o: Order) -> (u32, u32, Vec<u8>) {
+    match o {
+        .Dial { gen, host, port, print } => (1, gen, std.bytes.of_str("$host\n$port\n$print"))
+        .Send { gen, body } => {
+            let b = std.bytes.Bytes.new()
+            b.push_u32_be(body.len().to_u32())
+            b.push_str(body)
+            (2, gen, std.bytes.Bytes.into_vec(move b))
+        }
+        .HangUp { gen } => (3, gen, [])
+        .Browse { id } => (4, 0, std.bytes.of_str(id))
+        .Keep { it } => (5, 0, std.bytes.of_str("${it.host}\n${it.port}\n${it.print}\n${it.id}\n${it.token}"))
+        .Forget => (6, 0, [])
+        .Own { turn, body } => (8, turn, std.bytes.of_str(body))
+        .House { body } => (10, 0, std.bytes.of_str(body))
+        .List { what, body } => (11, what, std.bytes.of_str(body))
+        .CastDial { gen, id } => (12, gen, std.bytes.of_str(id))
+        .CastSend { gen, to, ns, body } => (13, gen, std.bytes.of_str("$to\n$ns\n$body"))
+        .CastHangUp { gen } => (14, gen, [])
+        .Serve { turn, body } => (15, turn, std.bytes.of_str(body))
+        .CastFind => (16, 0, [])
+        .Share { body } => (17, 0, std.bytes.of_str(body))
+    }
+}
+
+/// Hands everything asked for to the shell. After every event, since the connection lives without frames too.
+pub fn State.flush(mut s: State) needs { Shell } {
+    for w in std.mem.take(mut s.wishes) { Shell.ask(w) }
+    for t in std.mem.take(mut s.times) { Shell.note(std.bytes.of_str(t)) }
+    s.send_want()
+    if s.own_opening() is .Some(w) {
+        let url = s.address(w.rec)
+        let body = s.own_open(w, url)
+        if !body.is_empty() { Shell.link(8, s.own.turn, std.bytes.of_str(body)) }
+    }
+    if s.now_news() is .Some(t) { Shell.link(7, 0, std.bytes.of_str(t)) }
+    if s.bars_order() is .Some(t) { Shell.link(9, 0, std.bytes.of_str(t)) }
+    if s.frame_order() is .Some(t) { Shell.link(8, s.own.turn, std.bytes.of_str(t)) }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() {
+        let (op, gen, data) = order_wire(orders[i])
+        Shell.link(op, gen, data)
+        if op == 2 && s.lifted_ns > 0 {
+            Shell.note(std.bytes.of_str("APP sent us=${(std.perf.now_ns() - s.lifted_ns) / 1000}"))
+            s.asked_ns = s.lifted_ns
+            s.lifted_ns = 0
+        }
+    }
+}
+
+/// Whether what is chosen plays on the box: it is paired and was not left.
+pub fn State.on_box(s: State) -> bool { s.link.known.is_some() && !s.link.left }
+
+fn State.is_tablet(s: State) -> bool { std.num.min<f32>(s.view_w, s.view_h) >= 450.0 }
+
+fn State.here(s: State) -> str { if s.mac { "Bu Mac'te" } else if s.is_tablet() { "Bu tablette" } else { "Bu telefonda" } }
+
+/// Ends the pairing on this side: the box is not asked, it may be off.
+fn State.forget_box(mut s: State) {
+    let out: Vec<Order> = []
+    s.link.drop(s.now, mut out)
+    s.link.known = .None
+    s.link.left = false
+    s.link.state = BoxState {}
+    s.on_tv = .None
+    s.want = .None
+    for o in out { s.orders.push(o.clone()) }
+    s.orders.push(.Forget)
+    s.note_away()
+}
+
+pub fn State.where_now(s: State) -> str {
+    if s.casting() { s.house.cast.name.clone() } else if !s.on_box() { s.here() } else if s.link.phase == .Up { "Mi Box'ta" } else { "Bağlanıyor" }
+}
+
+fn State.trouble_text(s: State) -> str {
+    if s.no_camera { return "Kameraya izin verilmemiş. Cihazın ayarlarında ZIPTV için Kamera iznini aç." }
+    if s.mac { // it has no camera, a phone gives it a link
+        return match s.link.trouble {
+            .None => ""
+            .WrongCode => "Kopyalanan metin bir ZIPTV bağlantısı değil. Telefonunda Mac'i ekle'ye bas ve bağlantıyı yeniden kopyala."
+            .OldCode => "Bağlantının süresi dolmuş ya da daha önce kullanılmış. Telefonunda Mac'i ekle'ye yeniden bas."
+            .NoAnswer => "Mi Box yanıt vermedi. İkisinin aynı ağda olduğuna bak, sonra telefonunda Mac'i ekle'ye yeniden bas."
+            .Unpaired => "Mi Box bu Mac'i artık tanımıyor. Telefonunda Mac'i ekle'ye basıp yeniden eşleştir."
+        }
+    }
+    match s.link.trouble {
+        .None => ""
+        .WrongCode => "Bu, Mi Box'ın kodu değil. TV'deki ZIPTV ekranında duran kodu okut."
+        .OldCode => "Kodun süresi dolmuş. TV'de şimdi görünen kodu yeniden okut."
+        .NoAnswer => "Mi Box yanıt vermedi. İkisinin aynı Wi-Fi'da olduğuna bak, sonra kodu yeniden okut."
+        .Unpaired => "Mi Box bu cihazı artık tanımıyor. TV'deki kodu okutup yeniden eşleştir."
+    }
+}
+
+/// The button that always tells where it plays.
+fn device_button(s: State, mut v: ui.View<Msg>) {
+    let up = s.on_box() && s.link.phase == .Up
+    let c = if up { on_amber() } else { ink() }
+    let back = v.style(ui.Style { bg: .Some(if up { amber() } else { raised_more() }), radius: 10.0 })
+    v.row("device", ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, gap: 7.0, pad: ui.Insets.xy(13.0, 0.0), style: back }) { mut v =>
+        v.on_click(.Devices)
+        icon(mut v, "icon", if s.on_box() { .Tv } else { .Phone }, 19.0, c)
+        let say = v.style(words(15.0, SEMIBOLD, c))
+        v.text("say", s.where_now(), say)
+    }
+}
+
+fn device_page(s: State, mut v: ui.View<Msg>) {
+    let w = s.fit(420.0)
+    v.col("device", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(SIDE, 8.0) }) { mut v =>
+        v.col("card", ui.Box { w: .Fixed(w), gap: 10.0 }) { mut v =>
+            let quiet = v.style(words(15.0, REGULAR, muted()))
+            let on = s.on_box()
+            let away = s.far()
+            if s.link.known.is_some() {
+                let about = if !on { "Bağlı değil" } else if s.link.phase != .Up { "Aranıyor. Kutunun açık olduğuna bak" }
+                    else if s.link.state.phase == .Idle { "Bağlı" } else { "Bağlı. ${s.link.state.title} oynuyor" }
+                choice(mut v, "box", .Tv, "Mi Box", about, on, .JoinBox)
+            }
+            for c in s.cast_choices() {
+                let mine = s.casting() && c.id == s.house.cast.id
+                let about = if !mine { "Chromecast" } else if s.link.state.phase == .Idle { "Seçili" } else { "${s.link.state.title} oynuyor" }
+                choice(mut v, "cast-${c.id}", .Tv, c.name, about, mine, .UseCast { id: c.id.clone() })
+            }
+            choice(mut v, "here", .Phone, if s.mac { "Bu Mac" } else if s.is_tablet() { "Bu tablet" } else { "Bu telefon" }, if !away && s.link.state.phase != .Idle { "${s.link.state.title} oynuyor" } else { "Yayın burada oynar" }, !away, .LeaveBox)
+            if on && s.link.phase == .Up && s.link.state.phase != .Idle && s.on_tv.is_some() { button(mut v, "bring", if s.mac { "TV'dekini bu Mac'te sürdür" } else if s.is_tablet() { "TV'dekini bu tablette sürdür" } else { "TV'dekini bu telefonda sürdür" }, true, .Bring) }
+            let trouble = s.trouble_text()
+            if !trouble.is_empty() {
+                let warn = v.style(words(15.0, SEMIBOLD, amber()))
+                v.text("trouble", trouble, warn)
+            }
+            v.text("one", "Aboneliğin aynı anda tek yerde açılıyor. Geçerken önce diğer cihazdaki yayın kapanır.", quiet)
+            // A Mac has no camera for the code on the TV.
+            if on && s.link.phase == .Up && !s.mac {
+                button(mut v, "mac", "Mac'i ekle", false, .Invite)
+                v.text("mac-how", "Bağlantıyı yalnızca kendine gönder ve ZIPTV kurulu Mac'te aç. Bir kez ve 5 dakika geçerli.", quiet)
+            }
+            v.rect("space", ui.Box { h: .Fixed(4.0) })
+            if s.link.pairing.is_some() { v.text("pairing", "Eşleşiyor", quiet) }
+            else {
+                button(mut v, "scan", if s.mac { "Bağlantıyı yapıştır" } else if s.link.known.is_some() { "Başka bir kutu eşleştir" } else { "TV'deki kodu okut" }, s.link.known.is_none(), .Scan)
+                if s.link.known.is_none() { v.text("how", if s.mac { "Telefonundaki ZIPTV'de cihaz düğmesine bas ve Mac'i ekle'yi seç. Bağlantıyı bu Mac'te aç ya da kopyalayıp buradan yapıştır." } else { "TV'de Mi Box'taki ZIPTV uygulamasını aç. Bekleme ekranında bir QR kod görünür." }, quiet) }
+            }
+        }
+    }
+}
+
+priv fn choice(mut v: ui.View<Msg>, key: str, what: Icon, name: str, about: str, on: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(if on { amber() } else { raised() }), radius: 12.0 })
+    v.row(key, ui.Box { h: .Fixed(72.0), align: .Center, gap: 14.0, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let c = if on { on_amber() } else { ink() }
+        icon(mut v, "icon", what, 26.0, c)
+        v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+            let bold = v.style(words(18.0, SEMIBOLD, c))
+            let small = v.style(words(14.0, REGULAR, if on { on_amber() } else { muted() }))
+            v.text("name", name, bold)
+            v.text("about", about, small)
+        }
+        if on { icon(mut v, "on", .Check, 24.0, c) }
+    }
+}

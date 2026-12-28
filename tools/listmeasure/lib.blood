@@ -1,0 +1,36 @@
+namespace listmeasure
+
+/// Opens an index as the app will and searches it as a person types. Nanoseconds go to out:
+/// out[0] opening; then for each query the median and the slowest of 15. Returns the number of queries.
+@export("measure_searches")
+pub fn measure_searches(index: [u8], source_len: u64, mut out: [u64]) -> u64 {
+    let t0 = std.perf.now_ns()
+    let c = liste.decode(index, source_len) catch { liste.Stale {} => return 0 }
+    out[0] = std.perf.now_ns() - t0
+    let h = liste.Hidden.defaults(c)
+    let f = liste.Found.new()
+    let asked = ["a", "tr", "the", "bolum", "tr bolum s01", "bolum tr 1 s", "sofor", "zzzz", "e a i o", "k", "ka", "kar", "kara", "kara ", "kara g", "kara ge", "kara gece"]
+    for q in 0..asked.len() {
+        let times: Vec<u64> = []
+        for k in 0..15u64 {
+            let s = std.perf.now_ns()
+            c.search(asked[q], h, mut f)
+            times.push(std.perf.now_ns() - s)
+        }
+        times.sort()
+        out[1 + q * 2] = times[7]
+        out[2 + q * 2] = times[14]
+    }
+    asked.len()
+}
+
+// Only the package that is built can export, so the core's doors are opened again here.
+
+@export("liste_index")
+pub fn index(src: [u8], mut out: [u8]) -> u64 { liste.index_into(src, mut out) }
+
+@export("liste_count")
+pub fn count(index: [u8], source_len: u64) -> u64 { liste.count_in(index, source_len) }
+
+@export("liste_judge")
+pub fn judge(before: u64, index: [u8], source_len: u64) -> u32 { liste.verdict_code(before, index, source_len) }

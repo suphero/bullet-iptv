@@ -1,0 +1,232 @@
+namespace phoneapp
+
+fn listed(mut s: State, what: str) { s.linked(text_event(LINK_LIST, 0, what)) }
+
+fn from_box(mut s: State, body: str) {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(LINK_BYTES)
+    b.push_u32_le(s.link.gen)
+    b.push_bytes(wire(body))
+    s.linked(b.view_of())
+}
+
+/// What the box says of its list.
+fn info(sha: str, more: str) -> str { "{\"t\":\"list_info\",\"version\":3,\"size\":9,\"sha\":\"$sha\",\"count\":7,\"every\":24,\"last\":5$more}" }
+
+fn jobs(s: State) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for o in s.orders { if o is .List { what, .. } { out.push(what) } }
+    out
+}
+
+fn spoken(s: State) -> str {
+    let out = ""
+    for o in s.orders { if o is .Send { body, .. } { out.push(body) } }
+    out
+}
+
+test "the_boxs_other_list_is_fetched" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    assert spoken(s).contains("list_info")
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s) == [LIST_GET]
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).len() == 1
+    listed(mut s, "sha\nbbb")
+    listed(mut s, "done\n1\n")
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).len() == 1
+}
+
+test "the_same_list_is_left_alone" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("aaa", ""))
+    assert jobs(s).is_empty()
+}
+
+test "no_list_is_moved_while_something_plays" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":\"k\"}")
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).is_empty()
+    from_box(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert jobs(s) == [LIST_GET]
+}
+
+test "a_box_without_a_list_gets_this_one" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, "{\"t\":\"list_info\",\"version\":0,\"sha\":\"\"}")
+    assert jobs(s) == [LIST_PUT]
+}
+
+test "a_list_chosen_here_goes_to_the_box" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("aaa", ""))
+    s.hear(news(TAKING, 0, 0))
+    listed(mut s, "sha\nccc")
+    assert jobs(s) == [LIST_PUT]
+    assert House.read(s.house.write()).list.fresh
+    listed(mut s, "done\n2\nask")
+    assert spoken(s).contains("list_accept") && !s.house.list.fresh
+}
+
+test "a_list_that_does_not_come_is_not_asked_for_at_once_again" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("bbb", ""))
+    listed(mut s, "done\n1\nio")
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).len() == 1
+    s.now += 61000
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).len() == 2
+    // One that this phone cannot use is not fetched for ever.
+    listed(mut s, "done\n1\nnot_a_list")
+    s.now += 61000
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s).len() == 2
+    from_box(mut s, info("ddd", ""))
+    assert jobs(s).len() == 3
+}
+
+test "an_address_goes_to_the_vault_and_to_the_box" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("aaa", ",\"has_url\":false"))
+    listed(mut s, "address\n http://h/get?u=a&p=b ")
+    assert jobs(s) == [LIST_ADDRESS]
+    assert spoken(s).contains("\"url\":\"http://h/get?u=a&p=b\",\"every\":24")
+    assert !s.house.write().contains("http")
+}
+
+test "what_is_no_address_is_said_so" {
+    let s = ready()
+    listed(mut s, "address\nmerhaba")
+    assert jobs(s).is_empty() && !s.house.list.has_url && s.toast_.contains("http")
+    listed(mut s, "address\nhttp://h/a")
+    assert s.toast_.is_empty()
+}
+
+test "a_phone_alone_fetches_when_it_is_time" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    listed(mut s, "address\nhttp://h/a")
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH]
+    listed(mut s, "done\n3\n")
+    s.linked(text_event(LINK_WAKE, 0, "1000080000000"))
+    assert jobs(s).len() == 2
+    s.linked(text_event(LINK_WAKE, 0, "1000086500000"))
+    assert jobs(s).len() == 3
+    // A failure waits an hour, and says why.
+    listed(mut s, "done\n3\nno_wifi")
+    s.linked(text_event(LINK_WAKE, 0, "1000086600000"))
+    assert jobs(s).len() == 3 && s.renew_text().contains("Wi-Fi")
+    s.linked(text_event(LINK_WAKE, 0, "1000090200000"))
+    assert jobs(s).len() == 4
+}
+
+test "a_phone_alone_does_not_fetch_while_it_plays" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    s.link.state.phase = .Paused
+    listed(mut s, "address\nhttp://h/a")
+    assert jobs(s) == [LIST_ADDRESS]
+    s.link.state.phase = .Idle
+    s.linked(text_event(LINK_WAKE, 0, "1000000060000"))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH]
+}
+
+test "how_often_goes_round" {
+    let s = ready()
+    let seen: Vec<u64> = []
+    for _ in 0..4u64 {
+        apply(mut s, .ListEvery)
+        seen.push(s.house.list.every)
+    }
+    assert seen == [168, 0, 12, 24]
+    apply(mut s, .ListEvery)
+    assert House.read(s.house.write()).list.every == 168
+}
+
+test "how_often_is_told_to_the_box" {
+    let s = paired()
+    from_box(mut s, info("aaa", ",\"has_url\":true"))
+    apply(mut s, .ListEvery)
+    assert spoken(s).contains("\"t\":\"list_url\"") && spoken(s).contains("\"every\":168") && !spoken(s).contains("\"url\"")
+}
+
+test "a_new_box_gets_the_address_of_this_phone" {
+    let s = ready()
+    listed(mut s, "address\nhttp://h/a")
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    from_box(mut s, "{\"t\":\"welcome\"}")
+    from_box(mut s, info("aaa", ",\"has_url\":false"))
+    assert jobs(s).contains(LIST_TELL)
+    listed(mut s, "kept\nhttp://h/a")
+    assert spoken(s).contains("\"url\":\"http://h/a\"")
+}
+
+test "a_short_list_on_the_box_waits_for_a_word" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("aaa", ",\"has_url\":true,\"asks\":120"))
+    let names = ""
+    for l in s.setting_lines() { names.push("${l.name}|${l.about};") }
+    assert names.contains("120 kayıt")
+    apply(mut s, .ListTake { yes: true })
+    assert spoken(s).contains("list_accept")
+}
+
+test "a_refusal_of_the_box_is_told" {
+    let s = paired()
+    from_box(mut s, info("aaa", ",\"has_url\":true"))
+    apply(mut s, .ListNow)
+    from_box(mut s, "{\"t\":\"error\",\"n\":${s.link.number},\"why\":\"playing\"}")
+    assert s.toast_.contains("yayın")
+}
+
+test "what_a_new_list_brought_has_a_row" {
+    let s = ready()
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR | FILM\",Eski\nhttp://h/movie/a/b/1.mkv\n#EXTINF:-1 group-title=\"TR | FILM\",Diğer\nhttp://h/movie/a/b/2.mkv\n"), 8)
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR | FILM\",Yepyeni\nhttp://h/movie/a/b/3.mkv\n#EXTINF:-1 group-title=\"TR | FILM\",Eski\nhttp://h/movie/a/b/1.mkv\n#EXTINF:-1 group-title=\"TR | FILM\",Diğer\nhttp://h/movie/a/b/2.mkv\n"), 9)
+    apply(mut s, .Tab { page: .Home })
+    let titles = ""
+    for r in s.rows { titles.push("${r.title}:${r.items.len()};") }
+    assert titles.contains("Yeni gelenler:1;")
+    assert House.read(s.house.write()).list.arrived.len() == 1
+}
+
+test "how_long_ago" {
+    assert ago(30000) == "az önce" && ago(5 * 60000) == "5 dakika önce" && ago(3 * 3600000) == "3 saat önce" && ago(50 * 3600000) == "2 gün önce"
+}
+
+test "watching_on_this_phone_stops_the_download" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    listed(mut s, "address\nhttp://h/a")
+    s.link.state.phase = .Opening
+    s.linked(text_event(LINK_TICK, 0, ""))
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_STOP]
+    listed(mut s, "done\n3\nstopped")
+    assert jobs(s).len() == 3 && s.house.list.why.is_empty()
+    s.link.state.phase = .Idle
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s).len() == 4
+}
+
+test "the_file_may_be_read_after_the_list" {
+    let s = ready()
+    listed(mut s, "sha\naaa")
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    assert s.house.list.sha == "aaa"
+}

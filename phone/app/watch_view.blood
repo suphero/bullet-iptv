@@ -1,0 +1,150 @@
+/// The picture on this phone or tablet: the controls over it and the panel beside it. The video itself lies below this screen.
+namespace phoneapp
+
+const PANEL_HEAD: f32 = 60.0
+const SIZES_H: f32 = 60.0
+
+pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+/// The panel stands beside the picture on a wide screen and below it on an upright one.
+priv fn State.panel_beside(s: State) -> bool { s.view_w > s.view_h }
+
+/// Where the video is. The panel never lies over it.
+fn State.video_area(s: State) -> Area {
+    if s.own.panel.is_none() { return Area { x: 0.0, y: 0.0, w: s.view_w, h: s.view_h } }
+    if s.panel_beside() { return Area { x: 0.0, y: 0.0, w: s.view_w - s.panel_w(), h: s.view_h } }
+    Area { x: 0.0, y: s.edges.top, w: s.view_w, h: s.view_w * 0.5625 }
+}
+
+fn State.panel_w(s: State) -> f32 { if s.panel_beside() { std.num.min<f32>(380.0, s.view_w * 0.45) } else { s.view_w } }
+fn State.panel_h(s: State) -> f32 { if s.panel_beside() { s.view_h } else { s.view_h - s.edges.top - s.view_w * 0.5625 } }
+
+/// Height left for the tracks in the panel.
+fn State.panel_room(s: State, audio: bool) -> f32 {
+    std.num.max<f32>(0.0, s.panel_h() - PANEL_HEAD - s.edges.bottom - if s.panel_beside() { s.edges.top } else { 0.0 } - if audio { 0.0 } else { SIZES_H })
+}
+
+/// Tells the shell where the video goes, when that changed; without a panel it takes the whole screen, also below the clock.
+fn State.frame_order(mut s: State) -> Option<str> {
+    if s.own.stage == .Shut { return .None }
+    let a = s.video_area()
+    let full: u32 = if s.own.panel.is_none() { 1 } else { 0 }
+    let text = "{\"t\":\"frame\",\"full\":$full,\"x\":${a.x.to_u64()},\"y\":${a.y.to_u64()},\"w\":${a.w.to_u64()},\"h\":${a.h.to_u64()}}"
+    if text == s.own.framed { return .None }
+    s.own.framed = text.clone()
+    .Some(text)
+}
+
+fn watch_page(s: State, mut v: ui.View<Msg>) {
+    v.stack("root", ui.Box { h: .Fill }) { mut v =>
+        if s.own.panel is .Some(audio) {
+            if s.panel_beside() {
+                v.row("side", ui.Box { h: .Fill }) { mut v =>
+                    v.col("video", ui.Box { w: .Fill, h: .Fill }) { mut v => v.on_click(.Panel { of: .None }) }
+                    v.col("panel", ui.Box { w: .Fixed(s.panel_w()), h: .Fill }) { mut v => panel(s, mut v, audio) }
+                }
+            } else {
+                v.col("below", ui.Box { h: .Fill }) { mut v =>
+                    v.col("video", ui.Box { h: .Fixed(s.view_h - s.panel_h()) }) { mut v => v.on_click(.Panel { of: .None }) }
+                    v.col("panel", ui.Box { h: .Fill }) { mut v => panel(s, mut v, audio) }
+                }
+            }
+            return
+        }
+        v.col("under", ui.Box { h: .Fill }) { mut v =>
+            v.on_click(.Wake)
+            name_it(mut v, "Düğmeleri göster ya da gizle")
+        }
+        if s.controls_shown() { controls(s, mut v) }
+    }
+}
+
+priv fn panel(s: State, mut v: ui.View<Msg>, audio: bool) {
+    let back = v.style(ui.Style { bg: .Some(raised()), clip_children: true })
+    let top = if s.panel_beside() { s.edges.top } else { 0.0 }
+    v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: s.edges.bottom }, style: back }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(PANEL_HEAD), align: .Center, gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            pill(mut v, 0, "Ses", 76.0, audio, .Panel { of: .Some(true) })
+            pill(mut v, 1, "Altyazı", 100.0, !audio, .Panel { of: .Some(false) })
+            v.rect("space", ui.Box {})
+            round(mut v, "close", .Close, 24.0, 44.0, .Panel { of: .None })
+        }
+        tracks_page(s, mut v, audio)
+    }
+}
+
+priv fn controls(s: State, mut v: ui.View<Msg>) {
+    let x = s.link.state
+    let dark = rgb(0x000000) // as the picture's own edges
+    let up = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.85), to: dark.with_alpha(0.0), vertical: true }) })
+    let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.0), to: dark.with_alpha(0.9), vertical: true }) })
+    let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
+    v.col("controls", ui.Box { h: .Fill }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed(s.edges.top + 72.0), align: .Center, gap: 6.0, pad: ui.Insets { left: side - 8.0, top: s.edges.top, right: side, bottom: 0.0 }, style: up }) { mut v =>
+            round(mut v, "back", .Back, 26.0, 48.0, .Back)
+            let clip = v.style(ui.Style { clip_children: true })
+            v.col("words", ui.Box { w: .Fill, h: .Fixed(48.0), justify: .Center, gap: 1.0, style: clip }) { mut v =>
+                let bold = v.style(words(17.0, SEMIBOLD, ink()))
+                let quiet = v.style(words(13.0, REGULAR, muted()))
+                v.text("title", lines_of(x.title, s.view_w - 2.0 * side - 48.0 - 150.0, 17.0, 1), bold)
+                v.text("sub", lines_of(x.sub, s.view_w - 2.0 * side - 48.0 - 150.0, 13.0, 1), quiet)
+            }
+            device_button(s, mut v)
+        }
+        v.col("middle", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 16.0 }) { mut v =>
+            v.on_click(.Wake)
+            if x.phase != .Failed && x.countdown == 0 { name_it(mut v, "Düğmeleri göster ya da gizle") }
+            let bold = v.style(words(17.0, SEMIBOLD, ink()))
+            if x.phase == .Failed {
+                v.text("why", failure_text(x.why, true), bold)
+                v.col("again", ui.Box { w: .Fixed(220.0), h: .Hug }) { mut v => button(mut v, "retry", "Yeniden dene", true, .Command { what: "resume" }) }
+            } else if x.countdown > 0 {
+                v.text("next", "Sıradaki: ${s.next_name()}", bold)
+                v.row("choose", ui.Box { w: .Fixed(s.fit(320.0)), h: .Hug, gap: 10.0 }) { mut v =>
+                    v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "now", "Oynat (${x.countdown})", true, .Command { what: "next" }) }
+                    v.col("b", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "no", "Vazgeç", false, .Command { what: "cancel_next" }) }
+                }
+            } else if x.phase == .Ended {
+                v.row("choose", ui.Box { w: .Fixed(s.fit(320.0)), h: .Hug, gap: 10.0 }) { mut v =>
+                    v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "over", "Baştan", true, .Command { what: "resume" }) }
+                    v.col("b", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "shut", "Kapat", false, .Command { what: "stop" }) }
+                }
+            } else {
+                if x.sound { if s.on_tv is .Some(rec) { if !s.posters.peek(picture_key(rec, .Wide)).is_none() { picture(s, mut v, rec, .Wide, 200.0, 112.0, "") } } }
+                transport(s, mut v, 76.0, 34.0, 34.0)
+                let say = if x.phase == .Opening { "Açılıyor" } else if x.phase == .Waiting { if x.why.is_empty() { "Bekleniyor" } else { "Bağlantı bekleniyor" } } else { "" }
+                v.col("say", ui.Box { w: .Hug, h: .Fixed(22.0) }) { mut v => v.text("phase", say, bold) }
+            }
+        }
+        let wide = s.view_w - 2.0 * side
+        v.col("bottom", ui.Box { h: .Hug, pad: ui.Insets { left: side, top: 24.0, right: side, bottom: s.edges.bottom + 8.0 }, style: down }) { mut v =>
+            if x.live {
+                let on = v.style(words(15.0, SEMIBOLD, amber()))
+                v.text("live", "Canlı", on)
+            } else {
+                slider(mut v, "position", wide, s.part(), .Position)
+                v.row("times", ui.Box { h: .Fixed(18.0) }) { mut v =>
+                    let quiet = v.style(words(13.0, REGULAR, ink()))
+                    v.text_box("now", clock(s.shown_pos()), .Fill, .Hug, quiet)
+                    v.rect("space", ui.Box {})
+                    v.text("end", if x.dur == 0 { "" } else { clock(x.dur) }, quiet)
+                }
+            }
+            v.row("more", ui.Box { h: .Fixed(52.0), align: .Center, gap: 10.0 }) { mut v =>
+                if x.audio.len() > 1 || x.subs.len() > 0 { word_button(mut v, "tracks", .Subs, "Ses ve altyazı", .Panel { of: .Some(x.subs.is_empty()) }) }
+                v.rect("space", ui.Box {})
+                if !x.next.is_empty() && !x.live { word_button(mut v, "next", .Next, "Sonraki bölüm", .Command { what: "next" }) }
+            }
+        }
+    }
+}
+
+priv fn word_button(mut v: ui.View<Msg>, key: str, what: Icon, say: str, msg: Msg) {
+    let press = v.style(ui.Style { pressed_bg: .Some(raised_more()), radius: 10.0 })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed(44.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: press }) { mut v =>
+        v.on_click(msg.clone())
+        icon(mut v, "icon", what, 22.0, ink())
+        let bold = v.style(words(15.0, SEMIBOLD, ink()))
+        v.text("say", say, bold)
+    }
+}

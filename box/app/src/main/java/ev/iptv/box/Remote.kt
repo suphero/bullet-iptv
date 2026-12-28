@@ -1,0 +1,192 @@
+package ev.iptv.box
+
+import ev.iptv.box.link.Phone
+import ev.iptv.box.data.Shared
+import ev.iptv.box.link.Phones
+import ev.iptv.box.play.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Carries out what the phones ask and tells all of them what the box does. Knows the list being watched,
+ * the countdown to the next episode and where each film was left. Everything on one thread.
+ * [later] runs something after some milliseconds and returns how to call it off.
+ */
+class Remote(
+    private val player: Machine,
+    private val volume: Loudness,
+    private val phones: Phones,
+    private val positions: Positions,
+    private val shared: Shared,
+    /** Answers what is not about playing. */
+    private val desk: (JSONObject) -> JSONObject? = { null },
+    private val cast: (JSONObject) -> Unit,
+    private val drop: (String) -> Unit,
+    private val front: () -> Unit,
+    private val later: (Long, () -> Unit) -> (() -> Unit),
+) {
+    /** For the TV's own screen, after every change. */
+    var onState: (Status, next: Item?, countdown: Int?) -> Unit = { _, _, _ -> }
+    var onSize: (Int) -> Unit = {}
+    /** A person did something: the TV shows the title and the time for a moment. */
+    var onAct: () -> Unit = {}
+    var numbers: () -> JSONObject = { JSONObject() }
+
+    private class No(val why: String) : Exception()
+
+    private var items = listOf<Item>()
+    private var index = 0
+    private var seq = 0L
+    private var countdown: Int? = null
+    private var tick: (() -> Unit)? = null
+    private var beat: (() -> Unit)? = null
+    private var cover: (() -> Unit)? = null
+    private var beats = 0
+    private var rest: (() -> Unit)? = null
+    private var before = Phase.IDLE
+    var size = 1
+    private val next get() = items.getOrNull(index + 1)
+
+    fun handle(phone: Phone, m: JSONObject, reply: (JSONObject) -> Unit) {
+        val n = m.opt("n") as? Int ?: 0
+        val ok = { reply(JSONObject().put("t", "ok").put("n", n)) }
+        try {
+            when (m.optString("t")) {
+                "play" -> { list(m); ok() }
+                "pause" -> { some(); if (countdown != null) calm() else player.pause(); done(ok) }
+                "resume" -> { some(); go(); done(ok) }
+                "stop" -> { onAct(); stop(ok) }
+                "seek" -> { wind(m.getLong("pos")); done(ok) }
+                "skip" -> { wind(player.status().pos + m.getLong("delta")); done(ok) }
+                "audio" -> { some(); player.audio(m.getInt("id")); done(ok) }
+                "subtitle" -> { some(); player.subtitle(m.getInt("id")); done(ok) }
+                "subsize" -> { size = within(m.getInt("size"), 0..2); onSize(size); done(ok) }
+                "volume" -> { volume.level = within(m.getInt("level"), 0..100); done(ok) }
+                "next" -> { some(); step(1); ok() }
+                "prev" -> { some(); step(-1); ok() }
+                "cancel_next" -> { calm(); done(ok) }
+                "positions" -> reply(JSONObject().put("t", "positions").put("n", n).apply { if (positions.after(m.optLong("since")).second) put("more", true) }.put("all", JSONArray(positions.after(m.optLong("since")).first.map {
+                    JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at).put("rev", it.rev).put("watched", it.watched)
+                })))
+                "shared" -> reply(shared.json().put("n", n))
+                "fav" -> { val new = shared.fav(m.getString("key"), m.getBoolean("on")); ok(); if (new) cast(shared.json()) }
+                "hide" -> { val new = shared.hide(m.getInt("kind"), m.getJSONArray("names").run { List(length()) { getString(it) } }, m.getBoolean("on")); ok(); if (new) cast(shared.json()) }
+                "seen" -> { val new = shared.seen(m.getString("key")); ok(); if (new) cast(shared.json()) }
+                "unseen" -> { val new = shared.unseen(m.getString("key")); ok(); if (new) cast(shared.json()) }
+                "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok() }
+                "phones" -> reply(JSONObject().put("t", "phones").put("n", n).put("phones", JSONArray(phones.all().map {
+                    JSONObject().put("id", it.id).put("name", it.name).put("me", it.id == phone.id)
+                })))
+                "unpair" -> {
+                    val id = m.getString("id")
+                    if (!phones.remove(id)) throw No("bad")
+                    ok()
+                    later(300) { drop(id) } // a phone that removed itself still hears the answer
+                }
+                "numbers" -> reply(numbers().put("t", "numbers").put("n", n))
+                else -> reply(desk(m)?.put("n", n) ?: throw No("unknown"))
+            }
+        } catch (e: No) { reply(JSONObject().put("t", "error").put("n", n).put("why", e.why)) } catch (e: Exception) { // a missing or wrong field; the text may quote an address
+            reply(JSONObject().put("t", "error").put("n", n).put("why", "bad"))
+        }
+    }
+
+    /** The TV remote's keys. */
+    fun toggle() { if (player.status().item != null) { if (player.status().phase == Phase.PLAYING) player.pause() else go(); done {} } }
+    /** During the countdown it means the next episode. */
+    private fun go() { if (countdown != null) return step(1); front(); player.resume() }
+    fun skip(delta: Long) { val s = player.status(); if (s.item != null && !s.item.live) { wind(s.pos + delta); done {} } }
+    fun stop(done: () -> Unit = {}) { calm(); keep(); items = emptyList(); player.stop(done); changed(player.status()) }
+
+    /** Another app came over ours. A paused film still holds the subscription's only connection, so not for long. */
+    fun covered() {
+        val i = player.status().item ?: return
+        if (i.live || countdown != null) return stop()
+        player.pause()
+        cover?.invoke()
+        cover = later(60_000) { cover = null; stop() }
+    }
+    fun uncovered() { cover?.invoke(); cover = null }
+
+    /** The player's news. */
+    fun changed(s: Status) {
+        if (s.phase != before) {
+            before = s.phase
+            rest?.invoke(); rest = null
+            if (s.phase == Phase.ENDED) { keep(); if (next != null) count(10) }
+            if (s.phase == Phase.PAUSED) { keep(); rest = later(PARK_MS) { player.park(); rest = later(LEAVE_MS - PARK_MS) { stop() } } }
+            if (s.phase == Phase.ENDED || s.phase == Phase.FAILED) rest = later(LEAVE_MS) { stop() }
+        }
+        if (s.phase == Phase.PLAYING && s.item?.live == true && shared.seen(s.item.key)) cast(shared.json())
+        if (s.phase == Phase.PLAYING) { if (beat == null) beat() } else { beat?.invoke(); beat = null }
+        tell()
+    }
+
+    fun state(): JSONObject {
+        val s = player.status()
+        val o = JSONObject().put("t", "state").put("seq", seq).put("phase", s.phase.name.lowercase()).put("vol", volume.level).put("size", size)
+        s.item?.let { o.put("key", it.key).put("title", it.title).put("sub", it.sub).put("live", it.live).put("pos", s.pos).put("dur", s.dur).put("audio", tracks(s.audio)).put("subs", tracks(s.subs)) }
+        s.why?.let { o.put("why", it.name.lowercase()) }
+        if (s.item != null) next?.let { o.put("next", it.title) }
+        countdown?.let { o.put("countdown", it) }
+        return o
+    }
+
+    private fun tracks(all: List<Track>) = JSONArray(all.map { JSONObject().put("id", it.id).put("lang", it.lang).put("name", it.name).put("on", it.on) })
+    private fun tell() { seq++; cast(state()); onState(player.status(), next, countdown) }
+    private fun done(ok: () -> Unit) { ok(); onAct(); tell() }
+    private fun some() { if (player.status().item == null) throw No("idle") }
+    private fun within(v: Int, r: IntRange) = if (v in r) v else throw No("bad")
+
+    private fun list(m: JSONObject) {
+        val a = m.getJSONArray("items"); val i = m.optInt("index")
+        val all = List(a.length()) { a.getJSONObject(it).run {
+            Item(getString("key").ifEmpty { throw No("bad") }, getString("title"), optString("sub"), getString("url").also { u -> if (!u.startsWith("http://") && !u.startsWith("https://")) throw No("bad") }, optBoolean("live"))
+        } }
+        if (i !in all.indices) throw No("bad")
+        val from = if (m.has("from")) m.getLong("from").coerceAtLeast(0) else null
+        calm(); keep()
+        items = all; index = i
+        front()
+        start(from)
+    }
+
+    private fun step(by: Int) {
+        if (index + by !in items.indices) throw No("end")
+        calm(); keep()
+        index += by
+        front()
+        start(null)
+    }
+
+    private fun start(from: Long?) { uncovered(); val i = items[index]; onAct(); player.play(i, from ?: positions.resume(i.key)) }
+
+    private fun wind(to: Long) {
+        some()
+        if (player.status().item!!.live) throw No("live")
+        calm()
+        player.seek(to.coerceAtLeast(0))
+    }
+
+    private fun count(left: Int) {
+        countdown = left
+        tick = later(1000) { if (left > 1) { count(left - 1); tell() } else { calm(); if (next != null) step(1) } }
+    }
+    private fun calm() { tick?.invoke(); tick = null; countdown = null }
+
+    /** While playing: the time for the phones every five seconds, the place on disk every ten. */
+    private fun beat() { beat = later(5000) { if (++beats % 2 == 0) keep(); beat(); tell() } }
+
+    /** Remembers the place, but not that of a film whose picture never came. */
+    private fun keep() {
+        val s = player.status(); val i = s.item ?: return
+        if (i.live || s.phase == Phase.OPENING || s.phase == Phase.FAILED || s.phase == Phase.IDLE) return
+        positions.save(i.key, if (s.phase == Phase.ENDED && s.dur > 0) s.dur else s.pos, s.dur)
+    }
+
+    private companion object {
+        /** A paused film holds the subscription's only connection, and a still picture burns into the TV. */
+        const val PARK_MS = 3 * 60_000L
+        const val LEAVE_MS = 15 * 60_000L
+    }
+}

@@ -1,0 +1,219 @@
+namespace phoneapp
+
+fn told(mut s: State, body: str) {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(LINK_BYTES)
+    b.push_u32_le(s.link.gen)
+    b.push_bytes(wire(body))
+    s.linked(b.view_of())
+}
+
+fn sent(mut s: State) -> Vec<str> {
+    let all = said(s.orders)
+    s.orders.clear()
+    all
+}
+
+/// The film sample with a box that is up.
+fn watching(state: str) -> State {
+    let s = paired()
+    s.orders.clear()
+    told(mut s, state)
+    s
+}
+
+const FILM: str = "{\"t\":\"state\",\"phase\":\"playing\",\"key\":\"x\",\"title\":\"Film 1\",\"pos\":60000,\"dur\":600000,\"vol\":40}"
+
+test "play_sends_the_episodes_that_follow" {
+    let c = series()
+    let (items, index) = queue_of(c, 1, liste.Hidden.nothing())
+    assert items == [1, 2, 3, 4] && index == 0
+    let body = play_fields(c, items, index, .None) { r => "http://h/$r" }
+    assert body.contains("\"url\":\"http://h/1\"") && body.contains("\"title\":\"Gece Treni\"") && body.contains("\"sub\":\"1. sezon, 2. bölüm\"")
+    assert body.contains("\"sub\":\"2. sezon, 1. bölüm\"") && !body.contains("\"from\"")
+    assert play_fields(c, [1], 0, .Some(0)) { r => "u$r" }.contains(",\"from\":0")
+}
+
+test "a_film_is_played_alone_and_a_channel_with_its_neighbours" {
+    let c = sample()
+    let (items, index) = queue_of(c, 2, liste.Hidden.nothing())
+    assert items == [2] && index == 0
+    let m = many()
+    let live = m.items(m.find_group(.Live, "TR ULUSAL") ?? 0)
+    let (items, index) = queue_of(m, live[7], liste.Hidden.nothing())
+    assert index == 7 && items.len() == 40 && items[7] == live[7]
+}
+
+test "a_key_leads_back_to_its_entry" {
+    let c = sample()
+    let keys = c.keys([0, 3, 6])
+    for i in 0..3u64 { assert entry_of(c, key_text(keys[i])) == .Some([0u32, 3, 6][i]) }
+    assert entry_of(c, "boxed nonsense").is_none() && entry_of(c, "").is_none() && entry_of(c, "1:2:1:999:x").is_none()
+}
+
+test "scrubbing_shows_the_finger_not_the_box" {
+    let s = watching(FILM)
+    assert s.shown_pos() == 60000
+    apply(mut s, .Slide { what: .Position, part: 0.5, done: false })
+    told(mut s, FILM)
+    assert s.shown_pos() == 300000 && sent(mut s).is_empty()
+    apply(mut s, .Slide { what: .Position, part: 0.6, done: true })
+    assert s.shown_pos() == 360000
+    let all = sent(mut s)
+    assert all.len() == 1 && all[0].contains("\"t\":\"seek\"") && all[0].contains("\"pos\":360000")
+}
+
+test "the_loudness_is_sent_now_and_then_and_at_the_end" {
+    let s = watching(FILM)
+    s.now = 1000
+    for i in 0..10u64 {
+        s.now += 16
+        apply(mut s, .Slide { what: .Loudness, part: 0.1 + i.to_f32() * 0.05, done: false })
+    }
+    assert sent(mut s).len() == 2
+    apply(mut s, .Slide { what: .Loudness, part: 0.7, done: true })
+    let all = sent(mut s)
+    assert all.len() == 1 && all[0].contains("\"level\":70") && s.link.state.vol == 70
+}
+
+test "turkish_tracks_come_first" {
+    let t = [Track { id: 1, lang: "en", name: "", on: true }, Track { id: 2, lang: "tur", name: "Dublaj", on: false }, Track { id: 3, lang: "", name: "", on: false }, Track { id: 4, lang: "tr", name: "", on: false }]
+    let o = ordered(t)
+    assert o.map { x => x.id } == [2, 4, 1, 3]
+    assert track_name(t[0]) == "İngilizce" && track_name(t[1]) == "Türkçe, Dublaj" && track_name(t[2]) == "Dil belirtilmemiş"
+}
+
+test "live_has_channels_not_seconds" {
+    let s = watching("{\"t\":\"state\",\"phase\":\"playing\",\"title\":\"Kanal\",\"live\":true}")
+    apply(mut s, .Skip { by: 10000 })
+    apply(mut s, .Slide { what: .Position, part: 0.5, done: true })
+    assert sent(mut s).is_empty()
+    apply(mut s, .Command { what: "next" })
+    assert sent(mut s)[0].contains("\"t\":\"next\"")
+}
+
+test "a_press_shows_at_once" {
+    let s = watching(FILM)
+    apply(mut s, .Toggle)
+    assert s.link.state.phase == .Paused && sent(mut s)[0].contains("\"pause\"")
+    apply(mut s, .Toggle)
+    assert s.link.state.phase == .Playing && sent(mut s)[0].contains("\"resume\"")
+    apply(mut s, .Skip { by: -10000 })
+    assert s.shown_pos() == 50000 && sent(mut s)[0].contains("\"delta\":-10000")
+}
+
+test "disconnect_leaves_the_tv_playing" {
+    let s = watching(FILM)
+    apply(mut s, .LeaveBox)
+    assert sent(mut s).is_empty() && !s.on_box() && !s.strip_shown()
+}
+
+test "each_failure_has_its_own_words" {
+    let texts: Set<str> = Set.new()
+    for why in ["no_network", "refused", "unavailable", "not_found", "unsupported", "whatever"] { assert texts.insert(failure_text(why, false)) }
+}
+
+test "a_lost_command_is_told" {
+    let s = watching(FILM)
+    apply(mut s, .Toggle)
+    s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+    assert s.toast_now() is .Some(t) && t.contains("ulaşmadı")
+    s.now += 6000
+    assert s.toast_now().is_none()
+}
+
+test "playing_opens_the_remote_when_there_is_a_box" {
+    let p = paired()
+    apply(mut p, .Play { rec: 0 })
+    assert p.nav.page() == .Remote && p.want.is_some() && p.link.state.title == "Film 0" && p.link.state.phase == .Opening
+}
+
+test "the_strip_takes_its_room" {
+    let s = watching(FILM)
+    assert s.strip_shown()
+    let with = s.room(HOME)
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert !s.strip_shown() && s.room(HOME) == with + STRIP_H
+}
+
+test "times_are_written_like_a_clock" {
+    assert clock(0) == "0:00" && clock(61000) == "1:01" && clock(3725000) == "1:02:05"
+}
+
+test "play_waits_a_moment_for_the_connection" {
+    let s = ready()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    apply(mut s, .Play { rec: 0 })
+    assert !s.want_due() && s.want.is_some() && s.link.state.phase == .Opening
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    assert s.want_due() && s.link.state.title == "Film 0"
+    let t = ready()
+    t.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    apply(mut t, .Play { rec: 0 })
+    t.now += 7000
+    t.linked(text_event(LINK_TICK, 0, ""))
+    assert t.want.is_none() && t.link.state.phase == .Idle && t.toast_now().is_some()
+}
+
+test "an_idle_word_from_before_does_not_hide_what_was_chosen" {
+    let s = paired()
+    apply(mut s, .Play { rec: 0 })
+    s.want = .None
+    s.tell("play", "")
+    let n = s.link.pending[s.link.pending.len() - 1]
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.link.state.phase == .Opening && s.link.state.title == "Film 0"
+    told(mut s, "{\"t\":\"ok\",\"n\":$n}")
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.link.state.phase == .Idle
+}
+
+test "the_shell_hears_what_plays_only_when_it_changes" {
+    let s = watching(FILM)
+    assert s.now_news() is .Some(t) && t.starts_with("playing\n0\n60000\n600000\n40\nFilm 1\n\n") && t.ends_with(s.link.state.key)
+    assert s.now_news().is_none()
+    apply(mut s, .Toggle)
+    assert s.now_news() is .Some(t) && t.starts_with("paused\n")
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert s.now_news() == .Some("none")
+    assert s.now_news().is_none()
+}
+
+test "keys_outside_the_app_press_the_same_buttons" {
+    let s = watching(FILM)
+    for (key, what) in [("toggle", "pause"), ("on", "skip"), ("stop", "stop"), ("level 55", "volume"), ("seek 5000", "seek")] {
+        s.linked(text_event(LINK_PRESS, 0, key))
+        let all = sent(mut s)
+        assert all.len() == 1 && all[0].contains("\"t\":\"$what\"")
+    }
+    s.linked(text_event(LINK_PRESS, 0, "level x"))
+    s.linked(text_event(LINK_PRESS, 0, "nothing"))
+    assert sent(mut s).is_empty()
+}
+
+test "the_next_episode_is_told_by_its_own_name" {
+    let s = paired()
+    let _ = s.attach(series(), 2)
+    let k = std.json.encode<str>(key_text(s.cat.key(1)))
+    told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$k,\"title\":\"Gece Treni\",\"next\":\"Gece Treni\"}")
+    assert s.on_tv == .Some(1) && s.next_name() == "3. bölüm"
+}
+
+test "an_answer_is_timed_from_the_finger" {
+    let s = watching(FILM)
+    s.linked(text_event(LINK_PRESS, 0, "toggle"))
+    assert s.lifted_ns > 0 && s.times.is_empty()
+    let _ = sent(mut s)
+    s.asked_ns = s.lifted_ns
+    let n = s.link.pending[0]
+    told(mut s, "{\"t\":\"ok\",\"n\":$n}")
+    assert s.times.len() == 1 && s.times[0].starts_with("APP answered us=") && s.asked_ns == 0
+}
+
+test "a_long_title_fits_into_two_lines" {
+    let (say, size) = title_of("Son Bir Atış - One Last Shot (2026) TRSub 2027'de Türkiye'de Sinemalarda")
+    assert say.ends_with("…") && say.starts_with("Son Bir Atış") && size == 20.0
+    let (short_one, large) = title_of("Gece Treni")
+    assert short_one == "Gece Treni" && large == 26.0
+}

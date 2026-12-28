@@ -1,0 +1,417 @@
+namespace phoneapp
+
+const RECEIVER: str = "urn:x-cast:com.google.cast.receiver"
+const MEDIA: str = "urn:x-cast:com.google.cast.media"
+const OURS: str = "{\"type\":\"RECEIVER_STATUS\",\"requestId\":2,\"status\":{\"volume\":{\"level\":0.35,\"muted\":false},\"applications\":[{\"appId\":\"CC1AD845\",\"sessionId\":\"s1\",\"transportId\":\"web-1\"}]}}"
+const NOTHING_ON: str = "{\"type\":\"RECEIVER_STATUS\",\"requestId\":1,\"status\":{\"volume\":{\"level\":0.35},\"applications\":[{\"appId\":\"E8C28D3C\",\"sessionId\":\"b\",\"transportId\":\"b\",\"isIdleScreen\":true}]}}"
+
+/// The orders as short lines, and what they hold.
+priv fn cast_told(o: Vec<Order>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..o.len() {
+        match o[i] {
+            .CastDial { gen, id } => { out.push("dial $gen $id") }
+            .CastSend { to, body, .. } => { out.push("$to $body") }
+            .CastHangUp { gen } => { out.push("hang $gen") }
+            .Serve { turn, body } => { out.push("serve $turn $body") }
+            _ => { out.push("other") }
+        }
+    }
+    out
+}
+
+priv fn cast_holds(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(what) }.len() > 0 }
+
+priv fn cast_said(mut c: Cast, now: u64, ns: str, body: str) -> Vec<str> { cast_told(c.on(now, .Said { gen: c.gen, ns: ns.clone(), body: body.clone() })) }
+
+priv fn cast_film() -> CastFilm { CastFilm { address: "http://p/1.mkv", live: false, from: 60000, title: "Film \"1\"", sub: "" } }
+
+/// A Chromecast that plays turn 1, from a minute on.
+priv fn playing_there() -> Cast {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let _ = c.open(0, 1, cast_film())
+    let _ = c.on(10, .Connected { gen: c.gen })
+    let _ = cast_said(mut c, 20, RECEIVER, NOTHING_ON)
+    let _ = cast_said(mut c, 30, RECEIVER, OURS)
+    let _ = c.on(40, .Served { turn: 1, url: "http://192.168.0.11:5/x/1/", length: 600250, worded: false, audio: [], subs: [] })
+    let _ = cast_said(mut c, 50, MEDIA, status_of("PLAYING", 60.5))
+    let _ = std.mem.take(mut c.news)
+    c
+}
+
+/// `at`: the place in the film; the Chromecast counts from where it was given.
+priv fn status_of(phase: str, at: f64) -> str { status_from(phase, at - 60.0, 7, 60000) }
+
+priv fn status_from(phase: str, at: f64, id: u32, from: u64) -> str {
+    "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":$id,\"playerState\":\"$phase\",\"currentTime\":$at,\"media\":{\"contentId\":\"http://192.168.0.11:5/x/1/$from.mkv\"}}]}"
+}
+
+priv fn cast_last(mut c: Cast) -> BoxState {
+    let all = std.mem.take(mut c.news)
+    let .Some(x) = all[all.len() - 1].state else { return BoxState { why: "closed" } }
+    x.clone()
+}
+
+test "opening_prepares_the_stream_and_dials_at_once" {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let o = cast_told(c.open(0, 1, cast_film()))
+    assert o.len() == 2 && cast_holds(o, "dial 1 c1") && cast_holds(o, "open\nhttp://p/1.mkv")
+}
+
+test "it_loads_when_both_the_stream_and_the_player_are_ready" {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let _ = c.open(0, 1, cast_film())
+    let o = cast_told(c.on(10, .Connected { gen: 1 }))
+    assert o.len() == 2 && cast_holds(o, "receiver-0 {\"type\":\"CONNECT\"}") && cast_holds(o, "GET_STATUS")
+    let o = cast_told(c.on(12, .Served { turn: 1, url: "http://192.168.0.11:5/x/1/", length: 600250, worded: false, audio: [], subs: [] }))
+    assert o.is_empty()
+    let o = cast_said(mut c, 20, RECEIVER, NOTHING_ON)
+    assert o.len() == 1 && cast_holds(o, "\"LAUNCH\"") && cast_holds(o, "CC1AD845")
+    let o = cast_said(mut c, 30, RECEIVER, OURS)
+    assert o.len() == 2 && cast_holds(o, "web-1 {\"type\":\"CONNECT\"}")
+    assert cast_holds(o, "\"LOAD\"") && cast_holds(o, "/x/1/60000.mkv") && cast_holds(o, "video/x-matroska") && cast_holds(o, "Film \\\"1\\\"")
+    assert c.vol == 35
+}
+
+test "its_news_reads_like_the_players_own" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, status_of("PAUSED", 61.25))
+    let x = cast_last(mut c)
+    assert x.phase == .Paused && x.pos == 61250 && x.dur == 600250 && x.vol == 35
+    let _ = cast_said(mut c, 70, MEDIA, status_of("BUFFERING", 61.25))
+    assert cast_last(mut c).phase == .Waiting
+}
+
+test "commands_go_to_the_player_that_is_on" {
+    let c = playing_there()
+    assert cast_holds(cast_told(c.command(60, "pause", "")), "web-1 {\"type\":\"PAUSE\",\"mediaSessionId\":7")
+    assert cast_holds(cast_told(c.command(60, "resume", "")), "\"PLAY\"")
+    assert cast_holds(cast_told(c.command(60, "volume", ",\"level\":100")), "\"level\":1.0}")
+    assert cast_holds(cast_told(c.command(60, "volume", ",\"level\":40")), "receiver-0 {\"type\":\"SET_VOLUME\",\"volume\":{\"level\":0.40}")
+}
+
+test "closing_ends_the_stream_before_it_says_closed" {
+    let c = playing_there()
+    let o = cast_told(c.close(60))
+    assert cast_holds(o, "\"STOP\"") && cast_holds(o, "serve 1 drop") && c.news.is_empty()
+    let _ = c.on(80, .Dropped { turn: 1 })
+    assert c.news.len() == 1 && c.news[0].turn == 1 && c.news[0].state.is_none()
+}
+
+test "the_end_is_the_end_and_an_old_end_is_not" {
+    let c = playing_there()
+    let done = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":0}]}"
+    let _ = cast_said(mut c, 55, MEDIA, status_of("PLAYING", 599.0))
+    let _ = cast_said(mut c, 60, MEDIA, done)
+    assert cast_last(mut c).phase == .Ended
+    let _ = c.close(70)
+    let _ = c.on(71, .Dropped { turn: 1 })
+    let _ = c.open(72, 2, cast_film())
+    let _ = c.on(73, .Served { turn: 2, url: "http://192.168.0.11:5/x/2/", length: 600250, worded: false, audio: [], subs: [] })
+    let _ = std.mem.take(mut c.news)
+    let _ = cast_said(mut c, 74, MEDIA, done)
+    assert c.news.is_empty()
+}
+
+test "someone_elses_video_ends_our_controls_without_a_stop" {
+    let c = playing_there()
+    let o = cast_said(mut c, 60, RECEIVER, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.5},\"applications\":[{\"appId\":\"YOUTUBE\",\"sessionId\":\"y\",\"transportId\":\"y\"}]}}")
+    assert !cast_holds(o, "STOP") && cast_holds(o, "serve 1 drop") && c.taken
+}
+
+test "a_broken_source_says_why" {
+    let c = playing_there()
+    let _ = c.on(60, .Broke { turn: 1, why: "video_format" })
+    let x = cast_last(mut c)
+    assert x.phase == .Failed && x.why == "unsupported"
+}
+
+test "a_refused_format_is_told_too" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, "{\"type\":\"LOAD_FAILED\",\"requestId\":4}")
+    assert cast_last(mut c).why == "unsupported"
+}
+
+test "a_lost_line_is_dialled_again_and_the_film_goes_on" {
+    let c = playing_there()
+    let _ = c.on(60, .Closed { gen: 1 })
+    assert cast_last(mut c).phase == .Waiting
+    let o = cast_told(c.on(2000, .Tick))
+    assert cast_holds(o, "dial 2 c1")
+    let _ = c.on(2100, .Connected { gen: 2 })
+    let o = cast_said(mut c, 2200, RECEIVER, OURS)
+    assert cast_holds(o, "web-1 {\"type\":\"CONNECT\"}") && cast_holds(o, "GET_STATUS") && !cast_holds(o, "LOAD")
+    let _ = cast_said(mut c, 2300, MEDIA, status_of("PLAYING", 63.0))
+    assert cast_last(mut c).phase == .Playing
+}
+
+test "it_gives_up_after_a_while_and_says_so" {
+    let c = playing_there()
+    let _ = c.on(60, .Closed { gen: 1 })
+    for i in 1..90 {
+        let _ = c.on(i * 1000, .Tick)
+        if c.phase == .Dialing { let _ = c.on(i * 1000 + 1, .Closed { gen: c.gen }) }
+    }
+    let x = cast_last(mut c)
+    assert x.phase == .Failed && x.why == "no_cast"
+}
+
+test "silence_is_noticed" {
+    let c = playing_there()
+    let o = cast_told(c.on(6000, .Tick))
+    assert cast_holds(o, "receiver-0 {\"type\":\"PING\"}") && cast_holds(o, "GET_STATUS")
+    let _ = cast_said(mut c, 6100, "urn:x-cast:com.google.cast.tp.heartbeat", "{\"type\":\"PONG\"}")
+    assert !cast_holds(cast_told(c.on(20000, .Tick)), "hang")
+    assert cast_holds(cast_told(c.on(22000, .Tick)), "hang 1")
+}
+
+test "its_ping_is_answered" { let c = playing_there(); assert cast_holds(cast_said(mut c, 60, "urn:x-cast:com.google.cast.tp.heartbeat", "{\"type\":\"PING\"}"), "PONG") }
+
+test "leaving_gives_the_tv_back" {
+    let c = playing_there()
+    let o = cast_told(c.leave(60))
+    assert cast_holds(o, "receiver-0 {\"type\":\"STOP\",\"sessionId\":\"s1\"") && cast_holds(o, "hang 1") && c.phase == .Off
+}
+
+test "nonsense_changes_nothing" {
+    let c = playing_there()
+    for bad in ["", "{", "[]", "{\"type\":7}", "{\"type\":\"MEDIA_STATUS\"}", "{\"type\":\"MEDIA_STATUS\",\"status\":[]}", "{\"type\":\"RECEIVER_STATUS\",\"status\":{}}"] {
+        let _ = cast_said(mut c, 60, MEDIA, bad)
+    }
+    assert c.phase == .Up && !c.taken
+}
+
+test "a_parked_film_survives_the_tv_going_idle" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, status_of("PAUSED", 61.0))
+    let _ = std.mem.take(mut c.news)
+    assert cast_holds(cast_told(c.command(70, "park", "")), "serve 1 drop")
+    let o = cast_said(mut c, 80, RECEIVER, NOTHING_ON)
+    assert !c.taken && c.news.is_empty() && cast_holds(o, "hang") && c.phase == .Off
+    let _ = c.close(90)
+    assert cast_holds(cast_told(c.open(95, 2, cast_film())), "dial 2 c1")
+}
+
+test "a_lost_line_does_not_wake_a_parked_film" {
+    let c = playing_there()
+    let _ = c.command(70, "park", "")
+    let _ = std.mem.take(mut c.news)
+    let _ = c.on(80, .Closed { gen: 1 })
+    assert c.phase == .Off && c.news.is_empty()
+}
+
+test "a_jump_gives_it_anew_from_there" {
+    let c = playing_there()
+    assert cast_holds(cast_told(c.command(60, "seek", ",\"pos\":90500")), "/x/1/90500.mkv")
+    let _ = c.on(61, .From { turn: 1, pos: 88000 })
+    let _ = cast_said(mut c, 62, MEDIA, status_of("PLAYING", 75.0))
+    assert c.news.is_empty()
+    let _ = cast_said(mut c, 63, MEDIA, status_from("PLAYING", 2.0, 8, 90500))
+    assert cast_last(mut c).pos == 90000
+}
+
+test "a_jump_while_paused_stays_paused" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, status_of("PAUSED", 61.0))
+    assert cast_holds(cast_told(c.command(61, "seek", ",\"pos\":90000")), "\"autoplay\":false")
+}
+
+test "an_end_before_its_time_goes_on_by_itself" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 55, MEDIA, status_of("PLAYING", 100.0))
+    let early = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":0}]}"
+    assert cast_holds(cast_said(mut c, 60, MEDIA, early), "/x/1/100000.mkv")
+    assert cast_last(mut c).phase == .Waiting
+}
+
+/// Ends it with an error at once, again and again, ten minutes long. How often it was given again, and how it ended.
+priv fn cast_ends(mut c: Cast) -> (u32, PlayPhase) {
+    let tries: u32 = 0
+    let id: u32 = 7
+    let now: u64 = 60
+    while now < 600000 && c.state.phase != .Failed {
+        let _ = cast_said(mut c, now, MEDIA, status_from("PLAYING", 0.5, id, c.base))
+        let o = cast_said(mut c, now + 1, MEDIA, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":$id,\"playerState\":\"IDLE\",\"idleReason\":\"ERROR\"}]}")
+        let more = cast_told(c.on(now + 500, .Tick))
+        if cast_holds(o, "open\n") || cast_holds(more, "open\n") || cast_holds(o, "LOAD") || cast_holds(more, "LOAD") {
+            tries += 1
+            id += 1
+            let _ = c.on(now + 501, .Served { turn: 1, url: "http://192.168.0.11:5/x/1/", length: 0, worded: false, audio: [], subs: [] })
+        }
+        let _ = c.on(now + 600, .Said { gen: c.gen, ns: "urn:x-cast:com.google.cast.tp.heartbeat", body: "{\"type\":\"PONG\"}" })
+        now += 1000
+    }
+    (tries, c.state.phase)
+}
+
+test "it_does_not_try_for_ever" {
+    let c = playing_there()
+    let (tries, end) = cast_ends(mut c)
+    assert tries >= 4 && tries <= 7 && end == .Failed
+}
+
+test "a_channel_that_ends_each_time_is_given_up_too" {
+    let c = playing_there()
+    c.state.live = true
+    let (tries, end) = cast_ends(mut c)
+    assert tries >= 4 && tries <= 7 && end == .Failed
+}
+
+test "a_chosen_one_gets_ready_but_disturbs_nobody" {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    assert cast_holds(cast_told(c.warm(0)), "dial 1 c1")
+    let _ = c.on(10, .Connected { gen: 1 })
+    assert cast_holds(cast_said(mut c, 20, RECEIVER, NOTHING_ON), "LAUNCH")
+    let d = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let _ = d.warm(0)
+    let _ = d.on(10, .Connected { gen: 1 })
+    let o = cast_said(mut d, 20, RECEIVER, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"applications\":[{\"appId\":\"NETFLIX\",\"sessionId\":\"n\",\"transportId\":\"n\"}]}}")
+    assert !cast_holds(o, "LAUNCH") && cast_holds(o, "hang") && d.phase == .Off
+}
+
+test "a_ready_one_that_went_idle_is_dialled_again" {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let _ = c.warm(0)
+    let _ = c.on(10, .Connected { gen: 1 })
+    let _ = cast_said(mut c, 30, RECEIVER, OURS)
+    let _ = cast_said(mut c, 300000, RECEIVER, NOTHING_ON)
+    assert c.phase == .Off && !c.taken && cast_holds(cast_told(c.open(300001, 1, cast_film())), "dial 2 c1")
+}
+
+priv fn words_there() -> Cast {
+    let c = playing_there()
+    let _ = c.on(55, .Served { turn: 1, url: "http://192.168.0.11:5/x/2/", length: 600250, worded: true, audio: [], subs: [Track { id: 3, lang: "tur", name: "", on: true }] })
+    c
+}
+
+priv fn worded_status(phase: str, at: f64) -> str {
+    "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":9,\"playerState\":\"$phase\",\"currentTime\":$at,\"media\":{\"contentId\":\"http://192.168.0.11:5/x/2/m.m3u8\",\"tracks\":[{\"trackId\":4,\"type\":\"AUDIO\"},{\"trackId\":5,\"type\":\"TEXT\"}]}}]}"
+}
+
+test "a_film_with_words_is_given_as_a_list_and_they_are_switched_on_once" {
+    let c = playing_there()
+    let o = cast_told(c.on(55, .Served { turn: 1, url: "http://192.168.0.11:5/x/2/", length: 600250, worded: true, audio: [], subs: [Track { id: 3, lang: "tur", name: "", on: true }] }))
+    assert cast_holds(o, "/x/2/m.m3u8") && cast_holds(o, "\"currentTime\":60,") && cast_holds(o, "BUFFERED") && cast_holds(o, "\"fontScale\":1.0")
+    let first = cast_said(mut c, 60, MEDIA, worded_status("PLAYING", 61.5))
+    assert cast_holds(first, "EDIT_TRACKS_INFO") && cast_holds(first, "\"activeTrackIds\":[5]")
+    let x = cast_last(mut c)
+    assert x.pos == 61500 && x.phase == .Playing && x.subs.len() == 1 && x.subs[0].on
+    assert !cast_holds(cast_said(mut c, 70, MEDIA, worded_status("PLAYING", 62.5)), "EDIT_TRACKS_INFO")
+}
+
+test "a_jump_with_words_stays_in_the_list" {
+    let c = words_there()
+    let _ = cast_said(mut c, 60, MEDIA, worded_status("PLAYING", 61.5))
+    let o = cast_told(c.command(70, "seek", ",\"pos\":300000"))
+    assert cast_holds(o, "\"SEEK\"") && cast_holds(o, "\"currentTime\":300") && !cast_holds(o, "LOAD")
+    let _ = cast_said(mut c, 80, MEDIA, worded_status("PLAYING", 300.5))
+    assert cast_last(mut c).pos == 300500
+}
+
+test "another_track_makes_the_stream_anew_and_goes_on_there" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, status_of("PLAYING", 90.0))
+    assert cast_holds(cast_told(c.command(61, "audio", ",\"id\":2")), "serve 1 open\nhttp://p/1.mkv\n2\n-1")
+    assert cast_holds(cast_told(c.command(62, "subtitle", ",\"id\":4")), "\n2\n4")
+    assert cast_holds(cast_told(c.command(63, "subtitle", ",\"id\":-1")), "\n2\n-2")
+    let ended = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"ERROR\",\"currentTime\":0}]}"
+    assert cast_said(mut c, 64, MEDIA, ended).is_empty()
+    let o = cast_told(c.on(65, .Served { turn: 1, url: "http://192.168.0.11:5/x/3/", length: 600250, worded: false, audio: [], subs: [] }))
+    assert cast_holds(o, "/x/3/90000.mkv")
+}
+
+test "the_same_film_keeps_its_tracks_and_another_does_not" {
+    let c = playing_there()
+    let _ = c.command(61, "audio", ",\"id\":2")
+    assert cast_holds(cast_told(c.open(70, 2, cast_film())), "\n2\n-1")
+    let other = cast_film()
+    other.address = "http://p/2.mkv"
+    assert cast_holds(cast_told(c.open(80, 3, other)), "http://p/2.mkv\n-1\n-1")
+}
+
+test "the_size_of_the_words_changes_at_once" {
+    let c = words_there()
+    let _ = cast_said(mut c, 60, MEDIA, worded_status("PLAYING", 61.5))
+    assert cast_holds(cast_told(c.command(70, "subsize", ",\"size\":2")), "\"fontScale\":1.3")
+}
+
+test "a_broken_line_is_opened_anew_where_it_was" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, MEDIA, status_of("PLAYING", 90.0))
+    let o = cast_told(c.on(61, .Broke { turn: 1, why: "unreachable" }))
+    assert cast_holds(o, "serve 1 open\nhttp://p/1.mkv") && cast_last(mut c).phase == .Waiting
+    let again = cast_told(c.on(62, .Served { turn: 1, url: "http://192.168.0.11:5/x/4/", length: 600250, worded: false, audio: [], subs: [] }))
+    assert cast_holds(again, "/x/4/90000.mkv")
+    let o2 = cast_told(c.on(63, .Broke { turn: 1, why: "unreachable" }))
+    assert !cast_holds(o2, "open") && cast_last(mut c).phase == .Waiting
+    assert cast_holds(cast_told(c.on(2100, .Tick)), "serve 1 open")
+}
+
+test "a_channel_that_stops_is_opened_anew" {
+    let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
+    let film = cast_film()
+    film.live = true
+    film.from = 0
+    let _ = c.open(0, 1, film)
+    let _ = c.on(10, .Connected { gen: c.gen })
+    let _ = cast_said(mut c, 20, RECEIVER, NOTHING_ON)
+    let _ = cast_said(mut c, 30, RECEIVER, OURS)
+    let _ = c.on(40, .Served { turn: 1, url: "http://192.168.0.11:5/x/1/", length: 0, worded: false, audio: [], subs: [] })
+    let _ = cast_said(mut c, 50, MEDIA, status_from("PLAYING", 5.0, 7, 0))
+    let ended = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":0}]}"
+    let o = cast_said(mut c, 60, MEDIA, ended)
+    assert cast_holds(o, "serve 1 open") && !cast_holds(o, "LOAD")
+}
+
+test "a_failure_lets_the_provider_go" {
+    let c = playing_there()
+    assert cast_holds(cast_said(mut c, 60, MEDIA, "{\"type\":\"LOAD_FAILED\"}"), "serve 1 drop")
+    let d = playing_there()
+    assert cast_holds(cast_told(d.on(60, .Broke { turn: 1, why: "video_format" })), "serve 1 drop")
+    let v = playing_there()
+    let dropped = false
+    let now: u64 = 100
+    while now < 400000 {
+        if cast_holds(cast_told(v.on(now, .Tick)), "serve 1 drop") { dropped = true }
+        if v.phase == .Dialing && cast_holds(cast_told(v.on(now + 1, .Closed { gen: v.gen })), "serve 1 drop") { dropped = true }
+        now += 1000
+    }
+    assert dropped && v.state.phase == .Failed
+}
+
+test "the_end_lets_the_provider_go_and_it_can_begin_again" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 55, MEDIA, status_of("PLAYING", 599.0))
+    let o = cast_said(mut c, 60, MEDIA, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\"}]}")
+    assert cast_holds(o, "serve 1 drop") && cast_last(mut c).phase == .Ended
+    assert cast_holds(cast_told(c.command(70, "resume", "")), "serve 1 open") && cast_last(mut c).phase == .Opening
+    let again = cast_told(c.on(80, .Served { turn: 1, url: "http://192.168.0.11:5/x/9/", length: 600250, worded: false, audio: [], subs: [] }))
+    assert cast_holds(again, "/x/9/0.mkv")
+}
+
+test "a_picture_that_stands_still_is_opened_anew" {
+    let c = playing_there()
+    c.state.live = true
+    let _ = cast_said(mut c, 60, MEDIA, status_of("BUFFERING", 61.0))
+    let opened = false
+    let now: u64 = 1000
+    while now < 30000 {
+        let _ = c.on(now, .Said { gen: c.gen, ns: "urn:x-cast:com.google.cast.tp.heartbeat", body: "{\"type\":\"PONG\"}" })
+        if cast_holds(cast_told(c.on(now + 1, .Tick)), "serve 1 open") { opened = true }
+        now += 1000
+    }
+    assert opened
+}
+
+test "another_chromecast_is_called_before_it_is_given_a_film" {
+    let c = Cast.new(CastSpot { id: "c2", name: "Yatak" })
+    let o = cast_told(c.open(0, 2, cast_film()))
+    assert o[0].starts_with("dial") && o[1].starts_with("serve 2 open")
+}
+
+test "after_another_app_the_tv_is_taken_back_for_the_next_film" {
+    let c = playing_there()
+    let _ = cast_said(mut c, 60, RECEIVER, NOTHING_ON)
+    let o = cast_told(c.open(61, 2, cast_film()))
+    assert c.phase == .Dialing && cast_holds(o, "dial")
+}

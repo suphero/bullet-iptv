@@ -1,0 +1,146 @@
+/// Choosing a group: the groups of one land at a time, the other lands one tap further.
+namespace phoneapp
+
+const TILE_H: f32 = 58.0
+const TILE_LINE: f32 = 66.0
+const CHOOSE_HEAD: f32 = 64.0
+
+/// What stands before the bar in "TR | ULUSAL"; empty without one.
+fn land_of(name: str) -> str {
+    let at = name.find("|") catch { _ => return "" }
+    name[0..at].trim()
+}
+
+fn plain_group(name: str) -> str {
+    let at = name.find("|") catch { _ => return name.clone() }
+    let rest = name[at + 1..name.len()].trim()
+    if rest.is_empty() { name.clone() } else { rest }
+}
+
+fn land_name(code: str) -> str {
+    match code {
+        "" => "Diğer", "TR" => "Türkiye", "DE" => "Almanya", "USA" => "ABD", "UK" => "İngiltere", "FR" => "Fransa", "IT" => "İtalya", "SP" => "İspanya",
+        "PT" => "Portekiz", "NL" => "Hollanda", "BE" => "Belçika", "AT" => "Avusturya", "CH" => "İsviçre", "GR" => "Yunanistan", "AL" => "Arnavutluk",
+        "PL" => "Polonya", "RO" => "Romanya", "BG" => "Bulgaristan", "HU" => "Macaristan", "CZ" => "Çekya", "SK" => "Slovakya", "RU" => "Rusya", "UA" => "Ukrayna",
+        "AR" => "Arapça", "EXYU" => "Yugoslavya", "MK" => "Makedonya", "CY" => "Kıbrıs", "AZ" => "Azerbaycan", "KU" => "Kürtçe", "DK" => "Danimarka",
+        "NO" => "Norveç", "SE" => "İsveç", "FI" => "Finlandiya", "IE" => "İrlanda", "IL" => "İsrail", "IR" => "İran", "IN" => "Hindistan", "PK" => "Pakistan",
+        "AF" => "Afganistan", "EU" => "Avrupa", _ => code.clone()
+    }
+}
+
+pub struct Land { pub code: str, pub groups: u32 }
+
+/// The lands that have groups to show, in the order of the groups: the Turkish ones come first.
+fn State.lands(s: State, kind: liste.Kind) -> Vec<Land> {
+    let out: Vec<Land> = []
+    for g in s.visible(kind) {
+        let code = land_of(s.cat.group(g).name)
+        let at: u64 = 0
+        while at < out.len() && out[at].code != code { at += 1 }
+        if at < out.len() { out[at].groups += 1 } else { out.push(Land { code, groups: 1 }) }
+    }
+    out
+}
+
+/// With two or three lands all groups stand together.
+fn State.asks_land(s: State, kind: liste.Kind) -> bool { s.lands(kind).len() > 3 }
+
+fn State.groups_in(s: State, kind: liste.Kind, land: str) -> Vec<u32> {
+    let all = s.visible(kind)
+    if !s.asks_land(kind) { return all }
+    let out: Vec<u32> = []
+    for g in all { if land_of(s.cat.group(g).name) == land { out.push(g) } }
+    out
+}
+
+/// The groups in the column beside the posters.
+fn State.side_groups(s: State) -> Vec<u32> {
+    let .Some(g) = s.shown_group(s.kind()) else { return [] }
+    s.groups_in(s.kind(), land_of(s.cat.group(g).name))
+}
+
+fn State.choose_open(mut s: State, lands: bool) {
+    let kind = s.kind()
+    s.land = if s.shown_group(kind) is .Some(g) { land_of(s.cat.group(g).name) } else { "" }
+    s.land_list = lands && s.asks_land(kind)
+    s.nav.open(.Choose { kind })
+    s.places.insert(CHOOSER, 0.0)
+}
+
+fn State.choose_cols(s: State) -> u32 {
+    let room = s.view_w - 2.0 * SIDE
+    let (least, w): (u32, f32) = if s.land_list { (3, 170.0) } else { (2, 240.0) }
+    std.num.max<u32>(least, (room / w).to_u32())
+}
+
+fn State.choose_count(s: State) -> u64 { if s.land_list { s.lands(s.kind()).len() } else { s.groups_in(s.kind(), s.land).len() } }
+
+fn State.choose_lines(s: State) -> u64 {
+    let n = s.choose_cols().to_u64()
+    (s.choose_count() + n - 1) / n + if s.land_list { 0 } else { 1 }
+}
+
+fn State.choose_head(s: State) -> f32 { if s.asks_land(s.kind()) { CHOOSE_HEAD } else { 0.0 } }
+
+fn choose_page(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
+    let lands = s.lands(kind)
+    let all = s.groups_in(kind, s.land)
+    let shown = s.shown_group(kind)
+    v.col("choose", ui.Box { h: .Fill }) { mut v =>
+        if s.asks_land(kind) {
+            v.row("head", ui.Box { h: .Fixed(CHOOSE_HEAD), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+                let say = if s.land_list { "Ülke seç" } else { land_name(s.land) }
+                let about = if s.land_list { "${lands.len()} ülke" } else { "${all.len()} grup" }
+                drop_button(mut v, "land", say, about, .Lands)
+            }
+        }
+        let n = s.choose_cols().to_u64()
+        let y = s.y_of(CHOOSER)
+        let count = s.choose_lines()
+        let first = std.num.min<u64>((y / TILE_LINE).to_u64(), count)
+        let end = std.num.min<u64>(count, first + (s.room(CHOOSER) / TILE_LINE).to_u64() + 2)
+        let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * TILE_LINE - y, sticky: .None, count }
+        v.list(if s.land_list { "lands" } else { "tiles" }, ui.Box { h: .Fill }, at) { mut v =>
+            for i in at.first..at.end {
+                v.row_ix(i, ui.Box { h: .Fixed(TILE_LINE), gap: 8.0, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 8.0 } }) { mut v =>
+                    if !s.land_list && i + 1 == count {
+                        tile(mut v, 0, "Grupları düzenle", "Göster ya da gizle", false, .EditGroups { kind })
+                    } else {
+                        for k in i * n..(i + 1) * n {
+                            if k >= s.choose_count() { v.col_ix(k, ui.Box { w: .Fill, h: .Fixed(TILE_H) }) { mut v => v.rect("none", ui.Box {}) } }
+                            else if s.land_list { tile(mut v, k, land_name(lands[k].code), "${lands[k].groups} grup", lands[k].code == s.land, .Land { code: lands[k].code.clone() }) }
+                            else {
+                                let g = s.cat.group(all[k])
+                                tile(mut v, k, if s.asks_land(kind) { plain_group(g.name) } else { g.name.clone() }, grouped(g.count), shown == .Some(all[k]), .Pick { group: all[k] })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn tile(mut v: ui.View<Msg>, ix: u64, name: str, about: str, on: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(if on { amber() } else { raised() }), pressed_bg: .Some(if on { amber() } else { raised_more() }), radius: 12.0, clip_children: true })
+    v.col_ix(ix, ui.Box { w: .Fill, h: .Fixed(TILE_H), justify: .Center, gap: 1.0, pad: ui.Insets.xy(14.0, 0.0), style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let bold = v.style(words(15.0, SEMIBOLD, if on { on_amber() } else { ink() }))
+        let quiet = v.style(words(12.5, REGULAR, if on { on_amber() } else { muted() }))
+        v.text("name", short(name, 19), bold)
+        v.text("about", about, quiet)
+    }
+}
+
+/// A button that opens a page of choices: what is chosen now, and a word about it.
+fn drop_button(mut v: ui.View<Msg>, key: str, say: str, about: str, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(raised()), pressed_bg: .Some(raised_more()), radius: 12.0, clip_children: true })
+    v.row(key, ui.Box { h: .Fixed(46.0), align: .Center, gap: 10.0, pad: ui.Insets.xy(16.0, 0.0), style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let bold = v.style(words(16.0, SEMIBOLD, ink()))
+        let quiet = v.style(words(14.0, REGULAR, muted()))
+        v.text_box("say", say, .Fill, .Hug, bold)
+        v.text("about", about, quiet)
+        icon(mut v, "down", .Down, 20.0, ink())
+    }
+}

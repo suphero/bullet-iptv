@@ -1,0 +1,88 @@
+namespace phoneapp
+
+fn text_event(kind: u8, gen: u32, body: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(kind)
+    b.push_u32_le(gen)
+    b.push_str(body)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn paired() -> State {
+    let s = ready()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    let hello = std.bytes.Bytes.new()
+    hello.push_byte(LINK_BYTES)
+    hello.push_u32_le(s.link.gen)
+    hello.push_bytes(wire("{\"t\":\"welcome\"}"))
+    s.linked(hello.view_of())
+    s
+}
+
+test "the_box_from_the_vault_is_dialed" {
+    let s = ready()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    assert s.orders.len() == 1 && s.orders[0] is .Dial { host, port, .. } && host == "192.168.0.9" && port == 27800
+}
+
+test "a_damaged_vault_is_no_box" {
+    let s = ready()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800"))
+    assert s.orders.is_empty() && s.link.known.is_none()
+}
+
+test "the_button_says_where_it_plays" {
+    assert ready().where_now() == "Bu telefonda"
+    assert wide(1280.0, 800.0).where_now() == "Bu tablette"
+    assert wide(800.0, 500.0).where_now() == "Bu tablette" // drawn for letters of 160 %
+    assert wide(956.0, 440.0).where_now() == "Bu telefonda" // the largest phone, on its side
+    let s = paired()
+    assert s.where_now() == "Mi Box'ta" && s.on_box()
+    s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+    assert s.where_now() == "Bağlanıyor"
+    apply(mut s, .LeaveBox)
+    assert s.where_now() == "Bu telefonda" && !s.on_box()
+    apply(mut s, .JoinBox)
+    assert s.where_now() == "Bağlanıyor"
+}
+
+test "a_scanned_code_pairs" {
+    let s = ready()
+    apply(mut s, .Devices)
+    assert s.nav.page() == .Device
+    apply(mut s, .Scan)
+    assert s.wishes == [ASK_SCAN]
+    s.linked(text_event(LINK_CODE, 0, "$QR\niPhone"))
+    assert dials(s.orders) == 1
+    assert s.nav.back() && s.nav.page() == .Home
+}
+
+test "trouble_is_told_with_a_way_out" {
+    let texts: Set<str> = Set.new()
+    for t in [Trouble.WrongCode, Trouble.OldCode, Trouble.NoAnswer, Trouble.Unpaired] {
+        let s = ready()
+        s.link.trouble = t
+        assert texts.insert(s.trouble_text()) && !s.trouble_text().is_empty()
+    }
+    let s = ready()
+    assert s.trouble_text().is_empty()
+    s.linked(text_event(LINK_NO_CAMERA, 0, ""))
+    assert s.trouble_text().contains("Kamera")
+    apply(mut s, .Scan)
+    assert s.trouble_text().is_empty()
+}
+
+test "orders_are_written_for_the_shell" {
+    let (op, gen, data) = order_wire(Order.Dial { gen: 3, host: "h", port: 1, print: "f" })
+    assert op == 1 && gen == 3 && data == std.bytes.of_str("h\n1\nf")
+    let (op, _, data) = order_wire(Order.Send { gen: 3, body: "{}" })
+    assert op == 2 && data == [0, 0, 0, 2, 123, 125]
+    let (op, _, data) = order_wire(Order.Keep { it: known() })
+    assert op == 5
+    let s = ready()
+    let e = text_event(LINK_OPEN, 0, "")
+    for b in data { e.push(b) }
+    s.linked(e)
+    assert s.link.known is .Some(b) && b.token == "tok"
+}

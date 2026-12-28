@@ -1,0 +1,125 @@
+#include "list_store.h"
+#include "shell.h"
+#include <android/log.h>
+#include <jni.h>
+
+void app_note(const uint8_t *line, size_t n) {
+    __android_log_print(ANDROID_LOG_INFO, "IPTV", "%.*s", (int)n, (const char *)line);
+}
+
+extern float app_zoom(uint32_t percent, float side);
+static jfloat JNICALL screen_zoom(JNIEnv *env, jclass c, jint percent, jfloat side) {
+    (void)env; (void)c;
+    return app_zoom((uint32_t)percent, side);
+}
+
+static void JNICALL instead(JNIEnv *env, jclass c, jstring address) { (void)c; app_instead = (*env)->GetStringUTFChars(env, address, NULL); }
+static jint JNICALL open_list(JNIEnv *env, jclass c, jstring dir) {
+    (void)c;
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    if (!d) return LIST_IO;
+    const jint r = (jint)list_open(d);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+    return r;
+}
+static JavaVM *the_vm;
+static jclass native_class;
+static jmethodID ask_method, link_method;
+void app_ask(uint32_t what) {
+    JNIEnv *env = NULL;
+    if (!the_vm || (*the_vm)->GetEnv(the_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
+    (*env)->CallStaticVoidMethod(env, native_class, ask_method, (jint)what);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
+    if (app_instead && (op == APP_LINK_KEEP_HOUSE || op == APP_LINK_DIAL)) return; // a measurement leaves no trace in what the person watched, and never plays on the box
+    JNIEnv *env = NULL;
+    if (!the_vm || (*the_vm)->GetEnv(the_vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return;
+    jbyteArray b = (*env)->NewByteArray(env, (jsize)n);
+    if (b) {
+        (*env)->SetByteArrayRegion(env, b, 0, (jsize)n, (const jbyte *)data);
+        (*env)->CallStaticVoidMethod(env, native_class, link_method, (jint)op, (jint)gen, b);
+        (*env)->DeleteLocalRef(env, b);
+    }
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+}
+
+/* The list in use as it was given, for reading; NULL without one. Good until the second list from now. */
+static jobject JNICALL list_as_bytes(JNIEnv *env, jclass c) {
+    (void)c;
+    size_t len;
+    const uint8_t *at = list_bytes(list_version(), &len);
+    return at && len ? (*env)->NewDirectByteBuffer(env, (void *)at, (jlong)len) : NULL;
+}
+
+/* counts: how many entries there were and are. announced: the length its sender gave, -1 when unknown, -2 for a file of this device. */
+static jint JNICALL offer(JNIEnv *env, jclass c, jstring dir, jstring file, jlong announced, jlongArray counts) {
+    (void)c;
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    const char *f = d ? (*env)->GetStringUTFChars(env, file, NULL) : NULL;
+    struct list_offer out = { 0 };
+    const enum list_result r = f ? (announced == -2 ? list_offer(d, f, &out) : list_arrived(d, f, announced, &out)) : LIST_IO;
+    if (f) (*env)->ReleaseStringUTFChars(env, file, f);
+    if (d) (*env)->ReleaseStringUTFChars(env, dir, d);
+    const jlong n[2] = { (jlong)out.before, (jlong)out.now };
+    (*env)->SetLongArrayRegion(env, counts, 0, 2, n);
+    return r == LIST_OK ? (jint)out.verdict : -1;
+}
+static jint JNICALL accept_list(JNIEnv *env, jclass c, jstring dir) {
+    (void)c;
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    if (!d) return LIST_IO;
+    const jint r = (jint)list_accept(d);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+    return r;
+}
+static void JNICALL discard(JNIEnv *env, jclass c, jstring dir) {
+    (void)c;
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    if (!d) return;
+    list_discard(d);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+}
+static jbyteArray JNICALL ready(JNIEnv *env, jclass c) {
+    (void)c;
+    uint8_t p[12];
+    if (!app_list_ready(p)) return NULL;
+    jbyteArray out = (*env)->NewByteArray(env, sizeof p);
+    if (out) (*env)->SetByteArrayRegion(env, out, 0, sizeof p, (const jbyte *)p);
+    return out;
+}
+static jstring JNICALL next(JNIEnv *env, jclass c, jintArray rec) {
+    (void)c;
+    char url[2048];
+    const struct app_picture p = app_next_poster(url, sizeof url);
+    const jint r[2] = { (jint)p.rec, (jint)p.version };
+    (*env)->SetIntArrayRegion(env, rec, 0, 2, r);
+    return url[0] ? (*env)->NewStringUTF(env, url) : NULL;
+}
+
+/* The library hides its symbols, so natives are registered instead of looked up. */
+int32_t app_register(uint64_t vm_bits) {
+    JavaVM *vm = (JavaVM *)(uintptr_t)vm_bits;
+    JNIEnv *env = NULL;
+    if ((*vm)->GetEnv(vm, (void **)&env, JNI_VERSION_1_6) != JNI_OK) return -1;
+    jclass c = (*env)->FindClass(env, "ev/iptv/app/Native");
+    if (!c) return -1;
+    the_vm = vm;
+    native_class = (*env)->NewGlobalRef(env, c);
+    ask_method = (*env)->GetStaticMethodID(env, c, "ask", "(I)V");
+    link_method = (*env)->GetStaticMethodID(env, c, "link", "(II[B)V");
+    if (!native_class || !ask_method || !link_method) return -1;
+    static const JNINativeMethod natives[] = {
+        { "zoom", "(IF)F", (void *)screen_zoom },
+        { "listOpen", "(Ljava/lang/String;)I", (void *)open_list },
+        { "listOffer", "(Ljava/lang/String;Ljava/lang/String;J[J)I", (void *)offer },
+        { "listBytes", "()Ljava/nio/ByteBuffer;", (void *)list_as_bytes },
+        { "listDiscard", "(Ljava/lang/String;)V", (void *)discard },
+        { "listAccept", "(Ljava/lang/String;)I", (void *)accept_list },
+        { "listReady", "()[B", (void *)ready },
+        { "instead", "(Ljava/lang/String;)V", (void *)instead },
+        { "nextPoster", "([I)Ljava/lang/String;", (void *)next },
+    };
+    return (*env)->RegisterNatives(env, c, natives, sizeof natives / sizeof natives[0]);
+}

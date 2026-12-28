@@ -1,0 +1,68 @@
+namespace phoneapp
+
+fn news(verdict: u32, before: u64, now: u64) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_le(verdict)
+    b.push_u64_le(before)
+    b.push_u64_le(now)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn missing() -> State {
+    let s = State.new()
+    s.resize(390.0, 700.0)
+    s.status = .Missing
+    s
+}
+
+test "without_a_list_one_can_be_chosen" {
+    let s = missing()
+    assert s.notice() is .Some(n) && n.choose && !n.close
+    apply(mut s, .ChooseList)
+    assert s.wishes == [ASK_CHOOSE]
+}
+
+test "each_refusal_says_what_to_do" {
+    let texts: Set<str> = Set.new()
+    for v in [2u32, 3, 4, 5, 6, 8] {
+        let s = missing()
+        s.hear(news(v, 0, 0))
+        let .Some(n) = s.notice() else { assert false
+            return }
+        assert n.choose && !n.take
+        assert texts.insert(n.text.clone())
+    }
+}
+
+test "a_much_smaller_list_is_asked_about" {
+    let s = ready()
+    s.hear(news(1, 97794, 1200))
+    assert s.notice() is .Some(n) && n.take && n.text.contains("1.200") && n.text.contains("97.794")
+    apply(mut s, .KeepList)
+    assert s.wishes == [ASK_DISCARD] && s.notice().is_none()
+    s.hear(news(1, 97794, 1200))
+    apply(mut s, .TakeList)
+    assert s.wishes == [ASK_DISCARD, ASK_ACCEPT]
+}
+
+test "a_refusal_leaves_the_list_in_use_and_can_be_closed" {
+    let s = ready()
+    s.hear(news(4, 0, 0))
+    assert s.notice() is .Some(n) && n.close
+    apply(mut s, .KeepList)
+    assert s.notice().is_none() && s.wishes.is_empty() && s.rows.len() == 2
+}
+
+test "a_list_that_arrives_ends_the_waiting" {
+    let s = missing()
+    s.hear(news(TAKING, 0, 0))
+    assert s.notice() is .Some(n) && !n.choose && !n.take && !n.close
+    let _ = s.attach(sample(), 1)
+    assert s.notice().is_none()
+}
+
+test "news_of_a_wrong_size_is_ignored" {
+    let s = missing()
+    s.hear([1, 2, 3])
+    assert s.news == .Nothing
+}

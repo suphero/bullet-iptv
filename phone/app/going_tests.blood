@@ -1,0 +1,133 @@
+/// Taking things off the row of what was begun.
+namespace phoneapp
+
+fn begun() -> State {
+    let s = ready()
+    let _ = s.attach(series(), 2)
+    // Two episodes of one series and nothing else.
+    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, 5000)
+    s.house.place(key_text(s.cat.key(1)), 700000, 3600000, 6000)
+    s.resolve()
+    s
+}
+
+test "a_film_taken_off_the_row_keeps_its_place" {
+    let s = ready()
+    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, 5000)
+    s.house.place(key_text(s.cat.key(2)), 700000, 3600000, 9000)
+    s.resolve()
+    s.take_off(2)
+    assert s.going_on() == [0]
+    s.resolve()
+    assert s.going_on() == [0] && s.seen.lookup(2).is_some()
+    // Watched again, it is back.
+    s.house.place(key_text(s.cat.key(2)), 800000, 3600000, s.wall_now() + 10000)
+    s.resolve()
+    assert s.going_on() == [2, 0]
+}
+
+test "a_series_leaves_with_all_its_episodes" {
+    let s = begun()
+    assert s.going_on() == [1]
+    s.take_off(1)
+    s.resolve()
+    assert s.going_on().is_empty()
+    s.house.place(key_text(s.cat.key(0)), 900000, 3600000, s.wall_now() + 10000)
+    s.resolve()
+    assert s.going_on() == [0]
+}
+
+test "all_of_the_row_goes_at_once_also_with_a_box_whose_clock_is_ahead" {
+    let s = ready()
+    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, s.wall_now() + 90000)
+    s.house.place(key_text(s.cat.key(2)), 700000, 3600000, 9000)
+    s.resolve()
+    assert s.going_on().len() == 2
+    s.take_all_off()
+    s.resolve()
+    assert s.going_on().is_empty()
+    // One thing for the box to hear, and it outlives a restart.
+    let told = s.house.changes.filter { c => c.what == .Place && c.key == "-" }
+    assert told.len() == 1
+    s.house = House.read(s.house.write())
+    s.resolve()
+    assert s.going_on().is_empty()
+}
+
+test "the_row_is_edited_by_touch" {
+    let s = lived_in()
+    assert s.touch_of(0, 3) is .Play { rec: 3 }
+    apply(mut s, .RowEdit { what: .Going })
+    assert s.touch_of(0, 3) is .TakeOff { rec: 3 }
+    assert s.touch_of(2, 7) is .Play { rec: 7 }
+    apply(mut s, .TakeOff { rec: 3 })
+    assert s.editing.is_some() && s.going_on() == [1]
+    // All of it only after a second touch.
+    apply(mut s, .TakeAllOff)
+    assert s.going_on() == [1]
+    apply(mut s, .TakeAllOff)
+    assert s.going_on().is_empty() && s.editing.is_none()
+}
+
+test "leaving_the_page_ends_the_editing" {
+    let s = lived_in()
+    apply(mut s, .RowEdit { what: .Going })
+    apply(mut s, .TakeAllOff)
+    apply(mut s, .Tab { page: .Films })
+    assert s.editing.is_none() && !s.off_sure
+    apply(mut s, .Tab { page: .Home })
+    apply(mut s, .RowEdit { what: .Channels })
+    apply(mut s, .Back)
+    assert s.editing.is_none() && s.nav.page() == .Home
+}
+
+test "recent_channels_are_cleared_the_same_way" {
+    let s = lived_in()
+    let key = key_text(s.cat.key(7))
+    assert s.recent_ == [7]
+    apply(mut s, .RowEdit { what: .Channels })
+    // Only that row, not the one above.
+    assert s.touch_of(2, 7) is .TakeOff { rec: 7 } && s.touch_of(0, 3) is .Play { rec: 3 }
+    apply(mut s, .TakeOff { rec: 7 })
+    assert s.recent_.is_empty() && s.editing.is_none() && !s.house.recents.contains(key)
+    let last = s.house.changes[s.house.changes.len() - 1].clone()
+    let (what, _) = s.house.say(last)
+    assert what == "unseen" && last.key == key
+    // Watched again it is back, also after the box has spoken.
+    s.house.seen(key)
+    s.resolve()
+    assert s.recent_ == [7]
+}
+
+test "clearing_all_channels_outlives_what_was_waiting_to_be_told" {
+    let h = House.new()
+    h.seen("a")
+    h.seen("b")
+    h.unseen("")
+    assert h.recents.is_empty() && h.changes.len() == 1
+    h.seen("b")
+    let _ = h.take_shared("{\"t\":\"shared\",\"rev\":1,\"fav\":[],\"recent\":[\"a\",\"c\"],\"hidden\":[]}")
+    assert h.recents == ["b"]
+}
+
+test "an_old_box_still_gets_favourites_after_clearing" {
+    let s = paired()
+    let _ = sent(mut s)
+    s.house.seen("0:1:1:0:x")
+    s.house.changes.clear()
+    s.house.sending = .None
+    s.house.unseen("")
+    s.house_changed()
+    let favs: u64 = 0
+    for round in 0..4 {
+        let all = sent(mut s)
+        favs += commands(all, "fav").len()
+        for c in commands(all, "unseen") { told(mut s, "{\"t\":\"error\",\"n\":${number_in(c)},\"why\":\"unknown\"}") }
+        s.set_fav("1:5:1:0:Film$round", true)
+        favs += commands(sent(mut s), "fav").len()
+        s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
+        greet(mut s)
+    }
+    assert s.link.phase == .Up
+    assert favs > 0
+}

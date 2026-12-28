@@ -1,0 +1,111 @@
+namespace liste
+
+/// An episode's name taken apart. A missing year or season is 0.
+pub struct Title { pub show: str, pub year: u32, pub season: u32, pub number: Option<u32>, pub rest: str }
+
+// The same without copying: the show is name[..show], the episode's own name is name[rest..]; number may be NONE.
+@derive(Copy)
+struct Cut { show: u64, year: u32, season: u32, number: u32, rest: u64 }
+
+fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn wordy(c: u8) -> bool { digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c >= 0x80 }
+
+@derive(Copy)
+struct Num { value: u32, to: u64 }
+
+// Up to `most` digits at `at`; to == at when there are none or too many.
+fn num(d: [u8], at: u64, most: u64) -> Num {
+    let v: u32 = 0
+    let i = at
+    while i < d.len() && digit(d[i]) {
+        if i - at == most { return Num { value: 0, to: at } }
+        v = v * 10 + (d[i] - '0').to_u32()
+        i += 1
+    }
+    Num { value: v, to: i }
+}
+
+fn gap(c: u8) -> bool { c == ' ' || c == '-' || c == '|' || c == ':' }
+
+fn skip_gap(d: [u8], at: u64) -> u64 {
+    let i = at
+    while i < d.len() && gap(d[i]) { i += 1 }
+    i
+}
+
+fn back_gap(d: [u8], to: u64) -> u64 {
+    let i = to
+    while i > 0 && gap(d[i - 1]) { i -= 1 }
+    i
+}
+
+// End of the word "bölüm" at `at` in any case, with or without its dots, or `at`.
+fn after_bolum(d: [u8], at: u64) -> u64 {
+    let w = b"bolum"
+    let i = at
+    for k in 0..5u64 {
+        if i >= d.len() { return at }
+        if d[i] == 0xC3 && i + 1 < d.len() && plain(0xC3, d[i + 1]) == w[k] { i += 2 }
+        else if (d[i] | 0x20) == w[k] { i += 1 }
+        else { return at }
+    }
+    if i < d.len() && wordy(d[i]) { at } else { i }
+}
+
+// Episode number at the start of d[at..]: "E05", "Bölüm 5" or "5. Bölüm".
+fn episode_number(d: [u8], at: u64) -> Num {
+    let none = Num { value: 0, to: at }
+    if at >= d.len() { return none }
+    let word = after_bolum(d, at)
+    if word > at {
+        let n = num(d, skip_gap(d, word), 5)
+        return if n.to > skip_gap(d, word) { n } else { none }
+    }
+    if d[at] == 'E' || d[at] == 'e' {
+        let n = num(d, at + 1, 5)
+        return if n.to > at + 1 && (n.to == d.len() || !wordy(d[n.to])) { n } else { none }
+    }
+    let n = num(d, at, 5)
+    if n.to == at { return none }
+    let i = if n.to < d.len() && d[n.to] == '.' { n.to + 1 } else { n.to }
+    let to = after_bolum(d, skip_gap(d, i))
+    if to > skip_gap(d, i) { Num { value: n.value, to: to } } else { none }
+}
+
+fn show_end(d: [u8], to: u64) -> Cut {
+    let e = back_gap(d, to)
+    if e > 3 && d[e - 2] == 'T' && d[e - 1] == 'R' && gap(d[e - 3]) && back_gap(d, e - 3) > 0 { e = back_gap(d, e - 3) }
+    let year: u32 = 0
+    if e > 6 && d[e - 1] == ')' && d[e - 6] == '(' {
+        let n = num(d, e - 5, 4)
+        if n.to == e - 1 && n.value >= 1900 && n.value < 2100 && back_gap(d, e - 6) > 0 {
+            year = n.value
+            e = back_gap(d, e - 6)
+        }
+    }
+    Cut { show: e, year: year, season: 0, number: NONE, rest: d.len() }
+}
+
+fn cut(d: [u8]) -> Cut {
+    for i in 1..d.len() {
+        if (d[i] != 'S' && d[i] != 's') || wordy(d[i - 1]) || back_gap(d, i) == 0 { continue }
+        let s = num(d, i + 1, 3)
+        if s.to == i + 1 { continue }
+        let glued = s.to < d.len() && wordy(d[s.to])
+        let at = skip_gap(d, s.to)
+        let n = episode_number(d, at)
+        if glued && n.to == at { continue }
+        let c = show_end(d, i)
+        c.season = s.value
+        c.number = if n.to == at { NONE } else { n.value }
+        c.rest = skip_gap(d, n.to)
+        return c
+    }
+    show_end(d, d.len())
+}
+
+pub fn split(name: str) -> Title {
+    let c = cut(name)
+    Title { show: name[0..c.show].clone(), year: c.year, season: c.season, number: if c.number == NONE { .None } else { .Some(c.number) }, rest: name[c.rest..name.len()].clone() }
+}

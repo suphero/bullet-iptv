@@ -1,0 +1,102 @@
+namespace phoneapp
+
+// Row 3 lies under every finger here.
+fn pan(moves: Vec<(f32, f32)>) -> str {
+    let p = Pan.new()
+    p.down(.Some(3))
+    let out = ""
+    for i in 0..moves.len() {
+        let (dx, dy) = moves[i]
+        match p.drag(dx, dy) {
+            .None => out.push("- ")
+            .Page { dy } => out.push("p${dy.to_i64()} ")
+            .Row { row, dx } => out.push("r$row:${dx.to_i64()} ")
+        }
+    }
+    out
+}
+
+// The movement that chooses is not passed on: things start moving from there, without a jump.
+test "first_points_choose_the_axis" {
+    assert pan([(2.0, 1.0), (2.0, 1.0), (3.0, 1.0), (5.0, 1.0)]) == "- - - r3:5 "
+    assert pan([(1.0, 7.0), (0.0, 5.0)]) == "- p5 "
+}
+
+test "diagonal_goes_to_the_larger_axis" {
+    assert pan([(-11.0, 9.0), (-4.0, 9.0)]) == "- r3:-4 "
+    assert pan([(9.0, -11.0), (9.0, -4.0)]) == "- p-4 "
+    // As much one way as the other: the page, which moves more often
+    assert pan([(11.0, 11.0), (5.0, 3.0)]) == "- p3 "
+}
+
+test "a_locked_axis_stays" {
+    assert pan([(12.0, 0.0), (1.0, 40.0), (2.0, 0.0)]) == "- r3:1 r3:2 "
+    assert pan([(0.0, 12.0), (40.0, 1.0)]) == "- p1 "
+}
+
+test "outside_a_row_only_the_page_moves" {
+    let p = Pan.new()
+    p.down(.None)
+    assert p.drag(30.0, 2.0) == .None
+    assert p.drag(30.0, 2.0) == .Page { dy: 2.0 }
+}
+
+test "coasting_keeps_its_axis_until_the_next_finger" {
+    let p = Pan.new()
+    p.down(.Some(1))
+    let _ = p.drag(20.0, 0.0)
+    p.up()
+    assert p.drag(5.0, 3.0) == .Row { row: 1, dx: 5.0 }
+    p.down(.Some(2))
+    assert p.drag(0.0, 15.0) == .None
+    assert p.drag(0.0, 3.0) == .Page { dy: 3.0 }
+}
+
+fn strip(x: f32) -> Strip { Strip { x, item: 108.0, gap: 10.0, pad: 16.0, count: 30 } }
+
+test "window_covers_one_beyond_each_edge" {
+    assert strip(0.0).window(390.0) == (0, 5)
+    // Items begin at 16 + 118 i: at 1000 the first one seen is the eighth
+    assert strip(1000.0).window(390.0) == (7, 13)
+    assert strip(3172.0).window(390.0) == (25, 30)
+    // Past the end, as for a moment after the list became shorter
+    assert strip(9999.0).window(390.0) == (29, 30)
+    assert Strip { x: 0.0, item: 108.0, gap: 10.0, pad: 16.0, count: 0 }.window(390.0) == (0, 0)
+}
+
+test "row_stops_at_both_ends" {
+    let s = strip(100.0)
+    assert s.shift(500.0, 390.0)
+    assert s.x == 0.0
+    assert !s.shift(20.0, 390.0)
+    // 16 + 30 x 118 - 10 + 16 = 3562, less the view
+    assert s.shift(-9000.0, 390.0)
+    assert s.x == 3172.0
+    let short = Strip { x: 0.0, item: 108.0, gap: 10.0, pad: 16.0, count: 2 }
+    assert !short.shift(-50.0, 390.0)
+}
+
+test "turning_keeps_a_row_inside_its_end" {
+    let s = strip(3172.0)
+    s.fit(1280.0)
+    assert s.x == 2282.0
+}
+
+fn strip_draw(s: Strip, mut v: ui.View<u64>) {
+    s.show(mut v, "row", 390.0, 162.0) { mut v, i => v.on_click(i.to_u64()) }
+}
+
+priv fn left(s: Strip, i: u64) -> Option<f32> {
+    let w = ui.Scene.open<u64>(256, 390.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, strip_draw)
+    if w.rect_of(ui.key("row").child("in").index(i)) is .Some(r) { .Some(r.x) } else { .None }
+}
+
+test "items_are_drawn_where_the_finger_left_them" {
+    assert left(strip(0.0), 0) == .Some(16.0)
+    assert left(strip(45.5), 0) == .Some(-29.5)
+    assert left(strip(45.5), 3) == .Some(324.5)
+    assert left(strip(1000.0), 9) == .Some(78.0)
+    assert left(strip(1000.0), 20).is_none()
+}

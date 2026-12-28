@@ -1,0 +1,61 @@
+/// The bars over the lists on an iPhone: the shell draws them in the system's glass, and the lists run under them.
+/// Elsewhere Blood draws its own.
+namespace phoneapp
+
+/// From the shell: one byte, the height of the home line. From then on its glass stands for the bars.
+pub const GLASS: i32 = 8
+/// One byte: 0 the strip, 1 its button, 2 the device, 3 the settings, 4 the way back.
+pub const BAR: i32 = 9
+
+fn State.floats(s: State) -> bool { s.glass && columns(s.view_w) == 1 }
+
+/// How much of the lists' lower end the bars cover.
+fn State.under(s: State) -> f32 {
+    if !s.floats() { return 0.0 }
+    TABS_H + s.edges.bottom + if s.strip_shown() { STRIP_H + 8.0 } else { 0.0 }
+}
+
+/// Tells the shell what the bars show, when that changed.
+fn State.bars_order(mut s: State) -> Option<str> {
+    if !s.glass { return .None }
+    let page = s.nav.page()
+    let shown = s.floats() && page != .Watch && s.status == .Ready && s.notice().is_none()
+    let tab: u32 = 0
+    for i in 0..5u32 { if s.nav.tab == TABS[i.to_u64()] { tab = i } }
+    let x = s.link.state
+    let strip = if shown && s.strip_shown() { "{\"title\":${std.json.encode<str>(x.title)},\"sub\":${std.json.encode<str>(x.sub)},\"on\":${x.phase != .Paused && x.phase != .Ended}}" } else { "null" }
+    let where_ = if page == .Device || page == .Find { "" } else { s.where_now() }
+    let text = "{\"shown\":$shown,\"tab\":$tab,\"tabs\":${page != .Remote},\"back\":${!s.nav.over.is_empty()},\"gear\":${s.nav.over.is_empty() && page != .Find},\"device\":${std.json.encode<str>(where_)},\"tv\":${s.far()},\"up\":${s.casting() || (s.on_box() && s.link.phase == .Up)},\"strip\":$strip}"
+    if text == s.told_bars { return .None }
+    s.told_bars = text.clone()
+    .Some(text)
+}
+
+fn State.bar_touched(mut s: State, what: u8) {
+    if what == 0 { apply(mut s, .Remote) }
+    else if what == 1 { apply(mut s, .Toggle) }
+    else if what == 2 { apply(mut s, .Devices) }
+    else if what == 3 { apply(mut s, .Settings) }
+    else if what == 4 { apply(mut s, .Back) }
+}
+
+/// The way back at the left of a bar. The glass brings its own; only its place is kept.
+fn way_back(s: State, mut v: ui.View<Msg>, size: f32) {
+    v.row("back", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
+        if s.floats() { return }
+        v.on_click(.Back)
+        icon(mut v, "icon", .Back, size, ink())
+        name_it(mut v, icon_name(.Back))
+    }
+}
+
+/// The settings and the device at the right of a bar.
+fn tools(s: State, mut v: ui.View<Msg>) {
+    let gear = s.nav.over.is_empty()
+    if s.floats() {
+        v.rect("tools", ui.Box { w: .Fixed(tools_w(gear, s.view_w)), h: .Fixed(44.0) })
+        return
+    }
+    if gear { round(mut v, "settings", .Gear, 24.0, 44.0, .Settings) }
+    device_button(s, mut v)
+}

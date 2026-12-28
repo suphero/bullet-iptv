@@ -1,0 +1,217 @@
+namespace phoneapp
+
+priv fn addressed(r: u32) -> str { "http://127.0.0.1/$r" }
+
+/// Hands over what waits, like the shell's turn after every event.
+priv fn given(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) { out.push(s.own_open(w, addressed(w.rec))) }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() { if orders[i] is .Own { body, .. } { out.push(body.clone()) } }
+    out
+}
+
+priv fn heard(mut s: State, body: str) { s.linked(text_event(LINK_OWN, s.own.turn, body)) }
+
+priv fn here(rec: u32) -> State {
+    let s = ready()
+    apply(mut s, .Play { rec })
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    s
+}
+
+priv fn episodes_here(rec: u32) -> State {
+    let s = ready()
+    let _ = s.attach(series(), 2)
+    apply(mut s, .Play { rec })
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":1000,\"dur\":600000}")
+    s
+}
+
+test "without_a_box_it_plays_here" {
+    let s = ready()
+    apply(mut s, .Play { rec: 0 })
+    assert s.nav.page() == .Watch && s.link.state.phase == .Opening && s.link.state.title == "Film 0"
+    let all = given(mut s)
+    assert all.len() == 1 && all[0].contains("\"t\":\"open\"") && all[0].contains("http://127.0.0.1/0")
+    assert given(mut s).is_empty()
+}
+
+test "closed_comes_before_the_next_open" {
+    let s = here(0)
+    apply(mut s, .Play { rec: 1 })
+    apply(mut s, .Play { rec: 2 })
+    let all = given(mut s)
+    assert all.len() == 1 && all[0] == "{\"t\":\"close\"}"
+    heard(mut s, "{\"t\":\"closed\"}")
+    let next = given(mut s)
+    assert next.len() == 1 && next[0].contains("http://127.0.0.1/2")
+}
+
+test "news_of_the_stream_before_is_not_believed" {
+    let s = here(0)
+    let old = s.own.turn
+    apply(mut s, .Play { rec: 1 })
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"closed\"}")
+    let _ = given(mut s)
+    s.linked(text_event(LINK_OWN, old, "{\"t\":\"state\",\"phase\":\"failed\",\"why\":\"refused\"}"))
+    assert s.link.state.phase == .Opening && s.link.state.title == "Film 1"
+}
+
+test "retry_goes_on_from_the_same_second" {
+    let s = here(0)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"failed\",\"why\":\"no_network\",\"pos\":61000,\"dur\":600000}")
+    assert s.link.state.phase == .Failed && s.link.state.why == "no_network"
+    apply(mut s, .Command { what: "resume" })
+    assert given(mut s)[0] == "{\"t\":\"close\"}"
+    heard(mut s, "{\"t\":\"closed\"}")
+    assert given(mut s)[0].contains("\"from\":61000")
+}
+
+test "leaving_the_app_pauses" {
+    let s = here(0)
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    assert given(mut s)[0] == "{\"t\":\"pause\"}" && s.link.state.phase == .Paused
+    s.linked(text_event(LINK_WAKE, 0, ""))
+    assert given(mut s).is_empty() && s.link.state.phase == .Paused
+}
+
+test "leaving_the_picture_closes_the_stream" {
+    let s = here(0)
+    apply(mut s, .Back)
+    assert given(mut s)[0] == "{\"t\":\"close\"}" && s.link.state.phase == .Idle
+}
+
+test "the_countdown_leads_to_the_next_episode_and_can_be_cancelled" {
+    let s = episodes_here(1)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":600000,\"dur\":600000}")
+    assert s.link.state.countdown == 10
+    apply(mut s, .Command { what: "cancel_next" })
+    s.now += 20000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.link.state.countdown == 0 && s.on_tv == .Some(1)
+    let t = episodes_here(1)
+    heard(mut t, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":600000,\"dur\":600000}")
+    t.now += 4000
+    t.linked(text_event(LINK_TICK, 0, ""))
+    assert t.link.state.countdown == 6
+    t.now += 6000
+    t.linked(text_event(LINK_TICK, 0, ""))
+    assert t.on_tv == t.cat.after(1, t.hidden) && t.link.state.phase == .Opening
+}
+
+test "the_last_episode_ends_quietly" {
+    let s = episodes_here(0)
+    while s.cat.after(s.on_tv ?? 0, s.hidden) is .Some(r) { s.own_play(r, .None) }
+    let last = s.on_tv
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"closed\"}")
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":600000,\"dur\":600000}")
+    assert s.link.state.countdown == 0 && s.link.state.phase == .Ended && s.on_tv == last
+}
+
+test "a_film_goes_on_where_it_was_left" {
+    let s = here(0)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":90000,\"dur\":600000}")
+    apply(mut s, .Back)
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"closed\"}")
+    apply(mut s, .Play { rec: 0 })
+    assert given(mut s)[0].contains("\"from\":90000")
+}
+
+test "a_film_watched_to_the_end_starts_anew" {
+    let s = here(0)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":590000,\"dur\":600000}")
+    apply(mut s, .Back)
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"closed\"}")
+    apply(mut s, .Play { rec: 0 })
+    assert given(mut s)[0].contains("\"from\":0")
+}
+
+test "switching_waits_for_stop" {
+    let s = watching(FILM)
+    s.on_tv = .Some(1)
+    apply(mut s, .Bring)
+    assert sent(mut s)[0].contains("\"t\":\"stop\"")
+    assert s.own_opening().is_none() && s.on_box()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert !s.on_box() && s.nav.page() == .Watch
+    assert given(mut s)[0].contains("\"from\":60000")
+}
+
+test "a_failed_switch_says_nothing_is_playing_here" {
+    let s = watching(FILM)
+    s.on_tv = .Some(1)
+    apply(mut s, .Bring)
+    s.now += 9000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.own_opening().is_none() && s.own.bring.is_none() && s.on_box()
+    assert s.toast_now() is .Some(t) && t.contains("TV'den cevap gelmedi")
+}
+
+test "going_to_the_tv_closes_here_first" {
+    let s = paired()
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 0 })
+    let _ = given(mut s)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    apply(mut s, .JoinBox)
+    assert given(mut s)[0] == "{\"t\":\"close\"}" && !s.on_box()
+    heard(mut s, "{\"t\":\"closed\"}")
+    assert s.on_box() && s.want is .Some(w) && w.rec == 0 && w.from == .Some(60000)
+}
+
+test "a_jump_and_a_language_go_to_this_device" {
+    let s = here(0)
+    apply(mut s, .Skip { by: 10000 })
+    assert given(mut s)[0] == "{\"t\":\"seek\",\"pos\":70000}"
+    apply(mut s, .Choose { audio: false, id: 3 })
+    assert given(mut s)[0] == "{\"t\":\"subtitle\",\"id\":3}"
+}
+
+test "the_panel_never_lies_over_the_video" {
+    let s = here(0)
+    s.resize(844.0, 390.0)
+    assert s.video_area().w == 844.0
+    apply(mut s, .Panel { of: .Some(false) })
+    let a = s.video_area()
+    assert a.w + s.panel_w() == 844.0 && a.h == 390.0
+    s.resize(390.0, 844.0)
+    let b = s.video_area()
+    assert b.w == 390.0 && b.y + b.h + s.panel_h() == 844.0
+    assert s.frame_order().is_some() && s.frame_order().is_none()
+}
+
+test "the_last_subtitle_can_be_reached_and_the_sound_starts_at_the_top" {
+    let s = watching(FILM)
+    for i in 0..40u32 { s.link.state.subs.push(Track { id: i.to_i64(), lang: "en", name: "$i", on: false }) }
+    apply(mut s, .Tracks { audio: false })
+    s.put(TRACKS, 100000.0)
+    let all = s.link.state.subs.len().to_f32() + 1.0
+    assert s.y_of(TRACKS) + s.view_h - s.frame().main.y - SIZES_H - s.edges.bottom >= all * TRACK_H
+    apply(mut s, .Back)
+    apply(mut s, .Tracks { audio: true })
+    assert s.y_of(TRACKS) == 0.0
+}
+
+test "a_cancelled_touch_on_the_bar_changes_nothing" {
+    let s = watching(FILM)
+    apply(mut s, .Slide { what: .Position, part: 0.9, done: false })
+    apply(mut s, .Unslide)
+    assert sent(mut s).is_empty() && s.scrub.is_none() && s.loud.is_none()
+}
+
+test "a_short_pause_here_keeps_the_stream_too" {
+    let s = here(0)
+    s.now += 1000000
+    apply(mut s, .Toggle)
+    let _ = given(mut s)
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert given(mut s).filter { x => x.contains("park") }.is_empty()
+}

@@ -1,0 +1,35 @@
+/// The buttons on the iPhone's lock screen. The screen and its link sleep then, so nothing here knows
+/// the app's state: everything follows from the box's own message.
+namespace phoneapp
+
+priv fn lock_state(message: str) -> BoxState {
+    let bytes = std.bytes.of_str(message)
+    read_state(std.json.Cursor.new(bytes)) catch { std.json.Bad => BoxState {} }
+}
+
+priv fn lock_on(x: BoxState) -> bool { x.phase != .Idle && x.phase != .Failed }
+
+/// The command a button means now; empty when it was meant for something else than what plays.
+/// `key` may be followed by a line with the title: the next episode of the same series is still what the person sees.
+pub fn lock_command(message: str, what: str, key: str) -> str {
+    let x = lock_state(message)
+    let of = key.split("\n")
+    let same = x.key == of[0] || (of.len() > 1 && !x.title.is_empty() && x.title.replace("\n", " ") == of[1])
+    if !lock_on(x) || !same { return "" }
+    if what == "toggle" {
+        return if x.phase == .Paused || x.phase == .Ended { "{\"t\":\"resume\",\"n\":1}" } else { "{\"t\":\"pause\",\"n\":1}" }
+    }
+    if what == "stop" { return "{\"t\":\"stop\",\"n\":1}" }
+    if x.live { return "" }
+    if what == "back" { return "{\"t\":\"skip\",\"n\":1,\"delta\":-10000}" }
+    if what == "on" { return "{\"t\":\"skip\",\"n\":1,\"delta\":10000}" }
+    ""
+}
+
+/// "live, key, title, what stands under it", or "none".
+pub fn lock_news(message: str) -> str {
+    let x = lock_state(message)
+    if !lock_on(x) { return "none" }
+    let live: u32 = if x.live { 1 } else { 0 }
+    "$live\n${x.key}\n${x.title.replace("\n", " ")}\n${x.sub.replace("\n", " ")}"
+}

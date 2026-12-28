@@ -1,0 +1,85 @@
+namespace phoneapp
+
+/// As the real list: "LAND | NAME", many lands on the tab of channels, one on that of series.
+fn worldly(w: f32, h: f32) -> State {
+    let t = "#EXTM3U\n"
+    let n: u64 = 0
+    for land in ["TR", "DE", "FR", "QQ"] {
+        for g in 0..30u64 {
+            t.push("#EXTINF:-1 group-title=\"$land | GRUP $g\",Kanal $n\nhttp://h/live/u/p/$n.ts\n")
+            n += 1
+        }
+    }
+    t.push("#EXTINF:-1 group-title=\"TR | YERLİ\",Film\nhttp://h/movie/u/p/900.mkv\n")
+    t.push("#EXTINF:-1 group-title=\"TR | DRAM\",Film 2\nhttp://h/movie/u/p/901.mkv\n")
+    let s = State.new()
+    s.resize(w, h)
+    let _ = s.attach(list(t), 1)
+    apply(mut s, .Tab { page: .Live })
+    s
+}
+
+test "a_group_is_named_without_its_land" {
+    assert land_of("TR | ULUSAL") == "TR" && plain_group("TR | ULUSAL") == "ULUSAL"
+    assert land_of("SPOR") == "" && plain_group("SPOR") == "SPOR"
+    assert plain_group("TR | ") == "TR | "
+    assert land_name("DE") == "Almanya" && land_name("QQ") == "QQ" && land_name("") == "Diğer"
+}
+
+test "the_page_starts_in_the_land_of_the_chosen_group" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .ChooseGroup)
+    assert s.nav.page() == .Choose { kind: .Live }
+    assert s.lands(.Live).len() == 4
+    assert s.land == "TR" && s.groups_in(.Live, s.land).len() == 30
+}
+
+test "a_group_of_another_land_takes_three_taps" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .ChooseGroup)
+    apply(mut s, .Lands)
+    assert s.land_list
+    apply(mut s, .Land { code: "FR" })
+    assert !s.land_list
+    let g = s.groups_in(.Live, "FR")[3]
+    apply(mut s, .Pick { group: g })
+    assert s.nav.page() == .Live
+    assert s.shown_group(.Live) == .Some(g)
+}
+
+test "a_kind_with_one_land_asks_for_none" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .Tab { page: .Films })
+    apply(mut s, .ChooseGroup)
+    assert s.lands(.Film).len() == 1 && !s.asks_land(.Film)
+    assert s.groups_in(.Film, s.land).len() == 2
+}
+
+test "hidden_groups_and_empty_lands_are_not_offered" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .Hide { group: s.groups_in(.Live, "TR")[1], on: true })
+    assert s.groups_in(.Live, "TR").len() == 29
+    for g in s.groups_in(.Live, "DE") { apply(mut s, .Hide { group: g, on: true }) }
+    for l in s.lands(.Live) { assert l.code != "DE" }
+    // Three lands are few enough to stand together.
+    assert !s.asks_land(.Live) && s.groups_in(.Live, "").len() == 89
+}
+
+test "thirty_groups_fit_two_screens_and_the_last_can_be_reached" {
+    let s = worldly(390.0, 844.0)
+    apply(mut s, .ChooseGroup)
+    assert s.choose_cols() == 2
+    s.put(CHOOSER, 100000.0)
+    // 15 lines of groups and the line for hiding some.
+    assert s.y_of(CHOOSER) + s.room(CHOOSER) >= 16.0 * TILE_LINE
+    assert s.y_of(CHOOSER) <= s.room(CHOOSER)
+    apply(mut s, .Lands)
+    assert s.y_of(CHOOSER) == 0.0 && s.choose_cols() == 3
+}
+
+test "beside_the_posters_stand_the_groups_of_one_land" {
+    let s = worldly(1280.0, 800.0)
+    assert s.side_groups().len() == 30
+    apply(mut s, .Pick { group: s.groups_in(.Live, "DE")[2] })
+    assert s.side_groups().len() == 30 && land_of(s.cat.group(s.side_groups()[0]).name) == "DE"
+}

@@ -1,0 +1,341 @@
+/// The first page: one large title, then a row of posters for every group.
+namespace phoneapp
+
+/// What a row holds: a group of the list, or one of the person's own.
+@derive(Copy, Eq)
+pub enum RowOf { Group, Going, Mine, Channels, Arrived }
+
+pub struct Row { pub what: RowOf = .Group, pub title: str, pub group: u32, pub items: Vec<u32>, pub strip: Strip }
+
+pub const GAP: f32 = 10.0
+/// A row's heading and the space under its posters.
+const HEADING_H: f32 = 36.0
+const UNDER_H: f32 = 24.0
+/// Longer groups are opened on their own page.
+const ROW_ITEMS: u64 = 30
+
+fn State.poster_w(s: State) -> f32 { if s.frame().cols == 1 { 108.0 } else { 146.0 } }
+pub fn State.row_h(s: State) -> f32 { HEADING_H + s.poster_w() * 1.5 + UNDER_H }
+fn State.hero_h(s: State) -> f32 { if s.frame().cols == 1 { 470.0 + s.edges.top } else { 330.0 } }
+/// Where the home page begins. On a narrow screen it runs under the status bar.
+fn State.home_top(s: State) -> f32 { if s.frame().tabs_below { 0.0 } else { s.frame().main.y } }
+
+/// Fills the rows from the list, leaving out hidden groups.
+fn State.fill(mut s: State) {
+    let rows = s.own_rows()
+    s.rows_due = false
+    let kinds: [liste.Kind; 2] = [.Film, .Episode]
+    for k in 0..2u64 {
+        for g in s.visible(kinds[k]) {
+            let all = s.cat.items(g)
+            let items: Vec<u32> = []
+            for i in 0..std.num.min<u64>(all.len(), ROW_ITEMS) {
+                // A group of series holds shows; an episode stands for each.
+                let rec = if kinds[k] == .Episode { s.show_picture(all[i]) } else { all[i] }
+                if rec != liste.NONE { items.push(rec) }
+            }
+            if items.is_empty() { continue }
+            let strip = Strip { x: 0.0, item: s.poster_w(), gap: GAP, pad: SIDE, count: items.len().to_u32() }
+            rows.push(Row { title: s.cat.group(g).name.clone(), group: g, items: move items, strip })
+        }
+    }
+    s.rows = move rows
+    s.hold_all()
+}
+
+/// The rows of the person's own; empty ones are left out.
+fn State.own_rows(s: State) -> Vec<Row> {
+    let out: Vec<Row> = []
+    if s.status != .Ready { return out }
+    out.push(s.own_row(.Going, "Devam et", s.going_on()))
+    out.push(s.own_row(.Mine, "Listem", s.mine()))
+    out.push(s.own_row(.Channels, "Son izlenen kanallar", s.recent_.clone()))
+    out.push(s.own_row(.Arrived, "Yeni gelenler", s.arrived_.clone()))
+    out.filter { r => !r.items.is_empty() }
+}
+
+priv fn State.own_row(s: State, what: RowOf, title: str, items: Vec<u32>) -> Row {
+    let item = if what == .Channels { s.logo_w() } else { s.poster_w() }
+    let strip = Strip { x: 0.0, item, gap: GAP, pad: SIDE, count: items.len().to_u32() }
+    Row { what, title: title.clone(), group: liste.NONE, items: items.clone(), strip }
+}
+
+/// After something watched or put on the list. What the eyes rest on stays where it is.
+fn State.refresh_rows(mut s: State) {
+    if !s.rows_due { return }
+    s.rows_due = false
+    let old = s.own_count()
+    let was = s.rows_above(old)
+    let new = s.own_rows()
+    for i in 0..new.len() {
+        for k in 0..old { if s.rows[k].what == new[i].what { new[i].strip.x = s.rows[k].strip.x } }
+        new[i].strip.fit(s.view_w)
+    }
+    let y = s.y_of(HOME)
+    // Looking at one's own rows or at the top, they change in sight; below them, the page moves along.
+    let below = y >= s.hero_h() + was
+    let count = new.len()
+    for k in old..s.rows.len() { new.push(s.rows[k].clone()) }
+    s.rows = move new
+    if below { s.put(HOME, y + s.rows_above(count) - was) }
+    s.hold_all()
+}
+
+priv fn State.own_count(s: State) -> u64 {
+    let n: u64 = 0
+    while n < s.rows.len() && s.rows[n].what != .Group { n += 1 }
+    n
+}
+
+fn State.logo_w(s: State) -> f32 { s.poster_w() * 1.3 }
+priv fn State.logo_h(s: State) -> f32 { (s.logo_w() * 0.625).round() }
+
+/// How high a row is. Channels are lower than posters.
+fn State.height_of(s: State, i: u64) -> f32 { if s.rows[i].what == .Channels { HEADING_H + s.logo_h() + UNDER_H } else { s.row_h() } }
+
+/// The height of the first `n` rows. All but one's own few are alike.
+priv fn State.rows_above(s: State, n: u64) -> f32 {
+    let own = std.num.min<u64>(n, s.own_count())
+    let h: f32 = 0.0
+    for i in 0..own { h += s.height_of(i) }
+    h + (n - own).to_f32() * s.row_h()
+}
+
+/// The row at a height under the large picture; the number of rows when it is below them all.
+priv fn State.row_under(s: State, at: f32) -> u64 {
+    let own = s.own_count()
+    let h: f32 = 0.0
+    for i in 0..own {
+        h += s.height_of(i)
+        if at < h { return i }
+    }
+    std.num.min<u64>(own + ((at - h) / s.row_h()).to_u64(), s.rows.len())
+}
+
+/// The film or series in the large picture: the first of the first group.
+fn State.featured(s: State) -> u32 {
+    let i = s.own_count()
+    if i < s.rows.len() { s.rows[i].items[0] } else { liste.NONE }
+}
+
+/// What a touch in a row does. Channels and what was begun play at once.
+fn State.touch_of(s: State, row: u64, rec: u32) -> Msg {
+    let what = s.rows[row].what
+    if s.editing == .Some(what) { return .TakeOff { rec } }
+    if what == .Going || what == .Channels || s.cat.rec(rec).kind == .Live { .Play { rec } } else { .Open { rec } }
+}
+
+fn State.home_h(s: State) -> f32 { s.hero_h() + s.rows_above(s.rows.len()) + SIDE }
+
+/// The top of a row on the screen.
+fn State.row_top(s: State, i: u64) -> f32 { s.home_top() + s.hero_h() + s.rows_above(i) - s.y_of(HOME) }
+
+fn State.row_at(s: State, y: f32) -> Option<u32> {
+    let at = y - s.row_top(0)
+    if at < 0.0 { return .None }
+    let i = s.row_under(at)
+    if i < s.rows.len() { .Some(i.to_u32()) } else { .None }
+}
+
+/// The page is a list: the large title, then the rows. One row more than seen, so its posters are asked for early.
+fn State.window(s: State) -> ui.ListAt {
+    let count = s.rows.len() + 1
+    let y = s.y_of(HOME)
+    let past = y - s.hero_h()
+    let first = if past < 0.0 { 0 } else { std.num.min<u64>(1 + s.row_under(past), count - 1) }
+    let top = if first == 0 { 0.0 - y } else { s.rows_above(first - 1) - past }
+    let end = (if past + s.room(HOME) < 0.0 { 0 } else { s.row_under(past + s.room(HOME)) }) + 3
+    ui.ListAt { first, end: std.num.min<u64>(end, count), anchor: first, top, sticky: .None, count }
+}
+
+fn home(s: State, mut v: ui.View<Msg>) {
+    let at = s.window()
+    v.list("home", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            if i == 0 { hero(s, mut v) } else { films(s, mut v, i) }
+        }
+    }
+}
+
+/// The first film, large. Its picture is also the ground behind it, dim and fading out.
+/// A name of at most `most` letters, cut after a whole word where there is one.
+fn short(name: str, most: u64) -> str {
+    let n: u64 = 0
+    let at: u64 = 0
+    let word: u64 = 0
+    for c in name.chars() {
+        if n == most {
+            let end = if word > 0 { word } else { at }
+            return "${name[0..end]}…"
+        }
+        if c == 32 { word = at }
+        n += 1
+        at += if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+    }
+    name.clone()
+}
+
+/// What plays from the big picture: the film, or of a series the episode that is next.
+fn State.first_play(s: State, rec: u32) -> Option<u32> {
+    if s.cat.show_of(rec) is .Some(show) { next_up(s.cat, show, s.hidden, s.seen) } else { .Some(rec) }
+}
+
+/// Left in the middle: playing goes on from there.
+fn State.begun(s: State, rec: u32) -> bool { s.left_at(rec) > 0 }
+
+priv fn hero_buttons(s: State, mut v: ui.View<Msg>, rec: u32, wide: f32) {
+    v.row("buttons", ui.Box { w: .Fixed(wide), h: .Hug, gap: 10.0 }) { mut v =>
+        if s.first_play(rec) is .Some(r) {
+            v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "play", if s.begun(r) { "Devam et" } else { "Oynat" }, true, .Play { rec: r }) }
+        }
+        v.col("b", ui.Box { w: .Fill, h: .Hug }) { mut v => list_button(s, mut v, rec, true) }
+    }
+}
+
+priv fn hero(s: State, mut v: ui.View<Msg>) {
+    let h = s.hero_h()
+    let clip = v.style(ui.Style { clip_children: true })
+    v.stack_ix(0, ui.Box { h: .Fixed(h), style: clip }) { mut v =>
+        if s.rows.is_empty() { return }
+        let rec = s.featured()
+        if rec == liste.NONE { return }
+        v.on_click(.Open { rec })
+        ground_picture(s, mut v, rec, s.view_w, h, ground())
+        if s.frame().cols == 1 {
+            let pad = ui.Insets { left: SIDE, top: s.edges.top + 54.0, right: SIDE, bottom: 0.0 }
+            v.col("front", ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad }) { mut v =>
+                picture(s, mut v, rec, .Tall, 176.0, 264.0, "")
+                let big = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(24.0, TITLE, .Center) })
+                v.text("name", lines_of(s.name_of(rec), s.fit(420.0), 24.0, 2), big)
+                hero_buttons(s, mut v, rec, s.fit(360.0))
+            }
+        } else {
+            v.row("front", ui.Box { h: .Fixed(h), gap: 28.0, align: .Center, pad: ui.Insets.xy(28.0, 12.0) }) { mut v =>
+                picture(s, mut v, rec, .Tall, 190.0, 285.0, "")
+                let big = v.style(words(42.0, TITLE, ink()))
+                v.col("words", ui.Box { max_w: 640.0, gap: 20.0 }) { mut v =>
+                    v.text("name", lines_of(short(s.name_of(rec), 70), s.view_w - 300.0, 42.0, 4), big)
+                    hero_buttons(s, mut v, rec, 340.0)
+                }
+            }
+        }
+    }
+}
+
+priv fn films(s: State, mut v: ui.View<Msg>, i: u64) {
+    let row = s.rows.view_of()[i - 1]
+    let low = row.what == .Channels
+    let w = if low { s.logo_w() } else { s.poster_w() }
+    let h = if low { s.logo_h() } else { s.poster_w() * 1.5 }
+    v.col_ix(i, ui.Box { h: .Fixed(s.height_of(i - 1)) }) { mut v =>
+        let head = v.style(words(18.0, SEMIBOLD, ink()))
+        v.row("head", ui.Box { h: .Fixed(HEADING_H), pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            v.text_box("title", row.title, .Fill, .Hug, head)
+            v.describe_heading()
+            if row.what != .Going && row.what != .Channels { return }
+            let editing = s.editing == .Some(row.what)
+            if editing { row_word(mut v, "all", if s.off_sure { "Hepsi silinsin mi?" } else { "Tümünü temizle" }, amber(), .TakeAllOff) }
+            row_word(mut v, "edit", if editing { "Bitti" } else { "Düzenle" }, muted(), .RowEdit { what: row.what })
+        }
+        row.strip.show(mut v, "films", s.view_w, h) { mut v, k =>
+            let rec = row.items[k.to_u64()]
+            v.on_click(s.touch_of(i - 1, rec))
+            v.stack("tile", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+                if low { channel_card(s, mut v, rec, w, h) } else { picture(s, mut v, rec, .Tall, w, h, s.over(rec)) }
+                if s.editing == .Some(row.what) {
+                    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0F1E27, 0.6)), radius: 8.0 })
+                    v.col("off", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: dark }) { mut v =>
+                        icon(mut v, "x", .Close, 34.0, ink())
+                        name_it(mut v, "Listeden kaldır")
+                    }
+                    return
+                }
+                if row.what != .Going { return }
+                let .Some(x) = s.seen.lookup(rec) else { return }
+                if x.done || x.dur == 0 { return }
+                v.col("at", ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets.xy(7.0, 5.0) }) { mut v => progress(mut v, w - 14.0, x.pos.to_f32() / x.dur.to_f32()) }
+            }
+        }
+    }
+}
+
+priv fn row_word(mut v: ui.View<Msg>, key: str, say: str, color: ui.Color, msg: Msg) {
+    v.row(key, ui.Box { w: .Hug, h: .Fill, align: .Start, pad: ui.Insets.xy(10.0, 2.0) }) { mut v =>
+        v.on_click(msg.clone())
+        v.text("say", say, v.style(words(15.0, SEMIBOLD, color)))
+    }
+}
+
+/// A channel's sign, or its name until there is one.
+priv fn channel_card(s: State, mut v: ui.View<Msg>, rec: u32, w: f32, h: f32) {
+    let image = s.posters.peek(picture_key(rec, .Logo))
+    let card = v.style(ui.Style { bg: .Some(raised()), radius: 8.0, clip_children: true })
+    v.stack("sign", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: card }) { mut v =>
+        if !image.is_none() {
+            v.image("image", ui.Size { w, h }, image)
+            return
+        }
+        let bold = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(14.0, SEMIBOLD, .Center) })
+        let say = short(s.cat.name(rec).to_owned(), 30)
+        v.col("words", ui.Box { h: .Fixed(h), justify: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.text("name", say, bold) }
+    }
+}
+
+/// Puts something on the person's list or takes it off. `wide` has the word beside the sign.
+fn list_button(s: State, mut v: ui.View<Msg>, rec: u32, wide: bool) {
+    let on = s.has(rec)
+    // The small one stands on a panel of the other color.
+    let back = v.style(ui.Style { bg: .Some(if wide { raised() } else { raised_more() }), pressed_bg: .Some(if wide { raised_more() } else { raised() }), radius: 10.0 })
+    v.row("list", ui.Box { w: if wide { .Fill } else { .Fixed(50.0) }, h: .Fixed(50.0), align: .Center, justify: .Center, gap: 8.0, style: back }) { mut v =>
+        v.on_click(.Mine { rec })
+        icon(mut v, "icon", if on { .Check } else { .Plus }, 20.0, if on { amber() } else { ink() })
+        if !wide { name_it(mut v, icon_name(if on { .Check } else { .Plus })) }
+        if wide {
+            let bold = v.style(words(17.0, SEMIBOLD, ink()))
+            v.text("say", "Listem", bold)
+        }
+    }
+}
+
+/// The pictures of series are stills without a name on them, so the name is written there.
+fn State.over(s: State, rec: u32) -> str {
+    if s.cat.show_of(rec) is .Some(show) { s.cat.show(show).title.clone() } else { "" }
+}
+
+/// A film's name, or that of the series an episode stands for.
+fn State.name_of(s: State, rec: u32) -> str {
+    if s.cat.show_of(rec) is .Some(show) { s.show_name(show) } else { s.cat.name(rec).to_owned() }
+}
+
+/// An entry's picture, or its name on a plain card until there is one. `over` is written across the lower part.
+fn picture(s: State, mut v: ui.View<Msg>, rec: u32, shape: Shape, w: f32, h: f32, over: str) {
+    let image = if rec == liste.NONE { ui.ImageId.none() } else { s.posters.peek(picture_key(rec, shape)) }
+    // On a card of its own color it would not be seen.
+    // Under a picture nothing of it is seen, and painting it twice costs a tablet its smoothness.
+    let fill: Option<ui.Color> = if !image.is_none() { .None } else if shape == .Wide { .Some(raised_more()) } else { .Some(raised()) }
+    let card = v.style(ui.Style { bg: fill, radius: 8.0, clip_children: true })
+    v.stack("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card }) { mut v =>
+        if !image.is_none() { v.image("image", ui.Size { w, h }, image) }
+        let say = if !over.is_empty() { over.clone() } else if image.is_none() && rec != liste.NONE && w > 90.0 && shape == .Tall { s.cat.name(rec).to_owned() } else { "" }
+        if say.is_empty() { return }
+        if !over.is_empty() {
+            let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ground().with_alpha(0.0), to: ground().with_alpha(0.94), vertical: true }) })
+            v.col("shade", ui.Box { h: .Fixed(h), justify: .End }) { mut v => v.rect("fade", ui.Box { h: .Fixed(h * 0.55), style: fade }) }
+        }
+        v.col("words", ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets.xy(8.0, 9.0) }) { mut v =>
+            let bold = v.style(words(if w > 130.0 { 17.0 } else { 14.0 }, if over.is_empty() { REGULAR } else { TITLE }, if over.is_empty() { muted() } else { ink() }))
+            v.text("name", say, bold)
+        }
+    }
+}
+
+/// A picture as the ground of a page's upper part: wide, dim and fading out below.
+fn ground_picture(s: State, mut v: ui.View<Msg>, rec: u32, w: f32, h: f32, under: ui.Color) {
+    let image = if rec == liste.NONE { ui.ImageId.none() } else { s.posters.peek(picture_key(rec, .Tall)) }
+    if !image.is_none() {
+        let dim = v.style(ui.Style { opacity: 0.34 })
+        v.image_styled("ground", ui.Size { w, h: std.num.max<f32>(h, w * 1.5) }, image, dim)
+    }
+    let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: under.with_alpha(0.0), to: under, vertical: true }) })
+    v.rect("fade", ui.Box { h: .Fixed(h), style: fade })
+}

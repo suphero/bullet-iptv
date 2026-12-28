@@ -1,0 +1,79 @@
+<img src="docs/images/icon.png" width="96" alt="ZIPTV logo">
+
+# ZIPTV
+
+A fast player for large IPTV lists. You browse the list on an iPhone, an Android tablet or a Mac; the stream plays on that device or on a Mi Box connected to the TV.
+
+**This is a player only.** It contains no channels, movies or lists, and it does not say where to find any. You add your own M3U list from a file or from its address, and you are responsible for having the right to watch what is in it.
+
+The screens are in Turkish. The apps are not in any store: you build and install them yourself. ZIPTV is not affiliated with Xiaomi, Google or Apple.
+
+## What it does
+
+- Live, Movie and Series sections; episodes are grouped by series and season
+- Search that is not tripped up by Turkish letter differences and returns results on every letter
+- TV remote control from the phone: seeking, volume, subtitles, next episode, iPhone lock screen buttons
+- Shared favorites, "Devam et" (Continue watching) and hidden groups across devices paired with the Mi Box
+- Refreshing the list from its address at set intervals
+- Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
+- A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Mac'i ekle")
+- One stream at a time: the old one closes before a new one opens elsewhere
+
+Times measured with a list of 97,794 entries:
+
+| | iPhone 16 | Redmi Pad 2 |
+|---|---|---|
+| First processing of the list | 0.1-0.25 s | 0.5 s |
+| Later launches | 0.02 s | 0.07 s |
+| Slowest search | 11 ms | 13 ms |
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `core/` | List core ([Blood](https://github.com/anomalyco/blood)): reading, groups, series, search, storage |
+| `phone/app/` | Phone and tablet screens (Blood) |
+| `phone/ios/`, `phone/android/` | The iPhone and Android shells that run the screens; the players are mpv and Media3 |
+| `phone/macos/` | The Mac's window, keys and menu; it shares the player and the connection with `phone/ios/` |
+| `box/` | Mi Box app (Kotlin, Media3) |
+| `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server it reads from |
+| `tools/` | Test server, a stand-in Chromecast, tool for controlling the box from the Mac, icon generator |
+| `docs/` | [The box's command language](docs/protocol.md) |
+
+## Building
+
+Requirements: an Apple silicon Mac, Blood 0.0.23, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358.
+
+The files below contain device and account information, so they are not committed to Git and are created by hand:
+
+| File | Contents |
+|---|---|
+| `phone/devices.env` | `PHONE`, `TABLET`, `SIM`, `EMU`, `BOX`: device identifiers |
+| `box/box.env` | `BOX`: the box's network address and port |
+| `phone/ios/local.xcconfig` | `DEVELOPMENT_TEAM`: Apple developer team |
+
+```sh
+phone/run.sh build ios      && phone/run.sh install ios
+phone/run.sh build android  && phone/run.sh install android
+box/run.sh build            && box/run.sh install
+phone/run.sh build mac      && phone/run.sh install mac
+```
+
+For the simulator write `sim` instead of `ios`, and for the emulator write `emu` instead of `android`.
+
+## Tests
+
+```sh
+blood test phoneapp --timeout 5   # screens and behavior
+blood test liste                  # list core
+core/native/test.sh               # storage and corrupt files
+(cd box && ./utest.sh)            # Mi Box app
+```
+
+## Privacy
+
+M3U files, subscription addresses, device identifiers and signing information are not put in the repository. Stream addresses and movie names are not written to the app's logs.
+
+## Licence
+
+Copyright (C) 2026 Harun Sokullu. ZIPTV is free software under the [GNU General Public License, version 3](LICENSE), without any warranty. Code and fonts by others keep their own licences, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

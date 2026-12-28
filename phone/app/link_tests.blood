@@ -1,0 +1,226 @@
+namespace phoneapp
+
+const QR: str = "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC_-9&k=Key1&i=box7"
+
+fn wire(body: str) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u32_be(body.len().to_u32())
+    b.push_str(body)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+fn known() -> KnownBox { KnownBox { host: "192.168.0.9", port: 27800, print: "AbC_-9", id: "box7", token: "tok" } }
+
+/// The bodies of what is sent.
+fn said(orders: Vec<Order>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..orders.len() {
+        if orders[i] is .Send { body, .. } { out.push(body.clone()) }
+    }
+    out
+}
+
+fn dials(orders: Vec<Order>) -> u64 {
+    let n: u64 = 0
+    for i in 0..orders.len() { if orders[i] is .Dial { .. } { n += 1 } }
+    n
+}
+
+fn hangs_up(orders: Vec<Order>) -> bool {
+    for i in 0..orders.len() { if orders[i] is .HangUp { .. } { return true } }
+    false
+}
+
+/// A link that is up, at second 0.
+fn up() -> Link {
+    let l = Link.new()
+    let _ = l.on(0, .Open { to: known() })
+    let _ = l.on(0, .Connected { gen: l.gen })
+    let _ = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"welcome\"}") })
+    l
+}
+
+test "a_code_from_the_tv_pairs_and_is_kept" {
+    let l = Link.new()
+    assert dials(l.on(0, .Pair { code: QR, name: "Ev \"tableti\"" })) == 1
+    let sent = said(l.on(0, .Connected { gen: l.gen }))
+    assert sent == ["{\"t\":\"pair\",\"k\":\"Key1\",\"name\":\"Ev \\\"tableti\\\"\"}"]
+    let orders = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"paired\",\"id\":\"p1\",\"token\":\"tok\"}") })
+    assert orders[0] is .Keep { it } && it.token == "tok" && it.host == "192.168.0.9" && it.id == "box7"
+    assert l.phase == .Up
+}
+
+test "codes_that_are_not_ours_are_refused" {
+    for code in ["", "https://example.com", "iptvbox://pair?h=1.2.3.4&p=27800&k=a&i=b", "iptvbox://pair?h=1.2.3.4&p=99999&f=x&k=a&i=b", "iptvbox://pair?h=&p=1&f=x&k=a&i=b"] {
+        let l = Link.new()
+        assert l.on(0, .Pair { code: code.clone(), name: "x" }).is_empty()
+        assert l.trouble == .WrongCode
+    }
+}
+
+test "an_old_code_says_so_and_the_box_known_before_stays" {
+    let l = up()
+    let _ = l.on(0, .Pair { code: QR, name: "x" })
+    let _ = l.on(0, .Connected { gen: l.gen })
+    let orders = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"no\"}") })
+    assert l.trouble == .OldCode && hangs_up(orders) && dials(orders) == 1
+    assert l.known.is_some()
+}
+
+test "a_reply_goes_to_its_number" {
+    let l = up()
+    let (a, first) = l.ask(0, "pause", "")
+    let (b, second) = l.ask(0, "seek", ",\"pos\":5")
+    assert said(first) == ["{\"t\":\"pause\",\"n\":$a}"] && said(second) == ["{\"t\":\"seek\",\"n\":$b,\"pos\":5}"]
+    let _ = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"error\",\"n\":$b,\"why\":\"live\"}") })
+    let _ = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"ok\",\"n\":$a}") })
+    assert l.replies == [Reply { n: b, why: "live" }, Reply { n: a, why: "" }]
+    assert l.pending.is_empty()
+}
+
+test "a_split_frame_waits" {
+    let l = up()
+    let w = wire("{\"t\":\"state\",\"phase\":\"paused\",\"title\":\"Şöyle\",\"pos\":61000,\"dur\":5400000}")
+    for i in 0..w.len() {
+        assert l.state.phase == .Idle
+        let _ = l.on(0, .Bytes { gen: l.gen, data: w.slice(i, i + 1) })
+    }
+    assert l.state.phase == .Paused && l.state.title == "Şöyle" && l.state.pos == 61000
+}
+
+test "two_frames_at_once_are_both_read" {
+    let l = up()
+    let w = wire("{\"t\":\"state\",\"phase\":\"opening\"}")
+    for b in wire("{\"t\":\"state\",\"phase\":\"playing\",\"vol\":40}") { w.push(b) }
+    let _ = l.on(0, .Bytes { gen: l.gen, data: move w })
+    assert l.state.phase == .Playing && l.state.vol == 40
+}
+
+test "an_oversized_frame_hangs_up" {
+    let l = up()
+    assert hangs_up(l.on(0, .Bytes { gen: l.gen, data: [0, 32, 0, 0] }))
+    assert l.phase == .Waiting
+}
+
+test "a_broken_message_hangs_up" {
+    let l = up()
+    assert hangs_up(l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":") }))
+}
+
+test "ping_every_twenty_seconds" {
+    let l = up()
+    assert said(l.on(19000, .Tick)).is_empty()
+    assert said(l.on(20000, .Tick)) == ["{\"t\":\"ping\"}"]
+    let _ = l.on(20100, .Bytes { gen: l.gen, data: wire("{\"t\":\"pong\"}") })
+    assert said(l.on(21000, .Tick)).is_empty()
+    assert said(l.on(40000, .Tick)) == ["{\"t\":\"ping\"}"]
+}
+
+test "a_silent_box_is_given_up" {
+    let l = up()
+    let _ = l.on(20000, .Tick)
+    assert l.phase == .Up
+    assert hangs_up(l.on(30000, .Tick)) && l.phase == .Waiting
+    let m = up()
+    let _ = m.ask(1000, "pause", "")
+    assert hangs_up(m.on(9000, .Tick))
+}
+
+test "no_means_pair_again" {
+    let l = Link.new()
+    let _ = l.on(0, .Open { to: known() })
+    let _ = l.on(0, .Connected { gen: l.gen })
+    let orders = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"no\"}") })
+    assert hangs_up(orders) && dials(orders) == 0
+    assert l.trouble == .Unpaired && l.known.is_none() && l.phase == .Off
+    assert dials(l.on(60000, .Tick)) == 0
+}
+
+test "a_lost_link_is_retried_at_1_2_4_8" {
+    let l = up()
+    let now: u64 = 0
+    for wait in [1u64, 2, 4, 8, 8] {
+        let _ = l.on(now, .Closed { gen: l.gen })
+        assert dials(l.on(now + wait * 1000 - 1, .Tick)) == 0
+        now += wait * 1000
+        assert dials(l.on(now, .Tick)) == 1
+    }
+    let _ = l.on(now, .Connected { gen: l.gen })
+    let _ = l.on(now, .Bytes { gen: l.gen, data: wire("{\"t\":\"welcome\"}") })
+    let _ = l.on(now, .Closed { gen: l.gen })
+    assert dials(l.on(now + 1000, .Tick)) == 1
+}
+
+test "a_box_that_moved_is_looked_for_and_kept" {
+    let l = up()
+    let _ = l.on(0, .Closed { gen: l.gen })
+    let _ = l.on(1000, .Tick)
+    let orders = l.on(1000, .Closed { gen: l.gen })
+    let asked = false
+    for i in 0..orders.len() { if orders[i] is .Browse { id } { asked = id == "box7" } }
+    assert asked
+    let found = l.on(1500, .Found { id: "box7", host: "192.168.0.44", port: 27800 })
+    assert found[0] is .Keep { it } && it.host == "192.168.0.44"
+    assert dials(found) == 1
+    assert l.on(1500, .Found { id: "other", host: "192.168.0.45", port: 27800 }).is_empty()
+}
+
+test "a_box_that_does_not_answer_is_given_up_after_five_seconds" {
+    let l = Link.new()
+    let _ = l.on(0, .Open { to: known() })
+    assert !hangs_up(l.on(4000, .Tick))
+    assert hangs_up(l.on(5000, .Tick)) && l.phase == .Waiting
+}
+
+test "a_command_is_never_sent_twice" {
+    let l = up()
+    let (n, _) = l.ask(0, "next", "")
+    let _ = l.on(0, .Closed { gen: l.gen })
+    assert l.replies == [Reply { n, why: "lost" }]
+    let _ = l.on(1000, .Tick)
+    let _ = l.on(1000, .Connected { gen: l.gen })
+    assert said(l.on(1000, .Bytes { gen: l.gen, data: wire("{\"t\":\"welcome\"}") })).is_empty()
+}
+
+test "a_command_without_a_link_fails_at_once" {
+    let l = Link.new()
+    let (n, orders) = l.ask(0, "pause", "")
+    assert orders.is_empty() && l.replies == [Reply { n, why: "lost" }]
+}
+
+test "state_from_an_old_link_is_dropped" {
+    let l = up()
+    let old = l.gen
+    let _ = l.on(0, .Closed { gen: old })
+    let _ = l.on(1000, .Tick)
+    let _ = l.on(1000, .Bytes { gen: old, data: wire("{\"t\":\"state\",\"phase\":\"playing\"}") })
+    assert l.state.phase == .Idle && l.gen != old
+    let _ = l.on(1000, .Closed { gen: old })
+    assert l.phase == .Dialing
+}
+
+test "an_unknown_field_is_ignored" {
+    let l = up()
+    let _ = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"state\",\"later\":{\"a\":[1,{\"b\":2}]},\"phase\":\"failed\",\"why\":\"refused\",\"audio\":[{\"id\":2,\"lang\":\"tr\",\"name\":\"Türkçe\",\"on\":true,\"x\":1}],\"subs\":[]}") })
+    let _ = l.on(0, .Bytes { gen: l.gen, data: wire("{\"t\":\"something_new\"}") })
+    assert l.phase == .Up && l.state.phase == .Failed && l.state.why == "refused"
+    assert l.state.audio.len() == 1 && l.state.audio[0].id == 2 && l.state.audio[0].on
+}
+
+test "disconnecting_stays_disconnected_until_asked" {
+    let l = up()
+    assert hangs_up(l.on(0, .Leave))
+    assert l.phase == .Off && l.known.is_some() && l.state.phase == .Idle
+    assert dials(l.on(60000, .Tick)) == 0
+    assert dials(l.on(60000, .Join)) == 1
+}
+
+test "in_the_background_nothing_is_retried" {
+    let l = up()
+    assert hangs_up(l.on(0, .Sleep))
+    assert dials(l.on(60000, .Tick)) == 0
+    assert dials(l.on(60000, .Wake)) == 1
+    let _ = l.on(60000, .Leave)
+    let _ = l.on(60000, .Sleep)
+    assert dials(l.on(61000, .Wake)) == 0
+}

@@ -1,0 +1,125 @@
+#import "Keeper.h"
+#import "Lists.h"
+#import <QuartzCore/QuartzCore.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
+#include "list_store.h"
+#include "shell.h"
+
+/// A folder of the app's own. On the Mac the system's folders belong to all apps.
+static NSString *own_dir(NSSearchPathDirectory which) {
+    NSString *dir = NSSearchPathForDirectoriesInDomains(which, NSUserDomainMask, YES).firstObject;
+#if TARGET_OS_OSX
+    dir = [dir stringByAppendingPathComponent:@"ZIPTV"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+#endif
+    return dir;
+}
+NSString *keeper_caches(void) { return own_dir(NSCachesDirectory); }
+NSString *keeper_support(void) { return own_dir(NSApplicationSupportDirectory); }
+
+/// Numbers only: never a name or an address.
+void app_note(const uint8_t *line, size_t n) {
+    static NSFileHandle *log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSString *path = [keeper_caches() stringByAppendingPathComponent:@"app.log"];
+        [NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil];
+        log = [NSFileHandle fileHandleForWritingAtPath:path];
+    });
+    @synchronized(log) {
+        [log writeData:[NSData dataWithBytes:line length:n]];
+        [log writeData:[NSData dataWithBytes:"\n" length:1]];
+    }
+}
+void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, strlen(line.UTF8String)); }
+
+static void (^say)(int code, NSData *data);
+
+/// The list store has one owner: everything it does happens here, one after another.
+static dispatch_queue_t store(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ q = dispatch_queue_create("list", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0)); });
+    return q;
+}
+static NSString *list_dir(void) {
+    NSString *dir = [keeper_support() stringByAppendingPathComponent:@"list"];
+    [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+    return dir;
+}
+static void tell(int code, NSData *data) {
+    dispatch_async(dispatch_get_main_queue(), ^{ say(code, data); });
+}
+static void news(uint32_t verdict, uint64_t before, uint64_t now) {
+    NSMutableData *d = [NSMutableData dataWithBytes:&verdict length:4];
+    [d appendBytes:&before length:8];
+    [d appendBytes:&now length:8];
+    tell(APP_LIST_NEWS, d);
+}
+/// Hands the list in use to the screen. On the store's queue.
+static BOOL show_list(void) {
+    uint8_t payload[12];
+    const BOOL ready = app_list_ready(payload);
+    tell(ready ? APP_LIST_READY : APP_LIST_MISSING, ready ? [NSData dataWithBytes:payload length:sizeof payload] : nil);
+    if (ready) lists_tell_sha();
+    return ready;
+}
+static void accept_list(void) {
+    if (list_accept(list_dir().fileSystemRepresentation) != LIST_OK) { news(APP_UNREADABLE, 0, 0); return; }
+    show_list();
+}
+/// Judges a file and uses it when it is good; the file is removed. On the store's queue. True when it took its place.
+static BOOL take(NSString *file) {
+    struct list_offer o = { 0 };
+    const enum list_result r = list_offer(list_dir().fileSystemRepresentation, file.fileSystemRepresentation, &o);
+    [NSFileManager.defaultManager removeItemAtPath:file error:nil];
+    note([NSString stringWithFormat:@"APP offer result=%d verdict=%d", r, r == LIST_OK ? (int)o.verdict : -1]);
+    if (r != LIST_OK) news(APP_UNREADABLE, 0, 0);
+    else if (o.verdict == LIST_TAKE) { accept_list(); return YES; }
+    else news(o.verdict, o.before, o.now);
+    return NO;
+}
+
+NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure) {
+    __block NSString *why = @"io";
+    dispatch_sync(store(), ^{
+        struct list_offer o = { 0 };
+        const enum list_result r = list_arrived(list_dir().fileSystemRepresentation, file.fileSystemRepresentation, announced, &o);
+        [NSFileManager.defaultManager removeItemAtPath:file error:nil];
+        note([NSString stringWithFormat:@"APP arrived result=%d verdict=%d", r, r == LIST_OK ? (int)o.verdict : -1]);
+        if (r != LIST_OK) return;
+        why = o.verdict == LIST_EMPTY ? @"empty" : o.verdict == LIST_NOT_A_LIST ? @"not_a_list" : o.verdict == LIST_CUT ? @"cut" : o.verdict == LIST_TOO_BIG ? @"too_big" : @"";
+        if (o.verdict == LIST_TAKE || (o.verdict == LIST_ASK && sure)) accept_list();
+        else if (o.verdict == LIST_ASK) news(o.verdict, o.before, o.now);
+    });
+    return why;
+}
+void keeper_take(NSString *file) {
+    news(APP_TAKING, 0, 0);
+    dispatch_async(store(), ^{ take(file); });
+}
+void keeper_accept(void) { dispatch_async(store(), ^{ accept_list(); }); }
+void keeper_discard(void) { dispatch_async(store(), ^{ list_discard(list_dir().fileSystemRepresentation); }); }
+
+void keeper_open(void (^tell_screen)(int code, NSData *data), void (^done)(void)) {
+    say = tell_screen;
+    dispatch_async(store(), ^{
+        NSString *given = [keeper_caches() stringByAppendingPathComponent:@"list.m3u"];
+        const CFTimeInterval t0 = CACurrentMediaTime();
+        const enum list_result opened = list_open(list_dir().fileSystemRepresentation);
+        const BOOL offered = [NSFileManager.defaultManager fileExistsAtPath:given];
+        // The old list first: what is said about the new one comes after it.
+        BOOL ready = opened == LIST_OK && show_list();
+        if (offered) ready = take(given) || ready;
+        else if (!ready) show_list();
+        struct kinfo_proc me; size_t size = sizeof me;
+        if (!sysctl((int[]){ CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() }, 4, &me, &size, NULL, 0)) {
+            struct timeval now; gettimeofday(&now, NULL);
+            const struct timeval began = me.kp_proc.p_starttime;
+            note([NSString stringWithFormat:@"APP home since_start_ms=%ld", (now.tv_sec - began.tv_sec) * 1000L + (now.tv_usec - began.tv_usec) / 1000]);
+        }
+        note([NSString stringWithFormat:@"APP list opened=%d ready=%d ms=%.1f", opened, ready, (CACurrentMediaTime() - t0) * 1000]);
+        dispatch_async(dispatch_get_main_queue(), done);
+    });
+}

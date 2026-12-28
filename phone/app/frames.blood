@@ -1,0 +1,59 @@
+namespace phoneapp
+
+@derive(Copy)
+pub struct FrameReport { frames: u32, on_time: u32, worst_us: u32, work_us: u32, worst_work_us: u32 }
+
+/// 60 frames a second with a quarter to spare.
+const ON_TIME_NS: u64 = 20800000
+const FRAME_NS: u64 = 16700000
+
+@derive(Copy)
+/// Counts frame gaps while a test runs. A long gap also counts the frames it missed.
+pub struct Frames {
+    running: bool = false
+    last: u64 = 0
+    frames: u32 = 0
+    on_time: u32 = 0
+    worst_ns: u64 = 0
+    works: u64 = 0
+    work_ns: u64 = 0
+    worst_work_ns: u64 = 0
+}
+
+pub fn Frames.new() -> Frames { Frames {} }
+
+pub fn Frames.start(mut f: Frames) { f = Frames { running: true } }
+
+pub fn Frames.tick(mut f: Frames, now_ns: u64) {
+    if !f.running { return }
+    if f.last != 0 && now_ns > f.last {
+        let gap = now_ns - f.last
+        if gap <= ON_TIME_NS {
+            f.frames += 1
+            f.on_time += 1
+        } else {
+            // Rounded down: a 50 ms gap is two late frames.
+            f.frames += std.num.max<u64>(1, gap / FRAME_NS).to_u32()
+        }
+        f.worst_ns = std.num.max<u64>(f.worst_ns, gap)
+    }
+    f.last = now_ns
+}
+
+/// How long handling and drawing one frame took.
+pub fn Frames.work(mut f: Frames, ns: u64) {
+    if !f.running { return }
+    f.works += 1
+    f.work_ns += ns
+    f.worst_work_ns = std.num.max<u64>(f.worst_work_ns, ns)
+}
+
+pub fn Frames.report(f: Frames) -> FrameReport {
+    FrameReport {
+        frames: f.frames, on_time: f.on_time, worst_us: (f.worst_ns / 1000).to_u32(),
+        work_us: if f.works == 0 { 0 } else { (f.work_ns / f.works / 1000).to_u32() },
+        worst_work_us: (f.worst_work_ns / 1000).to_u32(),
+    }
+}
+
+pub fn Frames.stop(mut f: Frames) { f.running = false }

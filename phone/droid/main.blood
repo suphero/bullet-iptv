@@ -1,0 +1,150 @@
+/// The functions BloodView calls, all on the view's own render thread, and those of the shell.
+namespace phonedroid
+
+extern service Bridge { fn register(vm: u64) -> i32 = "blood_android_register_view"; }
+extern service Natives { fn register(vm: u64) -> i32 = "app_register"; }
+
+struct Screen { state: phoneapp.State, entry: ui.android.Editor }
+struct Root {
+    screen: Screen
+    surface: ui.android.Surface<phoneapp.Msg>
+    /// A screen reader runs, and what it reads.
+    reads: bool = false
+    tree: Vec<u8> = []
+}
+
+impl ui.App<phoneapp.Msg> for Screen {
+    fn draw(s: Self, mut v: ui.View<phoneapp.Msg>) {
+        phoneapp.screen(s.state, mut v) { mut v => s.entry.declare(mut v, "search", "Film, dizi ya da kanal ara", phoneapp.field_style()) }
+    }
+    fn on(mut s: Self, msg: phoneapp.Msg, mut cmds: ui.Cmds<phoneapp.Msg>) {
+        if phoneapp.asks_field(msg) { cmds.focus(phoneapp.search_id()) }
+        phoneapp.apply(mut s.state, msg)
+        if s.entry.value != s.state.query { s.entry.set(s.state.query.clone(), s.state.query.len(), s.state.query.len()) }
+    }
+}
+
+/// The back gesture arrives as this key while `REQ_BACK` is asked for.
+const ESCAPE: i32 = 27
+
+const FONTS: [str; 3] = ["fonts/HankenGrotesk-Regular.ttf", "fonts/HankenGrotesk-SemiBold.ttf", "fonts/BricolageGrotesque-Bold.ttf"]
+
+@export("JNI_OnLoad")
+pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge, Natives } {
+    let _ = reserved
+    if Natives.register(vm) < 0 { return -1 }
+    Bridge.register(vm)
+}
+
+@export("blood_android_open")
+pub fn open(snapshot: [u8]) -> u64 {
+    let _ = snapshot
+    let surface = ui.android.Surface.new<phoneapp.Msg>(4096, .Dark)
+    std.hot.box_new<Root>(Root { screen: Screen { state: phoneapp.State.new(), entry: ui.android.Editor { action: .Done } }, surface: move surface })
+}
+
+@export("blood_android_close")
+pub fn close(handle: u64) -> bool {
+    std.hot.box_drop<Root>(handle)
+    true
+}
+
+@export("blood_android_event")
+pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
+    let _ = reduce_motion
+    let r = std.hot.box_take<Root>(handle)
+    let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
+    let began = std.perf.now_ns()
+    r.screen.state.now = std.perf.now_ns() / 1000000
+    let id = phoneapp.search_id()
+    if r.screen.entry.receive(id, ev, text) {
+        phoneapp.apply(mut r.screen.state, .Query { text: r.screen.entry.value.clone() })
+        r.surface.inner.window.invalidate()
+    } else if kind == ui.engine.EV_KEY && a == ESCAPE && r.screen.state.can_go_back() {
+        phoneapp.apply(mut r.screen.state, .Back)
+        r.surface.inner.window.invalidate()
+    } else if kind == ui.android.EV_EXTERNAL {
+        provide { ui.WindowHost } { phoneapp.external(mut r.screen.state, a, text, handle) }
+        provide { phoneapp.Shell } { r.screen.state.flush() }
+        r.surface.inner.window.invalidate()
+    } else if kind == ui.android.EV_ACCESS {
+        r.reads = r.surface.reader_enabled(ev)
+        r.tree = []
+    } else if kind == ui.android.EV_ACCESS_ACTION {
+        if !r.surface.scroll_page(ev) && mods == ui.android.SET_TEXT && ui.engine.a11y_event_id(ev) == id {
+            phoneapp.apply(mut r.screen.state, .Query { text: std.text.from_utf8_slice(text) catch { std.Malformed => "" } })
+        }
+        r.surface.inner.window.invalidate()
+    } else if kind == ui.android.EV_EDGES {
+        if ui.android.Edges.decode(text) is .Some(e) {
+            let i = e.combined()
+            r.screen.state.set_edges(ui.Insets { left: i.left, top: i.top, right: i.right, bottom: i.bottom })
+            r.surface.inner.window.invalidate()
+        }
+    } else {
+        let caught = r.screen.state.sense(ev)
+        ui.android.route(mut r.surface.inner.window, mut r.screen, ev)
+        if caught { ui.android.route(mut r.surface.inner.window, mut r.screen, ui.engine.HostEvent { kind: ui.engine.EV_BLUR, mods: 0, a: 0, b: 0, t_ns: now_ns }) }
+        if kind == ui.engine.EV_SCROLL { r.surface.inner.window.invalidate() }
+    }
+    if kind == ui.engine.EV_TICK || kind == ui.engine.EV_RESIZE {
+        let more = false
+        provide { phoneapp.Shell } {
+            if kind == ui.engine.EV_TICK { more = r.screen.state.step(now_ns) }
+            r.screen.state.fetch()
+        }
+        if more { r.surface.inner.window.invalidate() }
+        provide { ui.WindowHost } {
+            r.screen.state.dress(handle, FONTS)
+            r.surface.step(r.screen, handle)
+            let _ = r.surface.overlay(id)
+            r.surface.show(handle)
+            if r.reads { r.tree = r.surface.project_reader([]) }
+        }
+        if more { r.surface.inner.window.invalidate() }
+        if kind == ui.engine.EV_TICK { r.screen.state.frames.work(std.perf.now_ns() - began) }
+    }
+    let reply = r.surface.requests(if r.surface.inner.window.focused() == id { 1 } else { 0 }, false)
+    let back = if r.screen.state.can_go_back() { ui.android.REQ_BACK } else { 0 }
+    std.hot.box_put<Root>(handle, move r)
+    reply | back
+}
+
+@export("blood_android_editor")
+pub fn editor(handle: u64, mut out: [u8]) -> u64 {
+    let r = std.hot.box_take<Root>(handle)
+    let n = r.screen.entry.write(r.surface, phoneapp.search_id(), mut out)
+    std.hot.box_put<Root>(handle, move r)
+    n
+}
+
+/// What TalkBack reads, as of the last picture; empty while no screen reader runs.
+@export("blood_android_reader")
+pub fn reader(handle: u64, mut out: [u8]) -> u64 {
+    let r = std.hot.box_take<Root>(handle)
+    let n = r.tree.len()
+    if n <= out.len() { for i in 0..n { out[i] = r.tree[i] } }
+    std.hot.box_put<Root>(handle, move r)
+    n
+}
+
+@export("blood_android_snapshot")
+pub fn snapshot(handle: u64, mut out: [u8]) -> u64 {
+    let _ = (handle, out.len())
+    0
+}
+
+/// How much larger the screen is drawn for the system's letters. Asked before there is a screen.
+@export("app_zoom")
+pub fn c_zoom(percent: u32, side: f32) -> f32 { phoneapp.zoom(percent, side) }
+
+@export("app_catalog")
+pub fn catalog(index: [u8], source_len: u64) -> u64 { phoneapp.boxed_list(index, source_len) }
+
+// list_store.c calls these three; exports of the list's own package are not roots here.
+@export("liste_index")
+pub fn c_index(src: [u8], mut out: [u8]) -> u64 { liste.index_into(src, mut out) }
+@export("liste_count")
+pub fn c_count(index: [u8], source_len: u64) -> u64 { liste.count_in(index, source_len) }
+@export("liste_judge")
+pub fn c_judge(before: u64, index: [u8], source_len: u64) -> u32 { liste.verdict_code(before, index, source_len) }
