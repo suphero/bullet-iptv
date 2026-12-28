@@ -188,15 +188,16 @@ static bool file_begins(int c, const char *kind, bool part, long long a, long lo
 static bool gone(int c) { uint8_t b; const ssize_t r = recv(c, &b, 1, MSG_PEEK | MSG_DONTWAIT); return !r || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR); }
 /// The film as it is. What is kept of it goes to anybody; the line to the provider belongs to the latest who needs it.
 static void serve_whole(int c, struct show *s, const char *range, bool asks) { // under the lock, which it gives up meanwhile
-    enum { SOME = 1 << 16, PATIENCE = 40 }; const long long size = repack_size(s->r); long long a, z; const bool part = wanted(range, size, &a, &z);
+    enum { SOME = 1 << 16, PATIENCE = 40 }; size_t held = 0; const long long size = repack_size(s->r); long long a, z; const bool part = wanted(range, size, &a, &z);
     pthread_mutex_unlock(&lock); if (a < 0 || a > z) answer(c, 416, "text/plain", "", 0);
-    uint8_t *b = NULL; bool on = a >= 0 && a <= z && file_begins(c, "video/x-mkv", part, a, z, size) && !asks && (b = malloc(SOME));
+    uint8_t *b = NULL; bool on = a >= 0 && a <= z && file_begins(c, "video/x-mkv", part, a, z, size) && !asks && (b = malloc(2 * SOME));
     const struct timeval t = {.tv_sec = 240}; setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t); // as in serve_flow
     int mine = 0, tries = 0; time_t since = 0; pthread_mutex_lock(&lock);
     while (on && a <= z && s->state == SERVE_READY && !atomic_load(&s->stop) && (!mine || s->flows == mine)) {
-        s->raws++; pthread_mutex_unlock(&lock); const int n = repack_read(s->r, mine ? mine : -2, a, b, z - a + 1 < SOME ? (int)(z - a + 1) : SOME);
+        s->raws++; pthread_mutex_unlock(&lock); const int n = repack_read(s->r, mine ? mine : -2, a, b + held, z - a + 1 < SOME ? (int)(z - a + 1) : SOME);
+        size_t ready = 0; if (n > 0) { a += n; held += (size_t)n; ready = repack_clean(s->r, b, held, a > z); }
         pthread_mutex_lock(&lock); s->raws--; pthread_cond_broadcast(&news);
-        if (n > 0) { tries = 0; pthread_mutex_unlock(&lock); on = all(c, b, (size_t)n); pthread_mutex_lock(&lock); a += n; continue; }
+        if (n > 0) { tries = 0; pthread_mutex_unlock(&lock); on = all(c, b, ready); memmove(b, b + ready, held -= ready); pthread_mutex_lock(&lock); continue; }
         if (!mine) { mine = ++s->flows; s->from = 0; repack_turn(s->r, mine); pthread_cond_broadcast(&news); continue; }
         struct timespec end; clock_gettime(CLOCK_REALTIME, &end); if (!tries++) since = end.tv_sec; else if (end.tv_sec - since > PATIENCE) break;
         end.tv_sec += tries < 5 ? tries : 5; while (s->flows == mine && !atomic_load(&s->stop) && !gone(c) && pthread_cond_timedwait(&news, &lock, &end) != ETIMEDOUT) {} // the provider is not asked again at once

@@ -133,10 +133,21 @@ static void a_channel_comes_piece_by_piece(void) {
     r = open_ok("live.ts"); struct seen t = pieces(r, 0, 99); assert(t.video == look(at("live.ts")).video && t.ordered && t.audio_codec == AV_CODEC_ID_AAC); repack_close(r);
 }
 static void stop_ends_a_wait(void) { atomic_bool stop = true; char why[24]; assert(!repack_open("http://10.255.255.1/x", "t", BEST, &stop, why)); }
+// However the bytes are cut, the words come out the same.
+static void words_are_cleaned_in_any_portions(void) {
+    char why[24]; struct repack *r = repack_open(at("one.mkv"), "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true}, &no, why); assert(r && repack_whole(r)); const long long size = repack_size(r);
+    uint8_t *all = malloc((size_t)size), *out = malloc((size_t)size), *b = malloc(9000); long long n = 0; int k; while (n < size && (k = repack_read(r, -1, n, all + n, 1 << 16)) > 0) n += k; assert(n == size);
+    const int cuts[] = {1, 7, 13, 4999}; uint8_t *first = NULL;
+    for (int i = 0; i < 4; i++) {
+        size_t held = 0, done = 0; for (long long a = 0; a < size;) { const size_t m = size - a < cuts[i] ? (size_t)(size - a) : (size_t)cuts[i]; memcpy(b + held, all + a, m); held += m; a += (long long)m; assert(held < 9000); const size_t g = repack_clean(r, b, held, a == size); memcpy(out + done, b, g); done += g; memmove(b, b + g, held -= g); }
+        assert(done == (size_t)size && !held && !memmem(out, done, "{\\an8}", 6)); if (!first) { first = malloc(done); memcpy(first, out, done); } else assert(!memcmp(first, out, done));
+    }
+    free(first); free(all); free(out); free(b); repack_close(r);
+}
 int main(int c, char **v) {
     dir = v[1]; av_log_set_level(c > 2 ? AV_LOG_WARNING : AV_LOG_QUIET);
     mkv_h264_aac_copies_the_picture(); sound_becomes_aac("ac3.mkv"); sound_becomes_aac("eac3.mkv"); sound_becomes_aac("mp2.mkv"); sound_becomes_aac("ac351.mkv"); sound_becomes_aac("ac3.mp4");
-    a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
+    words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
     a_channel_comes_piece_by_piece(); stop_ends_a_wait();
-    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 27 ok, at most %ld MB\n", u.ru_maxrss >> 20);
+    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 28 ok, at most %ld MB\n", u.ru_maxrss >> 20);
 }

@@ -28,6 +28,9 @@ bool repack_whole(const struct repack *r);
 long long repack_size(const struct repack *r);
 int repack_read(struct repack *r, int turn, long long at, uint8_t *to, int most);
 void repack_turn(struct repack *r, int turn);
+/// Takes commands like {\an8} out of the words in the `n` bytes, which a TV would show, and leaves as much empty space behind them.
+/// How many bytes are ready: words that are not whole yet wait for more, unless these are the `last`.
+size_t repack_clean(const struct repack *r, uint8_t *b, size_t n, bool last);
 /// The part that goes before every piece.
 int repack_head(struct repack *r, struct repack_buf *out);
 /// 1: a piece, `seconds` long. 0: the end. -1: failed. Any order when repack_count is known; the next one is the cheapest.

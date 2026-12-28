@@ -28,7 +28,7 @@ struct picture { AVCodecContext *dec, *enc; struct SwsContext *sws; AVFrame *in,
 struct cue { double from, to; char *text; bool own; }; // own: its own piece has it // on the source's own clock, ready for WebVTT
 struct repack {
     char *url, *agent, lang[8]; double shift, shift_before, latest; bool timed, live; AVCodecParameters *first[3]; int sound, words, w; /* the chosen subtitle's stream, or -1 */ struct cue *cues; int cue_n, cue_cap; const atomic_bool *stop;
-    struct source *src; AVIOContext *io; bool list; /* a list of other addresses: libav opens those */ bool tv, able, whole; struct { int64_t at; uint8_t is; } marks[64]; int mark_n;
+    struct source *src; AVIOContext *io; bool list; /* a list of other addresses: libav opens those */ bool tv, able, whole; struct { int64_t at; uint8_t is; } marks[64]; int mark_n; uint8_t words_track; /* its number in the file, with the length bit */
     AVFormatContext *in, *mux; int v, a; bool copy_sound;
     struct repack_buf head, *to; bool no_room;
     double *starts, end, base; int count, next; bool based;
@@ -512,11 +512,12 @@ static bool only_chosen(struct repack *r, const uint8_t *b, size_t n) {
         const size_t from = i; if (!element(b, end, &i, &id, &size) || size > end - i) return false;
         const size_t to = i + size; if (id == 0xBF) { if (!mark(r, from, 0xEC)) return false; } // a sum over all of it, which would be wrong now
         if (id != 0xAE) { i = to; continue; }
-        unsigned kind = 0; size_t shown = 0;
+        unsigned kind = 0; size_t shown = 0; uint8_t number = 0;
         while (i < to) {
             const size_t sub = i; if (!element(b, to, &i, &id, &size) || size > to - i) return false;
             if (id == 0x83 && size == 1) kind = b[i];
             if (id == 0x88 && size == 1) shown = i;
+            if (id == 0xD7 && size == 1 && b[i] < 127) number = (uint8_t)(0x80 | b[i]);
             if (id == 0xBF && !mark(r, sub, 0xEC)) return false;
             i += size;
         }
@@ -524,7 +525,7 @@ static bool only_chosen(struct repack *r, const uint8_t *b, size_t n) {
         const enum AVMediaType want = kind == 1 ? AVMEDIA_TYPE_VIDEO : kind == 2 ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_SUBTITLE; const int k = (int)track++;
         if (k >= (int)r->in->nb_streams || r->in->streams[k]->codecpar->codec_type != want) return false; // libav counts them the same way
         if (k != r->v && k != r->a && k != r->w) { if (!mark(r, from, 0xEC)) return false; }
-        else if (shown && b[shown] != 1 && !mark(r, shown, 1)) return false;
+        else { if (shown && b[shown] != 1 && !mark(r, shown, 1)) return false; if (k == r->w) r->words_track = number; }
     }
     return (int)track > r->v && (int)track > r->a && (int)track > r->w;
 }
@@ -544,6 +545,34 @@ void repack_turn(struct repack *r, int turn) { if (r->src) source_turn(r->src, t
 int repack_read(struct repack *r, int turn, long long at, uint8_t *to, int most) {
     const int n = source_read(r->src, turn, at, to, most);
     for (int i = 0; i < r->mark_n && n > 0; i++) if (r->marks[i].at >= at && r->marks[i].at < at + n) to[r->marks[i].at - at] = r->marks[i].is;
+    return n;
+}
+enum { WORDS_MOST = 4000 };
+/// The words that begin at b[0] with their element: how long all of it is and where the text begins. 0: something else. -1: it goes on after `n`.
+static int words_at(const struct repack *r, const uint8_t *b, size_t n, size_t *text) {
+    size_t i = 0; uint32_t id; uint64_t size; if (n < 12 && n > 0) { if (n > 1 && b[1] < 0x40) return 0; return -1; }
+    if (!element(b, n, &i, &id, &size) || size < 5 || size > WORDS_MOST || b[i] != r->words_track || b[i + 3] & 0x7F) return 0;
+    const size_t all = i + size, have = all < n ? all : n; *text = i + 4;
+    for (size_t k = *text; k < have; k++) if (b[k] < 32 && b[k] != '\n' && b[k] != '\r' && b[k] != '\t') return 0;
+    if (all > n) return -1;
+    return is_utf8((const char *)b + *text, all - *text) ? (int)all : 0;
+}
+size_t repack_clean(const struct repack *r, uint8_t *b, size_t n, bool last) {
+    for (size_t i = 0; r->words_track && i < n; i++) {
+        const size_t left = n - i; if (b[i] == 0x1F && left < 14 && !last && !memcmp(b + i, "\x1F\x43\xB6\x75", left < 4 ? left : 4)) return i;
+        if (b[i] == 0x1F && left >= 14 && !memcmp(b + i, "\x1F\x43\xB6\x75", 4)) { size_t k = i; uint32_t id; uint64_t size; if (element(b, n, &k, &id, &size) && k + 1 < n && b[k] == 0xBF && b[k + 1] == 0x84) b[k] = 0xEC; } // the sum over a part of the film
+        if (b[i] != 0xA1 && b[i] != 0xA3) continue;
+        size_t text; const int all = words_at(r, b + i, n - i, &text); if (!all) continue;
+        if (all < 0) { if (last) continue; return i; }
+        uint8_t *t = b + i + text; const size_t had = (size_t)all - text; size_t k = 0;
+        for (size_t j = 0; j < had; j++) { const uint8_t *e = t[j] == '{' && j + 1 < had && t[j + 1] == '\\' ? memchr(t + j, '}', had - j) : NULL; if (e) j = (size_t)(e - t); else t[k++] = t[j]; }
+        if (!k && had) t[k++] = ' ';
+        const size_t less = had - k; if (less < 2) { i += (size_t)all - 1; continue; } // a command has four letters at least
+        const size_t wide = text - 5; uint64_t size = 4 + k; for (size_t w = wide; w--; size >>= 8) b[i + 1 + w] = (uint8_t)size;
+        b[i + 1] |= (uint8_t)(0x80 >> (wide - 1));
+        uint8_t *v = t + k; v[0] = 0xEC; if (less < 129) v[1] = (uint8_t)(0x80 | (less - 2)); else { v[1] = (uint8_t)(0x40 | (less - 3) >> 8); v[2] = (uint8_t)(less - 3); }
+        i += (size_t)all - 1;
+    }
     return n;
 }
 

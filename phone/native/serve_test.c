@@ -130,21 +130,32 @@ static void a_new_flow_ends_the_old(void) {
     int small = 4096; setsockopt(s, SOL_SOCKET, SO_RCVBUF, &small, sizeof small); assert(!connect(s, (void *)&a, sizeof a)); char r[400]; const int k = snprintf(r, sizeof r, "GET %s HTTP/1.1\r\n\r\n", q); send(s, r, k, 0); usleep(200000); // reads nothing
     char u[128]; sibling(p, "16000.mkv", u); assert(get(u, NULL, &c) > 100000); size_t n = 0; static char z[65536]; ssize_t w; while ((w = recv(s, z, sizeof z, 0)) > 0) n += w; close(s); assert(n < 4000000);
 }
+/// What stands in a film: a sum over its picture, and its words one after another.
+static uint64_t inside(const char *file, int words, char out[400]) {
+    AVFormatContext *in = NULL; assert(!avformat_open_input(&in, file, NULL, NULL)); AVPacket *p = av_packet_alloc(); uint64_t sum = 0; *out = 0;
+    while (av_read_frame(in, p) >= 0) { if (!p->stream_index) for (int i = 0; i < p->size; i++) sum = sum * 31 + p->data[i]; else if (p->stream_index == words) snprintf(out + strlen(out), 400 - strlen(out), "%.*s|", p->size, p->data); av_packet_unref(p); }
+    av_packet_free(&p); avformat_close_input(&in); return sum;
+}
 static void a_tv_gets_a_film_with_its_words_as_it_is(void) {
     char u[512], p[96], q[128], *b, *is; int c; bool l; char w[24]; size_t h; snprintf(u, sizeof u, "%s/many.mkv", dir); FILE *f = fopen(u, "rb"); fseek(f, 0, SEEK_END); const size_t size = (size_t)ftell(f); rewind(f); is = malloc(size); assert(fread(is, 1, size, f) == size); fclose(f);
     serve_play(u, "t", (struct repack_want){"tur", 2, REPACK_BEST, false, true}, p); sibling(p, "film.mkv", q);
     ask("HEAD", q, NULL, &c); char want[60]; snprintf(want, sizeof want, "Content-Length: %zu\r\n", size); assert(c == 200 && strstr(top, want) && strstr(top, "video/x-mkv"));
     struct repack_buf t = {0}; assert(serve_tracks(&t)); assert(memmem(t.p, t.n, "a\t2\tfre\t\t1", 10) && memmem(t.p, t.n, "s\t3\teng\t\t0", 10) && memmem(t.p, t.n, "s\t4\ttur\t\t1", 10)); free(t.p);
-    assert(get(q, &b, &c) == size && c == 200); size_t other = 0; for (size_t i = 0; i < size; i++) other += b[i] != is[i]; assert(other > 1 && other < 9);
+    assert(get(q, &b, &c) == size && c == 200); size_t other = 0; for (size_t i = 0; i < size; i++) other += b[i] != is[i]; assert(other > 1 && other < 199);
     snprintf(u, sizeof u, "%s/got.mkv", dir); f = fopen(u, "wb"); fwrite(b, 1, size, f); fclose(f); AVFormatContext *in = NULL; assert(!avformat_open_input(&in, u, NULL, NULL) && in->nb_streams == 3);
     assert(in->streams[1]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !strcmp(av_dict_get(in->streams[1]->metadata, "language", NULL, 0)->value, "fre") && !strcmp(av_dict_get(in->streams[2]->metadata, "language", NULL, 0)->value, "tur") && in->streams[2]->disposition & AV_DISPOSITION_DEFAULT); avformat_close_input(&in);
-    char *e; snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size / 2); assert(get(q, &e, &c) == size - size / 2 && c == 206 && !memcmp(e, is + size / 2, size - size / 2)); free(e); snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size); get(q, NULL, &c); assert(c == 416); more[0] = 0;
+    char *e; snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size / 2); assert(get(q, &e, &c) == size - size / 2 && c == 206 && !memcmp(e, b + size / 2, size - size / 2)); free(e); snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size); get(q, NULL, &c); assert(c == 416); more[0] = 0;
     serve_now(w, &l, &h); assert(!h); // no pieces were made for it
     sibling(p, "8000.ts", q); assert(get(q, &e, &c) > 1000000 && c == 200 && e[0] == 0x47); free(e); free(b); free(is); // the old way still goes
     play("many.mkv", p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); snprintf(u, sizeof u, "%s/many.mkv", dir); serve_play(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_NONE, false, true}, p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); t = (struct repack_buf){0}; assert(!serve_tracks(&t) && memmem(t.p, t.n, "s\t4\ttur\t\t0", 10)); free(t.p);
 }
+static void a_tv_gets_words_without_commands(void) {
+    char from[512], to[512], p[96], q[128], was[400], got[400], *b; int c; snprintf(from, sizeof from, "%s/one.mkv", dir); snprintf(to, sizeof to, "%s/one_got.mkv", dir);
+    serve_play(from, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true}, p); sibling(p, "film.mkv", q); const size_t n = get(q, &b, &c); assert(c == 200); FILE *f = fopen(to, "wb"); fwrite(b, 1, n, f); fclose(f); free(b);
+    const uint64_t picture = inside(from, 2, was); assert(picture && !strcmp(was, "<i>Şu</i> <çok> iyi\n{\\an8}iki satır & bir|ğüöı|son|")); assert(inside(to, 2, got) == picture && !strcmp(got, "<i>Şu</i> <çok> iyi\niki satır & bir|ğüöı|son|"));
+}
 int main(int c, char **v) {
     (void)c; dir = v[1]; port = serve_start("127.0.0.1"); assert(port);
-    words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_new_flow_ends_the_old(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing();
-    puts("serve: 19 ok");
+    words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_tv_gets_words_without_commands(); a_new_flow_ends_the_old(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing();
+    puts("serve: 20 ok");
 }
