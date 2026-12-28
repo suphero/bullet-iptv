@@ -4,7 +4,7 @@ configFiles: { Debug: ../ios/local.xcconfig, Release: ../ios/local.xcconfig }
 packages:
   MPVKit: { url: "https://github.com/mpvkit/MPVKit.git", exactVersion: 1.1.1 }
 targets:
-  ZIPTV:
+  BulletIPTV:
     type: application
     platform: macOS
     sources:
@@ -32,9 +32,9 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: ZIPTV
+        CFBundleDisplayName: Bullet IPTV
         CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "2"
+        CFBundleVersion: "3"
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, tr]
         ATSApplicationFontsPath: .

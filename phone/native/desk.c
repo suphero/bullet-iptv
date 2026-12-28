@@ -34,7 +34,7 @@ static void *work(void *arg) {
         if (o && !o->url) { serve_stop(); open = false; tell(o->turn, "dropped"); }
         else if (o) {
             char mine[INET_ADDRSTRLEN], path[96] = ""; turn = o->turn; said = false; flows = 0;
-            const int port = own_address(who, mine) ? serve_start(who) : 0; if (port) serve_play(o->url, "ZIPTV", (struct repack_want){"tur", o->sound, o->words, o->live}, path);
+            const int port = own_address(who, mine) ? serve_start(who) : 0; if (port) serve_play(o->url, "Bullet IPTV", (struct repack_want){"tur", o->sound, o->words, o->live}, path);
             open = path[0]; if (open) snprintf(at, sizeof at, "served\nhttp://%s:%d%.*s", mine, port, (int)(strrchr(path, '/') + 1 - path), path); else tell(turn, "broke\nunreachable");
         } else if (open) {
             char why[24], text[40]; bool live; size_t held; const enum serve_state s = serve_now(why, &live, &held);

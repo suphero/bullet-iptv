@@ -201,9 +201,9 @@ class CastService : Service() {
         Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("cast", "Chromecast", NotificationManager.IMPORTANCE_LOW))
         startForeground(2, Notification.Builder(this, "cast").setSmallIcon(R.drawable.mark).setContentTitle(Said.say("casting_to_chromecast")).build())
-        cpu = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ziptv:cast").apply { acquire() }
+        cpu = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bullet:cast").apply { acquire() }
         @Suppress("DEPRECATION")
-        wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "ziptv:cast").apply { acquire() }
+        wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "bullet:cast").apply { acquire() }
     }
     override fun onStartCommand(i: Intent?, flags: Int, id: Int) = START_NOT_STICKY
     /** Swiped away among the recent apps. */

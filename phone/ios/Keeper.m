@@ -10,7 +10,10 @@
 static NSString *own_dir(NSSearchPathDirectory which) {
     NSString *dir = NSSearchPathForDirectoriesInDomains(which, NSUserDomainMask, YES).firstObject;
 #if TARGET_OS_OSX
-    dir = [dir stringByAppendingPathComponent:@"ZIPTV"];
+    // The app had another name before: what it kept comes along.
+    NSString *before = [dir stringByAppendingPathComponent:@"ZIPTV"];
+    dir = [dir stringByAppendingPathComponent:@"Bullet IPTV"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:dir]) [NSFileManager.defaultManager moveItemAtPath:before toPath:dir error:nil];
     [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
 #endif
     return dir;

@@ -12,7 +12,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: ZIPTV
+        CFBundleDisplayName: Bullet IPTV
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
@@ -66,7 +66,7 @@ targets:
     info:
       path: remote/Info.plist
       properties:
-        CFBundleDisplayName: ZIPTV
+        CFBundleDisplayName: Bullet IPTV
         CFBundleDevelopmentRegion: en
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
     settings:

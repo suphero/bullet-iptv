@@ -7,7 +7,7 @@ export ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358
 LIST=${LIST:-$(ls ../*.m3u | head -1)}
 what=$1 on=$2
 case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos;; sim) D=$SIM; T=sim; SDKN=iphonesimulator;; esac
-MAC=macos/DerivedData/Build/Products/Release/ZIPTV.app
+MAC=macos/DerivedData/Build/Products/Release/BulletIPTV.app
 [ $what = build ] && python3 -I ../tools/words.py
 case $what:$on in
 build:android|build:emu)
@@ -27,11 +27,11 @@ build:mac)
     mkdir -p macos/lib; blood build phoneapple --emit staticlib --target maccatalyst-arm64 -o macos/lib/catalyst.a
     python3 -I ../tools/macplatform.py macos/lib/catalyst.a macos/lib/mac.a
     cd macos; xcodegen generate -q
-    xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme ZIPTV -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
-install:mac) rm -rf /Applications/ZIPTV.app; ditto $MAC /Applications/ZIPTV.app;;
-push-list:mac) mkdir -p ~/Library/Caches/ZIPTV; cp "$LIST" ~/Library/Caches/ZIPTV/list.m3u; echo pushed;;
+    xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme BulletIPTV -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
+install:mac) rm -rf "/Applications/Bullet IPTV.app"; ditto $MAC "/Applications/Bullet IPTV.app";;
+push-list:mac) mkdir -p ~/"Library/Caches/Bullet IPTV"; cp "$LIST" ~/"Library/Caches/Bullet IPTV/list.m3u"; echo pushed;;
 launch:mac) open -n $MAC --args "${@:3}";;
-log:mac) cat ~/Library/Caches/ZIPTV/app.log;;
+log:mac) cat ~/"Library/Caches/Bullet IPTV/app.log";;
 install:android|install:emu) $ADB -s $D install -r android/app/build/outputs/apk/release/app-release.apk | tail -1;;
 install:ios) xcrun devicectl -q device install app --device $D ios/DerivedData-ios/Build/Products/Release-iphoneos/Iptv.app;;
 install:sim) xcrun simctl install $D ios/DerivedData-sim/Build/Products/Release-iphonesimulator/Iptv.app;;

@@ -1,6 +1,6 @@
 # Third-party notices
 
-ZIPTV itself is under the GNU General Public License, version 3 (see [LICENSE](LICENSE)). The parts below are by others and keep their own licences.
+Bullet IPTV itself is under the GNU General Public License, version 3 (see [LICENSE](LICENSE)). The parts below are by others and keep their own licences.
 
 ## In this repository
 

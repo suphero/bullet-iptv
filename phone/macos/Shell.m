@@ -139,7 +139,7 @@ static void measure(void) {
     self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1180, 760)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskFullSizeContentView
         backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = @"ZIPTV";
+    self.window.title = @"Bullet IPTV";
     self.window.titleVisibility = NSWindowTitleHidden;
     self.window.titlebarAppearsTransparent = YES;
     self.window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];

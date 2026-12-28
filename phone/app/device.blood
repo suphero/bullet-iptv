@@ -220,7 +220,7 @@ fn State.trouble_text(s: State) -> str {
     if s.mac { // it has no camera, a phone gives it a link
         return match s.link.trouble {
             .None => ""
-            .WrongCode => s.say("the_copied_text_is_not_a_ziptv")
+            .WrongCode => s.say("the_copied_text_is_not_a_bullet")
             .OldCode => s.say("the_link_has_expired_or_was_already")
             .NoAnswer => s.say("pairing_no_answer_mac")
             .Unpaired => s.say("pairing_gone_mac")
@@ -282,7 +282,7 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
             if s.link.pairing.is_some() { v.text("pairing", s.say("pairing"), quiet) }
             else {
                 button(mut v, "scan", if s.mac { s.say("paste_the_link") } else if s.link.known.is_some() { s.say("pair_another_box") } else { s.say("scan_the_code_on_the_tv") }, s.link.known.is_none(), .Scan)
-                if s.link.known.is_none() { v.text("how", if s.mac { s.say("in_ziptv_on_your_phone_tap_the") } else { s.say("open_ziptv_on_the_mi_box_its") }, quiet) }
+                if s.link.known.is_none() { v.text("how", if s.mac { s.say("in_bullet_on_your_phone_tap_the") } else { s.say("open_bullet_on_the_mi_box_its") }, quiet) }
             }
         }
     }

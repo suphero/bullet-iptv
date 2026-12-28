@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Draws ZIPTV's icons for the iPhone, the Mac, the Android apps and the TV's banner. Needs Chrome and ffmpeg. Run from the repo's root."""
+"""Draws Bullet IPTV's icons for the iPhone, the Mac, the Android apps and the TV's banner. Needs Chrome and ffmpeg. Run from the repo's root."""
 import base64, json, pathlib, subprocess, tempfile
 
 GROUND, AMBER, INK = '#0F1E27', '#FFB547', '#F3F6F4'
-# A play sign cut into three rows of a list; the white one is the chosen channel. Drawn in a square of 1024.
-ROWS = (('M246 386V252A64 64 0 0 1 342 196.6L675.6 386Z', AMBER),
-        ('M246 430H753.1L800 456.6A64 64 0 0 1 800 567.4L753.1 594H246Z', INK),
-        ('M246 638H675.6L342 827.4A64 64 0 0 1 246 772Z', AMBER))
+# A play sign with a bullet leaving it. Drawn in a square of 1024.
+ROWS = (('M196 241.8A62 62 0 0 1 289.2 188.2L694.7 424H528.8A32.8 32.8 0 0 0 496 456.8V567.2A32.8 32.8 0 0 0 528.8 600H694.7L289.2 835.8A62 62 0 0 1 196 782.2Z', AMBER),
+        ('M540.5 448H643V576H540.5A20.5 20.5 0 0 1 520 555.5V468.5A20.5 20.5 0 0 1 540.5 448Z', INK),
+        ('M660.3 448H681C746.5 448 792.8 480 815.5 503A12.4 12.4 0 0 1 815.5 521C792.8 544 746.5 576 681 576H660.3Z', INK))
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 
@@ -61,4 +61,4 @@ for res in ('phone/android/app/src/main/res', 'box/app/src/main/res'):
     write(f'{res}/mipmap-anydpi/icon.xml', '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/icon_ground" />\n    <foreground android:drawable="@drawable/icon_front" />\n    <monochrome android:drawable="@drawable/icon_front" />\n</adaptive-icon>\n')
 
 font = base64.b64encode(pathlib.Path('phone/assets/fonts/BricolageGrotesque-Bold.ttf').read_bytes()).decode()
-png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:center;gap:14px;height:360px;color:{INK};font:700 118px B}}</style><div>{svg(190)}<span>ZIPTV</span></div>', 640, 360, 'box/app/src/main/res/drawable-xxxhdpi/banner.png')
+png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:center;gap:10px;height:360px;color:{INK};font:700 84px B;white-space:nowrap}}</style><div>{svg(150)}<span>Bullet IPTV</span></div>', 640, 360, 'box/app/src/main/res/drawable-xxxhdpi/banner.png')

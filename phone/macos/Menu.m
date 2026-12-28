@@ -9,7 +9,7 @@ static NSMenuItem *add(NSMenu *m, NSString *title, SEL what, NSString *key) { re
 
 NSMenu *app_menu(id target, SEL press, SEL search) {
     NSMenu *bar = [NSMenu new];
-    NSMenu *m = under(bar, @"ZIPTV");
+    NSMenu *m = under(bar, @"Bullet IPTV");
     add(m, words(@"menu.about"), @selector(orderFrontStandardAboutPanel:), @"");
     [m addItem:NSMenuItem.separatorItem];
     add(m, words(@"menu.hide"), @selector(hide:), @"h");

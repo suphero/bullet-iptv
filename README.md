@@ -1,12 +1,12 @@
-<img src="docs/images/icon.png" width="96" alt="ZIPTV logo">
+<img src="docs/images/icon.png" width="96" alt="Bullet IPTV logo">
 
-# ZIPTV
+# Bullet IPTV
 
 A fast player for large IPTV lists. You browse the list on an iPhone, an Android tablet or a Mac; the stream plays on that device or on a Mi Box connected to the TV.
 
 **This is a player only.** It contains no channels, movies or lists, and it does not say where to find any. You add your own M3U list from a file or from its address, and you are responsible for having the right to watch what is in it.
 
-The apps are in English and Turkish; more languages are [one file each](#languages). The apps are not in any store: you build and install them yourself. ZIPTV is not affiliated with Xiaomi, Google or Apple.
+The apps are in English and Turkish; more languages are [one file each](#languages). The apps are not in any store: you build and install them yourself. Bullet IPTV is not affiliated with Xiaomi, Google or Apple.
 
 ## What it does
 
@@ -83,4 +83,4 @@ M3U files, subscription addresses, device identifiers and signing information ar
 
 ## Licence
 
-Copyright (C) 2026 Harun Sokullu. ZIPTV is free software under the [GNU General Public License, version 3](LICENSE), without any warranty. Code and fonts by others keep their own licences, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Copyright (C) 2026 Harun Sokullu. Bullet IPTV is free software under the [GNU General Public License, version 3](LICENSE), without any warranty. Code and fonts by others keep their own licences, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

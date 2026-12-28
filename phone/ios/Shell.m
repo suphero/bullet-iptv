@@ -56,7 +56,7 @@ void share_text(NSString *text) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSURL *link = [NSURL URLWithString:text];
         if (!link || the_screen.presentedViewController) return;
-        // As a link it opens ZIPTV on a Mac that gets it over AirDrop; copied, it can be pasted there.
+        // As a link it opens Bullet IPTV on a Mac that gets it over AirDrop; copied, it can be pasted there.
         UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[ link ] applicationActivities:nil];
         sheet.popoverPresentationController.sourceView = the_screen.view;
         const CGSize s = the_screen.view.bounds.size;

@@ -9,7 +9,7 @@ int main(int c, char **v) {
         l[strcspn(l, "\n")] = 0; struct rusage u; getrusage(RUSAGE_SELF, &u);
         if (!strcmp(l, "drop")) { serve_drop(); puts("dropped"); }
         else if (!strcmp(l, "state")) { const int s = serve_now(w, &live, &held); printf("state %d %s live=%d held=%zu MB most=%ld MB\n", s, w, live, held >> 20, u.ru_maxrss >> 20); }
-        else { serve_play(l, "ZIPTV", "tur", p); printf("path %s\n", p); }
+        else { serve_play(l, "Bullet IPTV", "tur", p); printf("path %s\n", p); }
     }
     serve_stop(); return 0;
 }

@@ -57,7 +57,7 @@ void stage_awake(BOOL on) {
     static IOPMAssertionID held;
     if (on == (held != 0)) return;
     if (!on) { IOPMAssertionRelease(held); held = 0; }
-    else if (IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("ZIPTV: film"), &held) != kIOReturnSuccess) held = 0;
+    else if (IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep, kIOPMAssertionLevelOn, CFSTR("Bullet IPTV: film"), &held) != kIOReturnSuccess) held = 0;
 }
 void stage_watch(void (^left)(void (^)(void)), void (^back)(void), void (^quiet)(void)) {
     (void)quiet;
@@ -80,7 +80,7 @@ void stage_feed(BOOL on) {
     static uint32_t asked;
     const uint32_t mine = ++asked;
     if (on) {
-        if (!held && IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn, CFSTR("ZIPTV: Chromecast"), &held) != kIOReturnSuccess) held = 0;
+        if (!held && IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep, kIOPMAssertionLevelOn, CFSTR("Bullet IPTV: Chromecast"), &held) != kIOReturnSuccess) held = 0;
         return;
     }
     // The next episode may follow at once.
