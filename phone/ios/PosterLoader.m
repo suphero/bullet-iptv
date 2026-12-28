@@ -41,19 +41,24 @@ static NSURLSession *session(void) {
     return s;
 }
 
-/// Fills w x h from the middle of the picture, or shows it whole. False unless the file is whole.
-static BOOL draw(NSData *file, uint8_t *rgba, int W, int H, BOOL whole) {
+CGImageRef picture_open(NSData *file, int most) {
     CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)file, NULL);
-    if (!src) return NO;
+    if (!src) return NULL;
     CGImageRef img = NULL;
     if (CGImageSourceGetCount(src) > 0) {
         NSDictionary *o = @{ (id)kCGImageSourceCreateThumbnailFromImageAlways : @YES,
                              (id)kCGImageSourceCreateThumbnailWithTransform : @YES,
-                             (id)kCGImageSourceThumbnailMaxPixelSize : @(MAX(W, H) * 2) };
+                             (id)kCGImageSourceThumbnailMaxPixelSize : @(most) };
         img = CGImageSourceCreateThumbnailAtIndex(src, 0, (__bridge CFDictionaryRef)o);
         if (img && CGImageSourceGetStatusAtIndex(src, 0) != kCGImageStatusComplete) { CGImageRelease(img); img = NULL; }
     }
     CFRelease(src);
+    return img;
+}
+
+/// Fills w x h from the middle of the picture, or shows it whole. False unless the file is whole.
+static BOOL draw(NSData *file, uint8_t *rgba, int W, int H, BOOL whole) {
+    CGImageRef img = picture_open(file, MAX(W, H) * 2);
     if (!img) return NO;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(rgba, W, H, 8, W * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
@@ -70,22 +75,26 @@ static BOOL draw(NSData *file, uint8_t *rgba, int W, int H, BOOL whole) {
     return c != NULL;
 }
 
-static NSData *fetch(uint32_t rec, uint32_t version, NSURL *url) {
+NSData *picture_file(NSURL *url) {
+    if (!url) return nil;
     Fetch *f = [Fetch new];
-    if (url) {
-        f.body = [NSMutableData data];
-        f.done = dispatch_semaphore_create(0);
-        NSURLSessionDataTask *t = [session() dataTaskWithURL:url];
-        t.delegate = f;
-        [t resume];
-        dispatch_semaphore_wait(f.done, DISPATCH_TIME_FOREVER);
-    }
+    f.body = [NSMutableData data];
+    f.done = dispatch_semaphore_create(0);
+    NSURLSessionDataTask *t = [session() dataTaskWithURL:url];
+    t.delegate = f;
+    [t resume];
+    dispatch_semaphore_wait(f.done, DISPATCH_TIME_FOREVER);
+    return !f.error && f.status == 200 && f.body.length <= MAX_BYTES ? f.body : nil;
+}
+
+static NSData *fetch(uint32_t rec, uint32_t version, NSURL *url) {
+    NSData *file = picture_file(url);
     const int shape = rec >> 28 & 3, W = SHAPES[shape].w, H = SHAPES[shape].h;
     NSMutableData *out = [NSMutableData dataWithLength:12 + W * H * 4];
     uint8_t *b = out.mutableBytes;
     memcpy(b, &rec, 4);
     memcpy(b + 8, &version, 4);
-    if (url && !f.error && f.status == 200 && f.body.length <= MAX_BYTES && draw(f.body, b + 12, W, H, SHAPES[shape].whole)) {
+    if (file && draw(file, b + 12, W, H, SHAPES[shape].whole)) {
         uint16_t size[2] = { (uint16_t)W, (uint16_t)H };
         memcpy(b + 4, size, 4);
     } else out.length = 12;

@@ -142,7 +142,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
             FORGET -> out.execute { vault.put(null) }
             KEEP_HOUSE -> files.execute { try { house.startWrite().let { it.write(data); house.finishWrite(it) } } catch (_: IOException) { Log.w("APP", "house not kept") } }
             PLAYER -> { ticks(); main.post { MainActivity.own(gen, data) } }
-            in Cast.DIAL..Cast.FIND -> { ticks(); cast.order(op, gen, data) }
+            in Cast.DIAL..Cast.FIND, Cast.SLIDE -> { ticks(); cast.order(op, gen, data) }
             SPEAK -> Said.speak(String(data))
             SHARE -> main.post {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, String(data))

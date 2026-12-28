@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 384] = [
+const WORD_KEYS: [str; 387] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -291,6 +291,9 @@ const WORD_KEYS: [str; 384] = [
     "shows",
     "shows_n",
     "shows_n.one",
+    "slides_are_off",
+    "slides_are_on",
+    "slides_on_the_tv",
     "small",
     "sound",
     "sound_and_subtitles",
@@ -390,7 +393,7 @@ const WORD_KEYS: [str; 384] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 384] = [
+const WORDS: [[str; 2]; 387] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -678,6 +681,9 @@ const WORDS: [[str; 2]; 384] = [
     ["Shows", "Diziler"],
     ["{0} shows", "{0} dizi"],
     ["{0} show", "{0} dizi"],
+    ["Off: the Chromecast shows its own screen", "Kapalı: Chromecast kendi ekranını gösterir"],
+    ["On: the Chromecast shows what you watched last", "Açık: Chromecast'te son izlediklerin görünür"],
+    ["Slides on the TV", "TV'de slayt"],
     ["Small", "Küçük"],
     ["Sound", "Ses"],
     ["Sound and subtitles", "Ses ve altyazı"],

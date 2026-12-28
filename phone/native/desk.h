@@ -10,3 +10,5 @@ void desk_open(desk_says says);
 void desk_guest(const char *ip);
 /// "open\nADDRESS\nSOUND\nWORDS\nLIVE" (numbers as in repack_want, they may be left out) or "drop". Returns at once.
 void desk_order(uint32_t turn, const char *body, size_t n);
+/// A JPEG for the time between two streams, copied: "slide\nADDRESS" comes for `n`. The two latest are kept. While a stream is open, or without a guest, nothing comes.
+void desk_picture(uint32_t n, const uint8_t *jpeg, size_t size);

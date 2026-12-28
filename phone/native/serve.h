@@ -17,5 +17,7 @@ long long serve_length(long long *from, int *flow);
 bool serve_tracks(struct repack_buf *out);
 /// Closes the source and waits until it is closed.
 void serve_drop(void);
+/// Gives out a JPEG, of which it keeps a copy, and the one before it. False without memory.
+bool serve_picture(const uint8_t *jpeg, size_t n, char path[96]);
 /// The same, and stops listening.
 void serve_stop(void);

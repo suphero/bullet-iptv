@@ -57,9 +57,15 @@ fn State.use_cast(mut s: State, id: str) {
     s.close_pages()
     s.own_on(going)
     if going.is_none() {
-        s.cast_fresh()
-        for o in s.cast.warm(s.now) { s.orders.push(o.clone()) }
+        s.cast_warm()
     }
+}
+
+/// Its player is made ready, and shows pictures until something plays.
+fn State.cast_warm(mut s: State) {
+    s.cast_fresh()
+    s.cast.show(s.now, s.slides())
+    for o in s.cast.warm(s.now) { s.orders.push(o.clone()) }
 }
 
 /// What plays on this phone's player, here or on a Chromecast, and where it is.
@@ -96,9 +102,14 @@ fn State.leave_cast(mut s: State) {
     s.own_on(going)
 }
 
-/// A TV nothing is played on gets its own screen back.
+/// A TV nothing is played on shows pictures, or gets its own screen back.
 fn State.cast_rest(mut s: State) {
     if s.cast.phase == .Off || s.own.stage != .Shut || (s.own.then.is_some() && s.casting()) { return }
+    let pics = s.slides()
+    if !pics.is_empty() && s.cast.mine && s.cast.phase == .Up {
+        s.cast.show(s.now, move pics)
+        return
+    }
     for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
 }
 
@@ -149,5 +160,6 @@ fn State.served(mut s: State, turn: u32, body: str) {
     }
     else if f[0] == "from" && f.len() == 2 { s.cast_on(.From { turn, pos: std.num.parse_u64(f[1]) catch { _ => return } }) }
     else if f[0] == "broke" && f.len() == 2 { s.cast_on(.Broke { turn, why: f[1].clone() }) }
+    else if f[0] == "slide" && f.len() == 2 { s.cast_on(.Slid { n: turn, url: f[1].clone() }) }
     else if f[0] == "dropped" { s.cast_on(.Dropped { turn }) }
 }

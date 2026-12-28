@@ -406,5 +406,8 @@
   "privacy": "Privacy",
   "privacy_about": "The developer collects nothing",
   "licences": "Licences and source code",
-  "licences_about": "Free software under the GPL 3.0"
+  "licences_about": "Free software under the GPL 3.0",
+  "slides_on_the_tv": "Slides on the TV",
+  "slides_are_on": "On: the Chromecast shows what you watched last",
+  "slides_are_off": "Off: the Chromecast shows its own screen"
 }

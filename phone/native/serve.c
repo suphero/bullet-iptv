@@ -26,6 +26,7 @@ struct show {
 };
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t news = PTHREAD_COND_INITIALIZER;
 static struct show *now; static int door = -1, numbers, callers; static char secret[33]; static in_addr_t guest; static pthread_t porter;
+static struct { uint8_t *p; size_t n; int number; } pictures[2];
 
 // ---- under the lock
 static void let_go(struct piece *p) { if (p->old && !p->readers) { free(p->b.p); free(p->w.p); free(p); } }
@@ -122,6 +123,10 @@ static void serve_flow(int c, struct show *s, long long ms) { // under the lock,
 static void serve_one(int c, const char *path) {
     int number, used = 0; char name[24], ours[33]; pthread_mutex_lock(&lock); memcpy(ours, secret, sizeof ours); pthread_mutex_unlock(&lock); const size_t k = strlen(ours);
     if (path[0] != '/' || strncmp(path + 1, ours, k) || sscanf(path + 1 + k, "/%d/%23[a-z0-9.]%n", &number, name, &used) != 2 || path[1 + k + (size_t)used]) { answer(c, 404, "text/plain", "", 0); return; }
+    if (!number) {
+        int i; uint8_t *b = NULL; size_t n = 0; if (sscanf(name, "%d.jpg%n", &i, &used) == 1 && !name[used] && i > 0) { pthread_mutex_lock(&lock); const int at = i & 1; if (pictures[at].number == i && (b = malloc(pictures[at].n))) memcpy(b, pictures[at].p, n = pictures[at].n); pthread_mutex_unlock(&lock); }
+        answer(c, b ? 200 : 404, b ? "image/jpeg" : "text/plain", b, n); free(b); return;
+    }
     struct timespec end; clock_gettime(CLOCK_REALTIME, &end); end.tv_sec += 25;
     pthread_mutex_lock(&lock);
     struct show *s = now; if (!s || s->number != number) { pthread_mutex_unlock(&lock); answer(c, 404, "text/plain", "", 0); return; }
@@ -183,6 +188,10 @@ void serve_play(const char *url, const char *agent, struct repack_want want, cha
     pthread_mutex_lock(&lock); s->number = ++numbers; snprintf(path, 96, "/%s/%d/m.m3u8", secret, s->number); struct show *old = now; replace(s);
     if (!s->url || !s->agent || pthread_create(&s->worker, NULL, work, s)) { now = NULL; s->before = NULL; path[0] = 0; leave(s); pthread_mutex_unlock(&lock); if (old) { pthread_join(old->worker, NULL); pthread_mutex_lock(&lock); leave(old); pthread_mutex_unlock(&lock); } return; }
     pthread_mutex_unlock(&lock);
+}
+bool serve_picture(const uint8_t *jpeg, size_t n, char path[96]) {
+    static int count; uint8_t *b = malloc(n ? n : 1); if (!b) return false; memcpy(b, jpeg, n);
+    pthread_mutex_lock(&lock); const int i = ++count, at = i & 1; free(pictures[at].p); pictures[at].p = b; pictures[at].n = n; pictures[at].number = i; snprintf(path, 96, "/%s/0/%d.jpg", secret, i); pthread_mutex_unlock(&lock); return true;
 }
 enum serve_state serve_now(char why[24], bool *live, size_t *held) {
     pthread_mutex_lock(&lock); const struct show *s = now; const enum serve_state st = s ? s->state : SERVE_IDLE; *held = 0; *live = s && s->live; snprintf(why, 24, "%s", s ? s->why : "");

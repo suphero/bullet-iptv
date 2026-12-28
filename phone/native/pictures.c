@@ -49,6 +49,7 @@ static size_t plain_url(uint32_t version, uint32_t at, uint32_t len, char *url, 
     for (; url[n]; n++) if ((unsigned char)url[n] <= ' ' || (unsigned char)url[n] > 126) { url[0] = 0; return 0; }
     return n;
 }
+size_t app_picture_address(uint32_t version, uint32_t at, uint32_t len, char *out, size_t cap) { return len ? plain_url(version, at, len, out, cap) : (size_t)(out[0] = 0); }
 const char *app_instead;
 uint32_t app_address(uint32_t version, uint32_t at, uint32_t len, uint8_t *out, size_t cap) {
     if (app_instead && strcmp(app_instead, "-") && strlen(app_instead) <= cap) { memcpy(out, app_instead, strlen(app_instead)); return (uint32_t)strlen(app_instead); }

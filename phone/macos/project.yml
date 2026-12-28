@@ -23,6 +23,7 @@ targets:
       - ../ios/Words.m
       - ../words
       - ../ios/Cast.m
+      - ../ios/Slides.m
       - ../ios/Lists.m
       - { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }
       - ../../core/native/list_store.c

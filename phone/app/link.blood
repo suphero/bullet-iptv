@@ -47,6 +47,8 @@ pub enum Order {
     List { what: u32, body: str }
     /// To a Chromecast, which the shell knows by its id. A message is for a part of it (`to`), in a language (`ns`).
     CastDial { gen: u32, id: str }
+    /// Draws picture `n` for the Chromecast and gives it to the server.
+    Slide { n: u32, body: str }
     CastSend { gen: u32, to: str, ns: str, body: str }
     CastHangUp { gen: u32 }
     /// Looks for them on the network, for as long as the app is in front.

@@ -23,6 +23,10 @@ static void JNICALL order(JNIEnv *e, jclass c, jint turn, jbyteArray body) {
     (void)c; const jsize n = (*e)->GetArrayLength(e, body); jbyte *b = (*e)->GetByteArrayElements(e, body, NULL);
     if (b) { desk_order((uint32_t)turn, (const char *)b, (size_t)n); (*e)->ReleaseByteArrayElements(e, body, b, JNI_ABORT); }
 }
+static void JNICALL picture(JNIEnv *e, jclass c, jint n, jbyteArray jpeg) {
+    (void)c; const jsize k = (*e)->GetArrayLength(e, jpeg); jbyte *b = (*e)->GetByteArrayElements(e, jpeg, NULL);
+    if (b) { desk_picture((uint32_t)n, (const uint8_t *)b, (size_t)k); (*e)->ReleaseByteArrayElements(e, jpeg, b, JNI_ABORT); }
+}
 /// "to\nlanguage\nmessage" as one message for the line, or null.
 static jbyteArray JNICALL pack(JNIEnv *e, jclass c, jbyteArray body) {
     (void)c; const jsize n = (*e)->GetArrayLength(e, body); char *b = malloc((size_t)n + 1); uint8_t *o = malloc((size_t)n + 256); jbyteArray r = NULL;
@@ -48,6 +52,6 @@ static jbyteArray JNICALL unpack(JNIEnv *e, jclass c, jbyteArray from, jint n, j
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *v, void *x) {
     (void)x; vm = v; JNIEnv *e; if ((*v)->GetEnv(v, (void **)&e, JNI_VERSION_1_6) != JNI_OK) return JNI_ERR;
     jclass c = (*e)->FindClass(e, "ev/iptv/app/CastWire"); if (!c || !(wire = (*e)->NewGlobalRef(e, c)) || !(told = (*e)->GetStaticMethodID(e, c, "told", "(ILjava/lang/String;)V"))) return JNI_ERR;
-    const JNINativeMethod all[] = {{"start", "()V", start}, {"guest", "(Ljava/lang/String;)V", set_guest}, {"order", "(I[B)V", order}, {"pack", "([B)[B", pack}, {"unpack", "([BI[I)[B", unpack}};
+    const JNINativeMethod all[] = {{"start", "()V", start}, {"guest", "(Ljava/lang/String;)V", set_guest}, {"order", "(I[B)V", order}, {"picture", "(I[B)V", picture}, {"pack", "([B)[B", pack}, {"unpack", "([BI[I)[B", unpack}};
     return (*e)->RegisterNatives(e, c, all, sizeof all / sizeof *all) ? JNI_ERR : JNI_VERSION_1_6;
 }

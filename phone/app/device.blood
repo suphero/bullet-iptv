@@ -122,12 +122,14 @@ fn State.linked(mut s: State, data: [u8]) {
         if s.mac && s.own.there { s.own_stop() }
         s.house_write()
         s.own_sleep()
+        s.slides_sleep()
         s.happen(.Sleep)
     }
     else if kind == LINK_WAKE {
         // The clock `now` comes from may have stood still meanwhile.
         s.tell_time(body)
         s.happen(.Wake)
+        s.slides_wake()
     }
     else if kind == LINK_PRESS {
         s.press(body)
@@ -161,6 +163,7 @@ fn order_wire(o: Order) -> (u32, u32, Vec<u8>) {
         .Serve { turn, body } => (15, turn, std.bytes.of_str(body))
         .CastFind => (16, 0, [])
         .Share { body } => (17, 0, std.bytes.of_str(body))
+        .Slide { n, body } => (19, n, std.bytes.of_str(body))
         .Speak { code } => (18, 0, std.bytes.of_str(code))
     }
 }

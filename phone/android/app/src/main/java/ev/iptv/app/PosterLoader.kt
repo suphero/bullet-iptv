@@ -56,7 +56,8 @@ class PosterLoader(context: Context, private val done: (ByteArray) -> Unit) {
             return out.array()
         }
 
-        private fun get(url: String): ByteArray? {
+        /** The file at an address, from the cache when it is there. Waits. */
+        fun get(url: String): ByteArray? {
             val end = System.nanoTime() + 10_000_000_000
             val c = URL(url).openConnection() as HttpURLConnection
             c.connectTimeout = 10_000
