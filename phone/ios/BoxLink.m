@@ -5,6 +5,7 @@
 #import "Own.h"
 #import "Bars.h"
 #import "Cast.h"
+#import "Slides.h"
 #import "Lists.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <Network/Network.h>
@@ -190,6 +191,7 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
         if (op == APP_LINK_SPEAK) { words_speak([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_NOW) { lock_show(body); return; }
+        if (op == APP_LINK_SLIDE) { slide_order(gen, body); return; }
         if (op >= APP_LINK_CAST_DIAL && op <= APP_LINK_CAST_FIND) { start_ticks(); cast_order(op, gen, body); return; }
         if (op == APP_LINK_BROWSE) {
             static Finder *finder;

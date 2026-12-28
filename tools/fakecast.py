@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Stands in for a Chromecast, so that the phones can be tried without a TV. It announces itself on the network, talks
 like the default receiver, and fetches the pieces of the stream at the speed of playing.
-usage: fakecast.py [--name NAME] [--port PORT] [--other SECONDS]   (--other: another app takes over after so long)
+usage: fakecast.py [--name NAME] [--port PORT] [--other SECONDS]   [--pictures DIR]
+(--other: another app takes over after so long; --pictures: keeps the pictures it is given)
 Lines on stdin: other | hang (drops the line) | quit"""
 import argparse, json, os, re, socket, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.parse, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from castctl import CONN, BEAT, RECV, MEDIA, PLAYER, unpack, varint
 
-a = argparse.ArgumentParser(); a.add_argument('--name', default='Deneme'); a.add_argument('--port', type=int, default=8019); a.add_argument('--other', type=float, default=0)
+a = argparse.ArgumentParser(); a.add_argument('--pictures'); a.add_argument('--name', default='Deneme'); a.add_argument('--port', type=int, default=8019); a.add_argument('--other', type=float, default=0)
 A = a.parse_args(); lock = threading.RLock(); T0 = time.time()
 
 
@@ -24,7 +25,7 @@ def pack(dst, ns, body):
 class TV:
     app, session, level, lines = None, 0, 0.35, []
     media, state, reason, base, since, dur, turn, live = 0, 'IDLE', None, 0.0, 0.0, 0.0, 0, False
-    url, got, after = '', 0, 'PLAYING'
+    url, got, after, kind, shown = '', 0, 'PLAYING', '', 0
 
     def at(self): return self.base + (time.time() - self.since if self.state == 'PLAYING' else 0)
 
@@ -34,7 +35,7 @@ class TV:
 
     def playing(self):
         if not self.media: return {'type': 'MEDIA_STATUS', 'status': []}
-        m = {'mediaSessionId': self.media, 'playerState': self.state, 'currentTime': round(self.at(), 3), 'media': {'contentId': self.url, **({} if self.live else {'duration': self.dur})}}
+        m = {'mediaSessionId': self.media, 'playerState': self.state, 'currentTime': round(self.at(), 3), 'media': {'contentId': self.url, 'contentType': self.kind, **({} if self.live or self.kind == 'image/jpeg' else {'duration': self.dur})}}
         if self.state == 'IDLE': m['idleReason'] = self.reason; del m['media']
         return {'type': 'MEDIA_STATUS', 'status': [m]}
 
@@ -122,6 +123,18 @@ def play(turn, url, start):
             if turn == tv.turn: tv.turn_to('IDLE', 'ERROR')
 
 
+def picture(url):
+    """Shown at once, as the real one does: PAUSED. Kept in the folder of --pictures."""
+    tv.turn += 1; tv.media += 1; tv.url = url; tv.kind = 'image/jpeg'; tv.state = 'PAUSED'; tv.base = 0; tv.shown += 1; n = tv.shown
+
+    def get():
+        try: b = urllib.request.urlopen(url, timeout=5).read()
+        except OSError as e: note('picture', n, 'failed', e); return
+        note('picture', n, len(b), 'bytes')
+        if A.pictures: open(f'{A.pictures}/p{n}.jpg', 'wb').write(b)
+    threading.Thread(target=get, daemon=True).start()
+
+
 class Line:
     def __init__(self, s): self.s, self.l = s, threading.Lock()
 
@@ -154,8 +167,9 @@ class Line:
                 elif t == 'SET_VOLUME': tv.level = m['volume']['level']
                 (self.send(RECV, {**tv.receiver(), **r}) if t == 'GET_STATUS' else tv.say(RECV, tv.receiver(), **r))
             elif ns == MEDIA:
-                if t == 'LOAD':
-                    x = m['media']; ok = x.get('hlsSegmentFormat') == 'fmp4' and x.get('hlsVideoSegmentFormat') == 'fmp4'
+                if t == 'LOAD' and m['media']['contentType'] == 'image/jpeg': picture(m['media']['contentId'])
+                elif t == 'LOAD':
+                    x = m['media']; tv.kind = x['contentType']; ok = x.get('hlsSegmentFormat') == 'fmp4' and x.get('hlsVideoSegmentFormat') == 'fmp4'
                     tv.turn += 1; tv.media += 1; tv.url = x['contentId']; tv.state = 'BUFFERING'; tv.base = m.get('currentTime', 0); one = x['contentType'] == 'video/x-matroska'; tv.after = 'PLAYING' if m.get('autoplay', True) else 'PAUSED'; note('title', x.get('metadata', {}).get('title'), 'from ' + tv.url.rsplit('/', 1)[1] if one else 'fmp4' if ok else 'NOT FMP4')
                     threading.Thread(target=flow if one else play, args=(tv.turn, tv.url) if one else (tv.turn, tv.url, tv.base), daemon=True).start()
                 elif t == 'SEEK': tv.turn += 1; tv.state = 'BUFFERING'; tv.base = m['currentTime']; threading.Thread(target=play, args=(tv.turn, tv.url, tv.base), daemon=True).start()
@@ -169,10 +183,14 @@ def other():
     with lock: note('another app takes over'); tv.app = 'YOUTUBE'; tv.session += 1; tv.turn += 1; tv.media = 0; tv.state = 'IDLE'; tv.say(RECV, tv.receiver())
 
 
+def own_ip():
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as u: u.connect(('192.0.2.1', 9)); return u.getsockname()[0]
+
+
 def main():
     d = tempfile.mkdtemp(); subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=fakecast', '-keyout', d + '/k', '-out', d + '/c'], check=True, capture_output=True)
     c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(d + '/c', d + '/k'); s = socket.create_server(('0.0.0.0', A.port))
-    ad = subprocess.Popen(['dns-sd', '-R', 'fakecast', '_googlecast._tcp', 'local', str(A.port), 'id=fakecast0001', 'fn=' + A.name, 'md=Stand-in', 'ca=4101'], stdout=subprocess.DEVNULL); note('ready')
+    ad = subprocess.Popen(['dns-sd', '-P', 'fakecast', '_googlecast._tcp', 'local', str(A.port), 'fakecast.local', own_ip(), 'id=fakecast0001', 'fn=' + A.name, 'md=Stand-in', 'ca=4101'], stdout=subprocess.DEVNULL); note('ready')
 
     def doors():
         while True:

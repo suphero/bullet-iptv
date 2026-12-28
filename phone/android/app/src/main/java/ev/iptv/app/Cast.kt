@@ -33,6 +33,7 @@ object CastWire {
     @JvmStatic external fun start()
     @JvmStatic external fun guest(ip: String)
     @JvmStatic external fun order(turn: Int, body: ByteArray)
+    @JvmStatic external fun picture(n: Int, jpeg: ByteArray)
     @JvmStatic external fun pack(body: ByteArray): ByteArray?
     @JvmStatic external fun unpack(from: ByteArray, n: Int, used: IntArray): ByteArray?
     @JvmStatic fun told(turn: Int, text: String) = hear(turn, text)
@@ -47,6 +48,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     private var waiting: Pair<Int, String>? = null
     private val wire by lazy { CastWire.apply { hear = this@Cast::told; start() } }
 
+    private val slides by lazy { Slides(context) }
     private fun told(turn: Int, text: String) {
         if (!text.startsWith("served") && !text.startsWith("from")) CastService.awake(context, false)
         post(SERVED, turn, text.toByteArray())
@@ -103,6 +105,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     /** Called on the thread that draws: never waits. */
     fun order(op: Int, number: Int, body: ByteArray) {
         when (op) {
+            SLIDE -> slides.order(number, body) { wire.picture(number, it) }
             FIND -> main.post { look() }
             DIAL -> { wire.guest(""); main.post { dial(number, String(body)) } } // the film that is ordered next waits for the new address
             SEND -> out.execute {
@@ -178,7 +181,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
 
     companion object {
         const val FOUND = 15; const val UP = 16; const val SAID = 17; const val DOWN = 18; const val SERVED = 19
-        const val DIAL = 12; const val SEND = 13; const val HANG_UP = 14; const val SERVE = 15; const val FIND = 16
+        const val DIAL = 12; const val SEND = 13; const val HANG_UP = 14; const val SERVE = 15; const val FIND = 16; const val SLIDE = 19
         /** A Chromecast signs its own certificate, and there is nothing to know it by. */
         @SuppressLint("CustomX509TrustManager", "TrustAllX509TrustManager")
         private val anyone: SSLContext = SSLContext.getInstance("TLS").apply {

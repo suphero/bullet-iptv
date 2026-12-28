@@ -35,6 +35,8 @@ pub enum CastEvent {
     Served { turn: u32, url: str, length: u64, worded: bool, audio: Vec<Track>, subs: Vec<Track> }
     /// The stream it reads now began here: at a whole picture, so not quite where it was wanted.
     From { turn: u32, pos: u64 }
+    /// Picture `n` is ready at this address; see slides.blood.
+    Slid { n: u32, url: str }
     Broke { turn: u32, why: str }
     /// The provider's connection is closed.
     Dropped { turn: u32 }
@@ -89,6 +91,16 @@ pub struct Cast {
     since: u64 = 0
     heard: u64 = 0
     pinged: u64 = 0
+    /// The player there was started or filled by this phone, so its screen is ours to use.
+    pub mine: bool = false
+    pics: Vec<CastPic> = []
+    pic: u64 = 0
+    pic_n: u32 = 0
+    pic_due: u64 = 0
+    pics_since: u64 = 0
+    pic_shown: bool = false
+    /// The number of the last picture's order there: its failure is not a film's.
+    pic_ask: u32 = 0
 }
 
 pub fn Cast.new(spot: CastSpot) -> Cast { Cast { spot: spot.clone(), state: BoxState {} } }
@@ -96,7 +108,7 @@ pub fn Cast.new(spot: CastSpot) -> Cast { Cast { spot: spot.clone(), state: BoxS
 priv fn Cast.send(c: Cast, mut out: Vec<Order>, to: str, ns: str, body: str) { out.push(.CastSend { gen: c.gen, to: to.clone(), ns: ns.clone(), body: body.clone() }) }
 
 /// With a number, for what gets an answer. `rest` begins with a comma or is empty.
-priv fn Cast.ask(mut c: Cast, mut out: Vec<Order>, to: str, ns: str, what: str, rest: str) {
+fn Cast.ask(mut c: Cast, mut out: Vec<Order>, to: str, ns: str, what: str, rest: str) {
     c.number += 1
     c.send(mut out, to, ns, "{\"type\":\"$what\"$rest,\"requestId\":${c.number}}")
 }
@@ -204,6 +216,7 @@ priv fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
     if c.phase != .Up || c.url.is_empty() || c.loaded { return }
     let .Some(f) = c.film else { return }
     c.loaded = true
+    c.mine = true
     c.media = -1
     c.base = if f.live { 0 } else { c.state.pos }
     c.shown = false
@@ -299,6 +312,7 @@ pub fn Cast.leave(mut c: Cast, now: u64) -> Vec<Order> {
     out.push(.CastHangUp { gen: c.gen })
     c.phase = .Off
     c.session = ""
+    c.pic_shown = false
     out
 }
 
@@ -330,6 +344,7 @@ pub fn Cast.on(mut c: Cast, now: u64, move ev: CastEvent) -> Vec<Order> {
             c.state.subs = subs.clone()
             c.load(mut out)
         }
+        .Slid { n, url } => { c.slid(n, url, mut out) }
         .From { turn, pos } => { if turn == c.turn && !c.state.live && !c.worded { c.base = pos } }
         .Broke { turn, why } => {
             if turn != c.turn || c.film.is_none() { return out }
@@ -368,6 +383,8 @@ priv fn Cast.tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
         c.lost(now, mut out)
         return
     }
+    c.turn_page(now, mut out)
+    if c.phase != .Up && c.phase != .Launching && c.phase != .Asking { return }
     if c.retry_at > 0 && now >= c.retry_at { c.try_again(mut out) }
     let stands = c.loaded && c.phase == .Up && (c.state.phase == .Waiting || c.state.phase == .Opening)
     if !stands { c.waits_since = 0 }
@@ -391,7 +408,7 @@ priv fn Cast.read(mut c: Cast, now: u64, ns: str, body: str, mut out: Vec<Order>
     else if what == "RECEIVER_STATUS" { c.receiver(now, j, mut out)? }
     else if what == "LAUNCH_ERROR" { c.fail("no_cast", mut out) }
     else if what == "MEDIA_STATUS" { c.playing(now, j, mut out)? }
-    else if what == "LOAD_FAILED" && c.loaded { c.fail("unsupported", mut out) }
+    else if what == "LOAD_FAILED" && c.loaded && (c.pic_ask == 0 || j.u64_or("requestId", 0)? != c.pic_ask.to_u64()) { c.fail("unsupported", mut out) }
 }
 
 priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
@@ -424,11 +441,13 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
             return
         }
         c.phase = .Launching
+        c.mine = true
         c.since = now
         c.ask(mut out, "receiver-0", NS_RECEIVER, "LAUNCH", ",\"appId\":\"$CAST_PLAYER\"")
         return
     }
     if session.is_empty() { return }
+    if c.phase == .Asking && session != c.session { c.mine = false }
     c.phase = .Up
     c.tries = 0
     c.session = move session
@@ -493,7 +512,10 @@ priv fn Cast.show_words(mut c: Cast, m: std.json.Cursor, mut out: Vec<Order>) fa
 }
 
 priv fn Cast.playing(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
-    if !c.loaded { return }
+    if !c.loaded {
+        if c.others(j)? { c.let_go(mut out) }
+        return
+    }
     let .Some(all) = j.opt_field("status")? else { return }
     let list = all
     let .Some(x) = list.next_elem()? else { return }

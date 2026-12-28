@@ -89,6 +89,11 @@ static jbyteArray JNICALL ready(JNIEnv *env, jclass c) {
     if (out) (*env)->SetByteArrayRegion(env, out, 0, sizeof p, (const jbyte *)p);
     return out;
 }
+static jstring JNICALL picture(JNIEnv *env, jclass c, jint version, jint at, jint len) {
+    (void)c;
+    char url[2048];
+    return app_picture_address((uint32_t)version, (uint32_t)at, (uint32_t)len, url, sizeof url) ? (*env)->NewStringUTF(env, url) : NULL;
+}
 static jstring JNICALL next(JNIEnv *env, jclass c, jintArray rec) {
     (void)c;
     char url[2048];
@@ -119,6 +124,7 @@ int32_t app_register(uint64_t vm_bits) {
         { "listAccept", "(Ljava/lang/String;)I", (void *)accept_list },
         { "listReady", "()[B", (void *)ready },
         { "instead", "(Ljava/lang/String;)V", (void *)instead },
+        { "picture", "(III)Ljava/lang/String;", (void *)picture },
         { "nextPoster", "([I)Ljava/lang/String;", (void *)next },
     };
     return (*env)->RegisterNatives(env, c, natives, sizeof natives / sizeof natives[0]);

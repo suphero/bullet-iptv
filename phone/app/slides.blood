@@ -1,0 +1,96 @@
+/// What a chosen Chromecast shows while nothing plays: what was watched last, one picture after another.
+/// The shell draws each picture, and the server that feeds films gives it to the Chromecast's own player.
+namespace phoneapp
+
+const SLIDE_MS: u64 = 8000
+/// Then the TV gets its own idle screen back.
+const SLIDES_MS: u64 = 1200000
+const SLIDES_FILMS: u64 = 10
+const SLIDES_CHANNELS: u64 = 5
+
+/// `at`: where the list has the picture's address, and whether it is a logo. `part`: how much was watched, in thousandths.
+pub struct CastPic { pub at: str, pub title: str, pub sub: str, pub part: u32 }
+
+/// From now on these, as soon as nothing plays there. None: no pictures.
+pub fn Cast.show(mut c: Cast, now: u64, move pics: Vec<CastPic>) {
+    c.pics = move pics
+    c.pic = 0
+    c.pic_due = now
+    c.pics_since = now
+}
+
+/// The next picture is ordered; it comes as `Slid`.
+fn Cast.turn_page(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    if c.phase != .Up || !c.mine || c.film.is_some() || c.pics.is_empty() || now < c.pic_due { return }
+    if now > c.pics_since + SLIDES_MS {
+        c.pics = []
+        for o in c.leave(now) { out.push(o.clone()) }
+        return
+    }
+    if c.pics.len() == 1 && c.pic_shown { return }
+    let p = c.pics[c.pic]
+    let body = "${p.at}\n${p.part}\n${p.title}\n${p.sub}"
+    c.pic = (c.pic + 1) % c.pics.len()
+    c.pic_n += 1
+    c.pic_due = now + SLIDE_MS
+    out.push(.Slide { n: c.pic_n, body })
+}
+
+fn Cast.slid(mut c: Cast, n: u32, url: str, mut out: Vec<Order>) {
+    if n != c.pic_n || c.phase != .Up || !c.mine || c.film.is_some() || c.pics.is_empty() { return }
+    c.pic_shown = true
+    let room = c.room.clone()
+    c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":true,\"media\":{\"contentId\":${std.json.encode<str>(url)},\"contentType\":\"image/jpeg\",\"streamType\":\"NONE\",\"metadata\":{\"metadataType\":4}}")
+    c.pic_ask = c.number
+}
+
+/// Whether someone else began something there between two pictures.
+fn Cast.others(c: Cast, j: std.json.Cursor) -> bool fails { std.json.Bad } {
+    if c.pics.is_empty() || c.film.is_some() { return false }
+    let .Some(all) = j.opt_field("status")? else { return false }
+    let list = all
+    let .Some(x) = list.next_elem()? else { return false }
+    if x.str_or("playerState", "")? == "IDLE" { return false }
+    let .Some(m) = x.opt_field("media")? else { return false }
+    m.str_or("contentId", "")? != c.given && !m.str_or("contentType", "")?.starts_with("image/")
+}
+
+/// Films and series that wait to go on, then the channels watched last; without any, what is new.
+fn State.slides(s: State) -> Vec<CastPic> {
+    let out: Vec<CastPic> = []
+    if !s.casting() || !s.house.slides || s.status != .Ready { return out }
+    let going = s.going_on()
+    for i in 0..std.num.min<u64>(going.len(), SLIDES_FILMS) { out.push(s.slide(going[i])) }
+    for i in 0..std.num.min<u64>(s.recent_.len(), SLIDES_CHANNELS) { out.push(s.slide(s.recent_[i])) }
+    if out.is_empty() { for i in 0..std.num.min<u64>(s.arrived_.len(), SLIDES_FILMS) { out.push(s.slide(s.arrived_[i])) } }
+    out
+}
+
+priv fn State.slide(s: State, rec: u32) -> CastPic {
+    let show = s.cat.show_of(rec)
+    let shown = if show is .Some(w) { s.show_picture(w) } else { rec }
+    let r = s.cat.rec(if shown == liste.NONE { rec } else { shown })
+    let whole: u32 = if s.cat.group(r.group).kind == .Live { 1 } else { 0 }
+    let (title, sub) = titles(s.cat, rec, s.tongue)
+    let part: u32 = if s.seen.lookup(rec) is .Some(w) { if w.dur > 0 && !w.done { (w.pos.to_u64() * 1000 / w.dur.to_u64()).to_u32() } else { 0 } } else { 0 }
+    CastPic { at: "${s.version}\n${r.logo_at}\n${r.logo_len}\n$whole", title, sub: if show.is_some() { sub } else { "" }, part }
+}
+
+fn State.slides_switched(mut s: State) {
+    s.house.slides = !s.house.slides
+    s.house.dirty = true
+    s.house_write()
+    s.cast_rest()
+}
+
+/// The phone sleeps or goes behind another app: nobody could turn the pages.
+fn State.slides_sleep(mut s: State) {
+    if !s.casting() || s.cast.phase == .Off || s.cast.film.is_some() || s.own.stage != .Shut { return }
+    s.slept = true
+    for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
+}
+
+fn State.slides_wake(mut s: State) {
+    if !std.mem.replace<bool>(mut s.slept, false) || !s.casting() || s.own.stage != .Shut { return }
+    s.cast_warm()
+}

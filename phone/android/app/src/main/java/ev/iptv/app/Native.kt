@@ -35,5 +35,7 @@ object Native {
     /** The payload of LIST_READY, or null without a list. */
     @JvmStatic external fun listReady(): ByteArray?
     /** Waits. Fills [rec] with the entry and the version of its list and returns its address, or null when it has none. */
+    /** The address of a picture in the list, or null. */
+    @JvmStatic external fun picture(version: Int, at: Int, len: Int): String?
     @JvmStatic external fun nextPoster(rec: IntArray): String?
 }

@@ -27,6 +27,8 @@ pub struct House {
     pub tv_on: bool = false
     /// How large subtitles are on this phone: 0, 1 or 2.
     pub size: u32 = 1
+    /// A Chromecast shows what was watched last while nothing plays.
+    pub slides: bool = true
     /// The chosen language, like "tr"; empty for the default one.
     pub lang: str = ""
     /// The box has yet to be told of it.
@@ -266,7 +268,7 @@ priv fn read_shared(text: str) -> House fails { std.json.Bad } {
 
 /// For this phone's own file.
 pub fn House.write(h: House) -> str {
-    let out = "{\"box\":${std.json.encode<str>(h.box)},\"since\":${h.since},\"away\":${h.away},\"cast\":${std.json.encode<str>(h.cast.id)},\"cast_name\":${std.json.encode<str>(h.cast.name)},\"tv_on\":${h.tv_on},\"size\":${h.size},\"lang\":${std.json.encode<str>(h.lang)},\"lang_due\":${h.lang_due},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":["
+    let out = "{\"box\":${std.json.encode<str>(h.box)},\"since\":${h.since},\"away\":${h.away},\"cast\":${std.json.encode<str>(h.cast.id)},\"cast_name\":${std.json.encode<str>(h.cast.name)},\"tv_on\":${h.tv_on},\"size\":${h.size},\"slides\":${h.slides},\"lang\":${std.json.encode<str>(h.lang)},\"lang_due\":${h.lang_due},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":["
     for i in 0..h.wishes.len() {
         if i > 0 { out.push(",") }
         out.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
@@ -314,6 +316,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     h.cast = CastSpot { id: c.str_or("cast", "")?, name: c.str_or("cast_name", "")? }
     h.tv_on = c.bool_or("tv_on", false)?
     h.size = std.num.min<u64>(c.u64_or("size", 1)?, 2).to_u32()
+    h.slides = c.bool_or("slides", true)?
     h.lang = c.str_or("lang", "")?
     h.lang_due = c.bool_or("lang_due", false)?
     if c.opt_field("list")? is .Some(l) { h.list = Renew.of(l)? }

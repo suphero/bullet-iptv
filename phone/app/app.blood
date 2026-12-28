@@ -38,6 +38,7 @@ pub enum Msg {
     Unpair
     /// The answer to whether the TV may be stopped to play here.
     StopTv { yes: bool }
+    Slides
     Lands
     Land { code: str }
     Query { text: str }
@@ -168,6 +169,8 @@ pub struct State {
     mine_: Vec<u32> = []
     recent_: Vec<u32> = []
     arrived_: Vec<u32> = []
+    /// The Chromecast's pictures ended because the phone went to sleep.
+    slept: bool = false
     rows_due: bool = false
     /// The entry watched here and its key.
     near: u32 = liste.NONE
@@ -583,6 +586,7 @@ fn State.act(mut s: State, msg: Msg) {
         .UseCast { id } => { s.use_cast(id) }
         .JoinBox => { s.join() }
         .Invite => { s.tell("invite", "") }
+        .Slides => { s.slides_switched() }
         .StopTv { yes } => { s.stop_tv(yes) }
         .Bring => { s.bring() }
         // A click of the mouse means more; see keys.blood. It never hides what moving it has brought.

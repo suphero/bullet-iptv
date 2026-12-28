@@ -13,6 +13,7 @@ case $what:$on in
 build:android|build:emu)
     cp native/pictures.c native/shell.h ../core/native/list_store.[ch] droid/android/
     mkdir -p android/app/src/main/jniLibs/arm64-v8a
+    android/ffmpeg.sh "$([ -d android/ffmpeg/lib ] && echo cast)" >/dev/null # the server that feeds a Chromecast
     blood build phonedroid --emit cdylib --target android-arm64 -o android/app/src/main/jniLibs/arm64-v8a/libapp.so
     (cd android && ./gradlew -q assembleRelease ${MEASURE:+-Pmeasure=true});;
 build:ios|build:sim)
