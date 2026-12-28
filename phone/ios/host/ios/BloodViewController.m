@@ -238,6 +238,7 @@ uint64_t blood_ui_set_ime_cursor(uint64_t h, const UiImeCursor *cursor, uint64_t
 CGFloat blood_zoom = 1;
 extern float app_zoom(uint32_t percent, float side);
 extern float app_past(uint64_t handle);
+extern bool app_behind(int32_t code); // whether this app event is wanted also behind a locked screen
 static CGPoint paged(CGPoint p) { return CGPointMake(p.x / blood_zoom, p.y / blood_zoom); }
 static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
 
@@ -448,7 +449,7 @@ static CGPoint releaseVelocity(double now) {
 }
 
 - (BOOL)send:(uint32_t)kind mods:(uint32_t)mods a:(int32_t)a b:(int32_t)b text:(NSData *)text {
-    if (_suspended || !_renderer || !_handle || _inFlight || !NSThread.isMainThread) return NO;
+    if ((_suspended && !(kind == 265 && app_behind(a))) || !_renderer || !_handle || _inFlight || !NSThread.isMainThread) return NO;
     uint64_t handle = _handle;
     NSNumber *key = @(handle);
     NSMapTable<NSNumber *, BloodSurface *> *active = activeSurfaces();
@@ -460,6 +461,7 @@ static CGPoint releaseVelocity(double now) {
     if ([active objectForKey:key] == self) [active removeObjectForKey:key];
     _inFlight = NO;
     if (blood_last_trap_code()) { NSLog(@"Blood frame failed: %s", blood_last_trap_msg()); _link.paused = YES; return NO; }
+    if (_suspended) return YES; // app events draw nothing; the next frame comes with the screen
     _link.paused = !_retry && !(requests & WantsFrame) && _flingVelocity == 0;
     if (kind == Down && _finger) _controlDrag = (requests & Dragging) != 0;
     else if (!_finger) _controlDrag = NO;
@@ -488,10 +490,12 @@ static CGPoint releaseVelocity(double now) {
     [self flushPosted];
 }
 - (void)flushPosted {
-    while (_posted.count && !_inFlight) {
-        NSArray *next = _posted.firstObject;
-        if (![self send:265 mods:0 a:[next[0] intValue] b:0 text:next[1]]) return;
-        [_posted removeObjectAtIndex:0];
+    // Behind a locked screen the ones that must wait do not hold up the others.
+    for (NSUInteger i = 0; i < _posted.count && !_inFlight;) {
+        NSArray *next = _posted[i];
+        if ([self send:265 mods:0 a:[next[0] intValue] b:0 text:next[1]]) [_posted removeObjectAtIndex:i];
+        else if (_suspended) i++;
+        else return;
     }
 }
 

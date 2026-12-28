@@ -40,6 +40,8 @@ void stage_awake(BOOL on);
 void stage_watch(void (^left)(void (^done)(void)), void (^back)(void), void (^quiet)(void));
 /// A Chromecast is fed from here: the app runs on although nobody looks at it.
 void stage_feed(BOOL on);
+/// The same for so many seconds, unless it is said again.
+void stage_feed_for(double seconds);
 /// What the box calls this device.
 NSString *stage_name(void);
 /// The connections do not live through this.

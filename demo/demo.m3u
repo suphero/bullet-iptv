@@ -3,25 +3,25 @@
 https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8
 #EXTINF:-1 group-title="Channels",Big Buck Bunny (HLS)
 https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/sintel.jpg" group-title="Fantasy",Sintel (2010)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/sintel.jpg" group-title="Open films",Sintel (2010)
 https://archive.org/download/Sintel/sintel-2048-stereo.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/spring.jpg" group-title="Fantasy",Spring (2019)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/spring.jpg" group-title="Open films",Spring (2019)
 https://archive.org/download/spring_blenderopenmovie/Spring%20-%20Blender%20Open%20Movie%20-%20YouTube.mkv
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/cosmos.jpg" group-title="Fantasy",Cosmos Laundromat (2015)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/cosmos.jpg" group-title="Open films",Cosmos Laundromat (2015)
 https://archive.org/download/CosmosLaundromatFirstCycle/Cosmos%20Laundromat%20-%20First%20Cycle%20%281080p%29.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/bbb.jpg" group-title="Animation",Big Buck Bunny (2008)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/bbb.jpg" group-title="Open films",Big Buck Bunny (2008)
 https://archive.org/download/BigBuckBunnyFULLHD60FPS/Big%20Buck%20Bunny%20-%20FULL%20HD%2060FPS.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/wingit.jpg" group-title="Animation",Wing It! (2023)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/wingit.jpg" group-title="Open films",Wing It! (2023)
 https://archive.org/download/wing_it/wing_it.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/sprite.jpg" group-title="Animation",Sprite Fright (2021)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/sprite.jpg" group-title="Open films",Sprite Fright (2021)
 https://archive.org/download/sprite-fright/Sprite%20Fright%20-%20Open%20Movie%20by%20Blender%20Studio-804p.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/hero.jpg" group-title="Animation",Hero (2018)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/hero.jpg" group-title="Open films",Hero (2018)
 https://archive.org/download/hero_20260106/hero.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/tears.jpg" group-title="Science fiction",Tears of Steel (2012)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/tears.jpg" group-title="Open films",Tears of Steel (2012)
 https://archive.org/download/tearsofsteelblendervfxopenmovie800p/Tears%20of%20Steel%20-%20Blender%20VFX%20Open%20Movie%20800p.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/charge.jpg" group-title="Science fiction",Charge (2022)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/charge.jpg" group-title="Open films",Charge (2022)
 https://archive.org/download/charge-blender-open-movie-1608p/Charge%20-%20Blender%20Open%20Movie%201608p.mp4
-#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/elephants.jpg" group-title="Science fiction",Elephants Dream (2006)
+#EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/elephants.jpg" group-title="Open films",Elephants Dream (2006)
 https://archive.org/download/ElephantsDream_628/ElephantsDream_720p_DivXPlus.mkv
 #EXTINF:-1 tvg-logo="https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/posters/cam1.jpg" group-title="Series",Caminandes S01 E01
 https://archive.org/download/Caminandes1LlamaDrama/01_llama_drama_1080p.mp4

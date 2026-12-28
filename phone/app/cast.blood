@@ -98,7 +98,6 @@ pub struct Cast {
     pic_n: u32 = 0
     pic_due: u64 = 0
     pics_since: u64 = 0
-    pic_shown: bool = false
     /// The number of the last picture's order there: its failure is not a film's.
     pic_ask: u32 = 0
 }
@@ -312,7 +311,6 @@ pub fn Cast.leave(mut c: Cast, now: u64) -> Vec<Order> {
     out.push(.CastHangUp { gen: c.gen })
     c.phase = .Off
     c.session = ""
-    c.pic_shown = false
     out
 }
 
@@ -453,7 +451,8 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
     c.session = move session
     c.room = room.clone()
     c.send(mut out, room, NS_CONNECT, "{\"type\":\"CONNECT\"}")
-    if c.loaded { c.ask(mut out, room, NS_MEDIA, "GET_STATUS", "") } else { c.load(mut out) }
+    // Without a film to send, what is on there decides: this app's old pictures or somebody else's video.
+    if c.loaded || c.film.is_none() { c.ask(mut out, room, NS_MEDIA, "GET_STATUS", "") } else { c.load(mut out) }
 }
 
 /// Someone else took the TV: no word to it any more, only our own stream ends.

@@ -90,6 +90,7 @@ void stage_feed(BOOL on) {
         held = 0;
     });
 }
+void stage_feed_for(double seconds) { (void)seconds; } // a Mac that sleeps gives the TV back
 NSString *stage_name(void) { return NSHost.currentHost.localizedName ?: @"Mac"; }
 void stage_sleeps(void (^asleep)(void), void (^awakes)(void)) {
     NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;

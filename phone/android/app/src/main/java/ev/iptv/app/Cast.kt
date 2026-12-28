@@ -50,7 +50,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
 
     private val slides by lazy { Slides(context) }
     private fun told(turn: Int, text: String) {
-        if (!text.startsWith("served") && !text.startsWith("from")) CastService.awake(context, false)
+        if (!text.startsWith("served") && !text.startsWith("from") && !text.startsWith("slide")) CastService.awake(context, false)
         post(SERVED, turn, text.toByteArray())
     }
 
@@ -105,7 +105,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     /** Called on the thread that draws: never waits. */
     fun order(op: Int, number: Int, body: ByteArray) {
         when (op) {
-            SLIDE -> slides.order(number, body) { wire.picture(number, it) }
+            SLIDE -> { CastService.awake(context, true, 20_000); slides.order(number, body) { wire.picture(number, it) } }
             FIND -> main.post { look() }
             DIAL -> { wire.guest(""); main.post { dial(number, String(body)) } } // the film that is ordered next waits for the new address
             SEND -> out.execute {
@@ -216,13 +216,13 @@ class CastService : Service() {
     companion object {
         private val main = Handler(Looper.getMainLooper())
         private var last = 0
-        fun awake(c: Context, on: Boolean) {
+        /** [rest]: how long after the last call it may sleep again. */
+        fun awake(c: Context, on: Boolean, rest: Long = if (on) 0 else 5000) {
             main.post {
                 val mine = ++last
                 val i = Intent(c, CastService::class.java)
                 if (on) try { c.startForegroundService(i) } catch (_: IllegalStateException) {} // from behind another app, when it already runs
-                // The next episode may follow at once.
-                else main.postDelayed({ if (mine == last) c.stopService(i) }, 5000)
+                if (rest > 0) main.postDelayed({ if (mine == last) c.stopService(i) }, rest) // the next episode or picture may follow at once
             }
         }
     }

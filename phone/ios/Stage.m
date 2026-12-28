@@ -1,6 +1,7 @@
 #import "Stage.h"
 #import <AVFoundation/AVFoundation.h>
 #import "BloodViewController.h"
+#include "shell.h"
 
 @implementation VideoView
 + (Class)layerClass { return VideoLayer.class; }
@@ -74,6 +75,11 @@ static AVAudioPlayer *silence;
 static BOOL awake;
 static uint32_t rests;
 
+/// While this phone feeds a TV, what the TV says goes on being heard behind a locked screen: the next picture and the
+/// next episode depend on it. Everything else waits for the screen.
+bool app_behind(int32_t code);
+bool app_behind(int32_t code) { return awake && code == APP_LINK; }
+
 static NSData *second_of_silence(void) {
     const uint32_t rate = 8000, bytes = rate * 2, riff = 36 + bytes, sixteen = 16;
     const uint16_t pcm = 1, one = 1, two = 2, bits = 16;
@@ -97,6 +103,8 @@ static void keep_awake(void) {
     [silence play];
 }
 
+static void rest_after(double seconds);
+
 void stage_feed(BOOL on) {
     rests++;
     if (on) {
@@ -111,9 +119,17 @@ void stage_feed(BOOL on) {
         keep_awake();
         return;
     }
-    // The next episode may follow at once.
+    rest_after(5); // the next episode may follow at once
+}
+
+void stage_feed_for(double seconds) {
+    stage_feed(YES);
+    rest_after(seconds);
+}
+
+static void rest_after(double seconds) {
     const uint32_t mine = rests;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (mine != rests) return;
         awake = NO;
         [silence stop];
