@@ -1,5 +1,6 @@
 #import "Slides.h"
 #import "PosterLoader.h"
+#import "Stage.h"
 #import <CoreText/CoreText.h>
 #import <ImageIO/ImageIO.h>
 #include "desk.h"
@@ -154,6 +155,7 @@ NSData *slide_draw(NSData *file, NSString *title, NSString *more) {
 }
 
 void slide_order(uint32_t n, NSData *body) {
+    stage_feed_for(20); // the next one comes sooner
     static dispatch_queue_t line;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ line = dispatch_queue_create("slides", DISPATCH_QUEUE_SERIAL); });

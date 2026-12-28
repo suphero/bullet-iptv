@@ -97,6 +97,8 @@ static void keep_awake(void) {
     [silence play];
 }
 
+static void rest_after(double seconds);
+
 void stage_feed(BOOL on) {
     rests++;
     if (on) {
@@ -111,9 +113,17 @@ void stage_feed(BOOL on) {
         keep_awake();
         return;
     }
-    // The next episode may follow at once.
+    rest_after(5); // the next episode may follow at once
+}
+
+void stage_feed_for(double seconds) {
+    stage_feed(YES);
+    rest_after(seconds);
+}
+
+static void rest_after(double seconds) {
     const uint32_t mine = rests;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (mine != rests) return;
         awake = NO;
         [silence stop];
