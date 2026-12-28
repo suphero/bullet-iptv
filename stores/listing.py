@@ -83,10 +83,87 @@ Local network: used to find those devices. Camera: used only to scan that code. 
 
 The app does not record, save or convert streams into files. Source code: {URL}'''
 
+# The Apple TV app is another one: it works alone, by its own remote.
+ATV_EN = dict(
+    keywords='m3u,playlist,player,stream,m3u8,live tv,video,series,films,hls,channels,remote',
+    promo='Opens lists with a hundred thousand entries in about a second, on your Apple TV.',
+    text='''Bullet IPTV plays the list you already have. Enter the address of your M3U list once, and your channels, films and series are laid out like a video shop: with posters, in rows, ready to browse with the Siri Remote.
+
+IMPORTANT: Bullet IPTV is only a player. It contains no channels, films or lists, sells none, and does not help to find any. You need a list you have the right to use.
+
+FAST
+• Built for very large lists: a hundred thousand entries open in about a second
+• Search finds channels, films and series while you type
+• The list is refreshed by itself, as often as you like
+
+COMFORTABLE
+• Live channels, films and series each have their own place
+• Goes on where you stopped, and offers the next episode
+• Your own list of favourites, and groups you can hide
+• Choose sound and subtitles, and how large the subtitles are
+
+MADE FOR THE REMOTE
+• Change channels by pressing up and down
+• Jump by pressing left and right, or hold to go far
+• Paste the address of your list from a nearby iPhone
+
+PRIVATE
+• No account, no advertising, no tracking
+• The address is kept encrypted, and what you watch stays on your Apple TV
+• Open source, under the GPL
+
+English and Turkish.''')
+
+ATV_TR = dict(
+    keywords='m3u,liste,oynatıcı,yayın,m3u8,canlı tv,video,kumanda,dizi,film,hls,player,kanal',
+    promo='Yüz bin kayıtlık listeyi Apple TV\'nde yaklaşık bir saniyede açar.',
+    text='''Bullet IPTV, elindeki listeyi oynatır. M3U listenin adresini bir kez yaz; kanalların, filmlerin ve dizilerin afişleriyle, sıra sıra karşına gelsin. Hepsi Siri Remote ile gezilir.
+
+ÖNEMLİ: Bullet IPTV yalnızca bir oynatıcıdır. İçinde kanal, film ya da liste yoktur, bunları satmaz ve bulmana yardım etmez. Kullanma hakkın olan bir listen olmalı.
+
+HIZLI
+• Çok büyük listeler için yapıldı: yüz bin kayıt yaklaşık bir saniyede açılır
+• Sen yazarken kanalları, filmleri ve dizileri bulur
+• Liste, seçtiğin aralıklarla kendiliğinden yenilenir
+
+RAHAT
+• Canlı kanallar, filmler ve diziler ayrı yerlerde
+• Kaldığın yerden devam eder, sonraki bölümü önerir
+• Kendi favori listen ve gizleyebildiğin gruplar
+• Ses, altyazı ve altyazı boyutu seçimi
+
+KUMANDAYA GÖRE
+• Yukarı ve aşağı basarak kanal değiştir
+• Sola ve sağa basarak atla, uzağa gitmek için basılı tut
+• Listenin adresini yakındaki iPhone'undan yapıştır
+
+GİZLİ
+• Hesap yok, reklam yok, takip yok
+• Adres şifreli saklanır, izlediklerin Apple TV'nde kalır
+• Açık kaynak, GPL lisanslı
+
+Türkçe ve İngilizce.''')
+
+ATV_REVIEW = f'''Bullet IPTV is a player for M3U lists that people bring themselves. It contains no channels, films or lists, has no account, and offers no purchases.
+
+To try it, please use our demo list. It holds open films of the Blender Foundation (Creative Commons Attribution, credits: {URL}/tree/main/demo) and two public test streams:
+{DEMO}
+
+1. On the first screen press "Add your channel list" and enter the address above. With an iPhone nearby it can be pasted there.
+2. Open any poster and press Play. The films come from archive.org, so the first picture may take some seconds.
+3. While a film plays: left and right jump, the middle button pauses, up opens sound and subtitles, back leaves the film.
+
+The app does not record, save or convert streams into files. Source code: {URL}'''
+
 if __name__ == '__main__':
     bad = 0
     for l, d in (('en', EN), ('tr', TR)):
         for k, most in dict(name=30, subtitle=30, short=80, keywords=100, promo=170, text=4000, news=500).items():
             n = len(d[k]); bad += n > most
             print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
-    print('review', len(REVIEW), 'of 4000'); raise SystemExit(bad + (len(REVIEW) > 4000))
+    for l, d in (('atv en', ATV_EN), ('atv tr', ATV_TR)):
+        for k, most in dict(keywords=100, promo=170, text=4000).items():
+            n = len(d[k]); bad += n > most
+            print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
+    for r in REVIEW, ATV_REVIEW: print('review', len(r), 'of 4000'); bad += len(r) > 4000
+    raise SystemExit(bad)

@@ -1,6 +1,6 @@
 # Privacy policy of Bullet IPTV
 
-Last changed: 28 December 2026. This covers the Bullet IPTV apps for iPhone, Android, Android TV and Mac.
+Last changed: 28 December 2026. This covers the Bullet IPTV apps for iPhone, Apple TV, Android, Android TV and Mac.
 
 **The developer collects nothing.** The apps have no accounts, no advertising, no analytics and no crash reporting, and the developer runs no server that the apps talk to.
 
@@ -26,7 +26,7 @@ Like every internet request, these show your IP address to the server that answe
 
 ## Deleting your data
 
-"Forget the address" in the settings removes the list address. Do this before you remove the iPhone or Mac app, because the system can keep saved addresses after an app is gone. Removing the app removes the rest from that device.
+"Forget the address" in the settings removes the list address. Do this before you remove the iPhone, Apple TV or Mac app, because the system can keep saved addresses after an app is gone. Removing the app removes the rest from that device.
 
 ## Children
 

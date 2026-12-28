@@ -17,7 +17,7 @@ These are not in the repository. They end up in the apps you build, so their ter
 
 | Part | Used by | Licence |
 |---|---|---|
-| [MPVKit](https://github.com/mpvkit/MPVKit) 1.1.1 with mpv, FFmpeg and the libraries they need | iPhone, Mac | LGPL 3.0; the libraries keep their own licences |
+| [MPVKit](https://github.com/mpvkit/MPVKit) 1.1.1 with mpv, FFmpeg and the libraries they need | iPhone, Apple TV, Mac | LGPL 3.0; the libraries keep their own licences |
 | [FFmpeg](https://ffmpeg.org) 8.1.1, built by `phone/android/ffmpeg.sh` | Android tablet and phone | LGPL 3.0 or later, as built here |
 | [Mbed TLS](https://github.com/Mbed-TLS/mbedtls) 3.6.8, built by the same script | Android tablet and phone | Apache License 2.0 |
 | [Jellyfin's FFmpeg decoder for Media3](https://github.com/jellyfin/jellyfin-androidx-media) | Android, Mi Box | GPL 3.0 |

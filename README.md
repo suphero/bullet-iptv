@@ -2,7 +2,7 @@
 
 # Bullet IPTV
 
-A fast player for large IPTV lists. You browse the list on an iPhone, an Android tablet or a Mac; the stream plays on that device or on a Mi Box connected to the TV.
+A fast player for large IPTV lists. You browse the list on an iPhone, an Android phone or tablet, or a Mac; the stream plays on that device, on a Chromecast or on a Mi Box connected to the TV. The Apple TV has an app of its own.
 
 **This is a player only.** It contains no channels, movies or lists, and it does not say where to find any. You add your own M3U list from a file or from its address, and you are responsible for having the right to watch what is in it.
 
@@ -38,7 +38,8 @@ Times measured with a list of 97,794 entries:
 | `phone/ios/`, `phone/android/` | The iPhone and Android shells that run the screens; the players are mpv and Media3 |
 | `phone/macos/` | The Mac's window, keys and menu; it shares the player and the connection with `phone/ios/` |
 | `box/` | Mi Box app (Kotlin, Media3) |
-| `tv/` | The list core for the Mi Box: Blood, turned into C through WebAssembly because the box is 32-bit |
+| `appletv/` | Apple TV app (Swift, UIKit): `core/` holds its rules, `app/` its pages; it shares the player with `phone/ios/` |
+| `tv/` | The list core for the TVs: Blood. The Apple TV links it directly; for the Mi Box it is turned into C through WebAssembly because the box is 32-bit |
 | `phone/words/` | The texts of all apps, one file for each language |
 | `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server it reads from |
 | `tools/` | Test server, a stand-in Chromecast, tool for controlling the box from the Mac, icon generator |
@@ -54,7 +55,7 @@ The files below contain device and account information, so they are not committe
 |---|---|
 | `phone/devices.env` | `PHONE`, `TABLET`, `SIM`, `EMU`, `BOX`: device identifiers |
 | `box/box.env` | `BOX`: the box's network address and port |
-| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios`, which sends the app to TestFlight |
+| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios` and `BUILD=2 appletv/run.sh upload`, which send the apps to TestFlight |
 | `phone/ios/local.xcconfig` | `DEVELOPMENT_TEAM`: Apple developer team |
 
 ```sh
@@ -65,6 +66,8 @@ phone/run.sh build mac      && phone/run.sh install mac
 ```
 
 For the simulator write `sim` instead of `ios`, and for the emulator write `emu` instead of `android`.
+
+The Apple TV app has only been tried in the simulator: `appletv/run.sh build && SIM=<id> appletv/run.sh install`. `appletv/run.sh try "down,right,ok,3,pic film"` presses the remote's buttons and takes pictures.
 
 ## Languages
 
@@ -80,6 +83,7 @@ blood test liste                  # list core
 blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files
 (cd box && ./utest.sh)            # Mi Box app
+appletv/test.sh                   # rules of the Apple TV app
 ```
 
 ## Privacy
