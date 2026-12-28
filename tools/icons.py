@@ -10,12 +10,12 @@ ROWS = (('M196 241.8A62 62 0 0 1 289.2 188.2L694.7 424H528.8A32.8 32.8 0 0 0 496
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 
 
-def png(html, w, h, out):
+def png(html, w, h, out, clear=False):
     out = pathlib.Path(out); out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as d:
-        page = pathlib.Path(d, 'p.html'); page.write_text('<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:%s}</style>%s' % (GROUND, html), encoding='utf8')
-        subprocess.run([CHROME, '--headless=new', '--disable-gpu', f'--user-data-dir={d}/c', f'--window-size={w},{h}', '--hide-scrollbars', f'--screenshot={d}/s.png', page.as_uri()], check=True, capture_output=True, timeout=60)
-        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', f'{d}/s.png', '-pix_fmt', 'rgb24', str(out)], check=True)  # Apple refuses an icon with see-through parts
+        page = pathlib.Path(d, 'p.html'); page.write_text('<!DOCTYPE html><meta charset="utf-8"><style>body{margin:0;background:%s}</style>%s' % ('transparent' if clear else GROUND, html), encoding='utf8')
+        subprocess.run([CHROME, '--headless=new', '--disable-gpu', f'--user-data-dir={d}/c', f'--window-size={w},{h}', '--hide-scrollbars', *(['--default-background-color=00000000'] if clear else []), f'--screenshot={d}/s.png', page.as_uri()], check=True, capture_output=True, timeout=60)
+        subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-i', f'{d}/s.png', '-pix_fmt', 'rgba' if clear else 'rgb24', str(out)], check=True)  # Apple refuses an icon with see-through parts
 
 
 def svg(px): return f'<svg width="{px}" height="{px}" viewBox="0 0 1024 1024" style="display:block">' + ''.join(f'<path d="{d}" fill="{c}"/>' for d, c in ROWS) + '</svg>'
@@ -62,3 +62,6 @@ for res in ('phone/android/app/src/main/res', 'box/app/src/main/res'):
 
 font = base64.b64encode(pathlib.Path('phone/assets/fonts/BricolageGrotesque-Bold.ttf').read_bytes()).decode()
 png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:center;gap:10px;height:360px;color:{INK};font:700 84px B;white-space:nowrap}}</style><div>{svg(150)}<span>Bullet IPTV</span></div>', 640, 360, 'box/app/src/main/res/drawable-xxxhdpi/banner.png')
+
+# What a Chromecast's pictures are signed with
+png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:flex-end;gap:0;height:72px;color:{INK};font:700 40px B;white-space:nowrap}}</style><div>{svg(104)}Bullet IPTV</div>', 360, 72, 'phone/assets/signature.png', clear=True)

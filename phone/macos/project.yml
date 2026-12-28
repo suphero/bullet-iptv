@@ -28,6 +28,7 @@ targets:
       - { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }
       - ../../core/native/list_store.c
       - ../assets/fonts
+      - ../assets/signature.png
       - Assets.xcassets
       - texts
     info:
