@@ -17,7 +17,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - Shared favorites, continue watching and hidden groups across devices paired with the Mi Box
 - Refreshing the list from its address at set intervals
 - Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
-- While nothing plays, a chosen Chromecast shows what you watched last, one picture after another. The app has to be open for this; a switch in the settings turns it off
+- While nothing plays, a chosen Chromecast shows films from the home page, one picture after another. The app has to be open for this; a switch in the settings turns it off
 - A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Add a Mac")
 - One stream at a time: the old one closes before a new one opens elsewhere
 

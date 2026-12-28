@@ -682,7 +682,7 @@ const WORDS: [[str; 2]; 387] = [
     ["{0} shows", "{0} dizi"],
     ["{0} show", "{0} dizi"],
     ["Off: the Chromecast shows its own screen", "Kapalı: Chromecast kendi ekranını gösterir"],
-    ["On: the Chromecast shows what you watched last", "Açık: Chromecast'te son izlediklerin görünür"],
+    ["On: the Chromecast shows films from the home page", "Açık: Chromecast'te ana sayfadaki filmler görünür"],
     ["Slides on the TV", "TV'de slayt"],
     ["Small", "Küçük"],
     ["Sound", "Ses"],

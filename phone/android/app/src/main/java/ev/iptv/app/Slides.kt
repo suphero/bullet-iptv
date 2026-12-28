@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
@@ -19,21 +18,20 @@ import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
-/** Draws what a Chromecast shows while nothing plays: a film's poster, its name and how much was watched. */
+/** Draws what a Chromecast shows while nothing plays: a film's poster and its name. */
 class Slides(private val context: Context) {
     private val line = Executors.newSingleThreadExecutor()
-    private val heavy by lazy { Typeface.createFromAsset(context.assets, "fonts/BricolageGrotesque-Bold.ttf") }
-    private val plain by lazy { Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Regular.ttf") }
+    private val font by lazy { Typeface.createFromAsset(context.assets, "fonts/BricolageGrotesque-Bold.ttf") }
 
     /** [body] as in slides.blood. Returns at once. */
     fun order(n: Int, body: ByteArray, done: (ByteArray) -> Unit) = line.execute {
         val f = String(body).split("\n")
-        if (f.size != 7) return@execute
+        if (f.size != 4) return@execute
         val file = try { Native.picture(f[0].toLong().toInt(), f[1].toLong().toInt(), f[2].toLong().toInt())?.let(PosterLoader::get) } catch (_: Exception) { null } // no message: it may hold the address
-        try { done(draw(file, f[3] == "1", f[4].toInt() / 1000f, f[5], f[6])) } catch (_: OutOfMemoryError) { Log.w("IPTV", "SLIDE $n no memory") }
+        try { done(draw(file, f[3])) } catch (_: OutOfMemoryError) { Log.w("IPTV", "SLIDE $n no memory") }
     }
 
-    fun draw(file: ByteArray?, whole: Boolean, part: Float, title: String, sub: String): ByteArray {
+    fun draw(file: ByteArray?, title: String): ByteArray {
         val all = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(all)
         c.drawColor(GROUND)
@@ -41,39 +39,24 @@ class Slides(private val context: Context) {
         var x = LEFT
         if (img != null) {
             ground(c, img)
-            val h = if (whole) PICTURE_W else PICTURE_H
-            val at = RectF(LEFT, (H - h) / 2, LEFT + PICTURE_W, (H + h) / 2)
+            val at = RectF(LEFT, (H - PICTURE_H) / 2, LEFT + PICTURE_W, (H + PICTURE_H) / 2)
             c.save()
             c.clipPath(Path().apply { addRoundRect(at, 28f, 28f, Path.Direction.CW) })
-            c.drawColor(RAISED)
-            c.drawBitmap(img, null, placed(img, if (whole) RectF(at).apply { inset(40f, 40f) } else at, whole), SMOOTH)
+            c.drawBitmap(img, null, placed(img, at), SMOOTH)
             c.restore()
             img.recycle()
             x += PICTURE_W + 90
         }
-        val w = (W - LEFT - x).toInt()
-        val name = words(title, heavy, 88f, 255, 3, w)
-        val more = if (sub.isEmpty()) null else words(sub, plain, 44f, 204, 1, w)
-        var y = (H - name.height - (more?.let { it.height + 20 } ?: 0) - (if (part > 0) 58 else 0)) / 2f
-        fun put(l: StaticLayout) { c.save(); c.translate(x, y); l.draw(c); c.restore(); y += l.height }
-        put(name)
-        more?.let { y += 20; put(it) }
-        if (part > 0) {
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = Color.argb(64, 255, 255, 255)
-            c.drawRoundRect(x, y + 48, x + 640, y + 58, 5f, 5f, p)
-            p.color = AMBER
-            c.drawRoundRect(x, y + 48, x + max(640 * min(part, 1f), 10f), y + 58, 5f, 5f, p)
-        }
+        val ink = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; textSize = 88f; color = Color.WHITE }
+        val name = StaticLayout.Builder.obtain(title, 0, title.length, ink, (W - LEFT - x).toInt()).setMaxLines(3).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).build()
+        c.save()
+        c.translate(x, (H - name.height) / 2f)
+        name.draw(c)
+        c.restore()
         val out = ByteArrayOutputStream()
         all.compress(Bitmap.CompressFormat.JPEG, 86, out)
         all.recycle()
         return out.toByteArray()
-    }
-
-    private fun words(text: String, font: Typeface, size: Float, alpha: Int, most: Int, w: Int): StaticLayout {
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; textSize = size; color = Color.WHITE; this.alpha = alpha }
-        return StaticLayout.Builder.obtain(text, 0, text.length, p, w).setMaxLines(most).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
     }
 
     private fun open(file: ByteArray): Bitmap? {
@@ -86,11 +69,9 @@ class Slides(private val context: Context) {
         return BitmapFactory.decodeByteArray(file, 0, file.size, o)
     }
 
-    /** Fills [at] from the middle of the picture, or shows it whole. */
-    private fun placed(b: Bitmap, at: RectF, whole: Boolean): RectF {
-        val across = at.width() / b.width
-        val down = at.height() / b.height
-        val k = if (whole) min(across, down) else max(across, down)
+    /** Fills [at] from the middle of the picture. */
+    private fun placed(b: Bitmap, at: RectF): RectF {
+        val k = max(at.width() / b.width, at.height() / b.height)
         return RectF(at.centerX() - b.width * k / 2, at.centerY() - b.height * k / 2, at.centerX() + b.width * k / 2, at.centerY() + b.height * k / 2)
     }
 
@@ -103,7 +84,7 @@ class Slides(private val context: Context) {
             now = next
         }
         val small = Bitmap.createBitmap(SMALL_W, SMALL_H, Bitmap.Config.ARGB_8888)
-        Canvas(small).drawBitmap(now, null, placed(now, RectF(0f, 0f, SMALL_W.toFloat(), SMALL_H.toFloat()), false), SMOOTH)
+        Canvas(small).drawBitmap(now, null, placed(now, RectF(0f, 0f, SMALL_W.toFloat(), SMALL_H.toFloat())), SMOOTH)
         if (now !== img) now.recycle()
         val p = IntArray(SMALL_W * SMALL_H)
         small.getPixels(p, 0, SMALL_W, 0, 0, SMALL_W, SMALL_H)
@@ -135,7 +116,7 @@ class Slides(private val context: Context) {
         const val W = 1920; const val H = 1080
         const val SMALL_W = 128; const val SMALL_H = 72; const val REACH = 9
         const val LEFT = 160f; const val PICTURE_W = 480f; const val PICTURE_H = 720f
-        val GROUND = Color.rgb(15, 30, 39); val RAISED = Color.rgb(27, 48, 60); val AMBER = Color.rgb(255, 181, 71)
+        val GROUND = Color.rgb(15, 30, 39)
         val SMOOTH = Paint(Paint.FILTER_BITMAP_FLAG)
     }
 }

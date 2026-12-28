@@ -27,7 +27,7 @@ pub struct House {
     pub tv_on: bool = false
     /// How large subtitles are on this phone: 0, 1 or 2.
     pub size: u32 = 1
-    /// A Chromecast shows what was watched last while nothing plays.
+    /// A Chromecast shows films while nothing plays.
     pub slides: bool = true
     /// The chosen language, like "tr"; empty for the default one.
     pub lang: str = ""

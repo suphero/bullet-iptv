@@ -97,8 +97,9 @@ test "a_film_here_goes_along_to_the_chromecast" {
     assert some_line(o, "serve open") && some_line(o, "dial c1") && s.nav.page() == .Remote
 }
 
-test "stop_gives_the_tv_back" {
+test "stop_gives_the_tv_back_without_slides" {
     let s = film_on_cast(0)
+    s.house.slides = false
     s.tell("stop", "")
     s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
     let o = sent_out(mut s)
