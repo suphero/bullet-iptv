@@ -53,8 +53,8 @@ test "the_size_is_a_setting_for_the_box_too" {
 }
 
 test "rare_tongues_have_names" {
-    assert tongue("da") == "Danca" && tongue("fi") == "Fince" && tongue("fin") == "Fince" && tongue("tr-TR") == "Türkçe"
-    assert tongue("xq") == "XQ" && tongue("und") == "und" && tongue("") == ""
+    assert tongue_name("da", TR) == "Danca" && tongue_name("fi", TR) == "Fince" && tongue_name("fin", TR) == "Fince" && tongue_name("tr-TR", TR) == "Türkçe"
+    assert tongue_name("xq", TR) == "XQ" && tongue_name("und", TR) == "und" && tongue_name("", TR) == ""
 }
 
 test "sound_alone_keeps_its_name_on_the_page" {

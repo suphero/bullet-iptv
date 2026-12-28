@@ -20,24 +20,27 @@ targets:
       - Stage.m
       - ../ios/Own.m
       - ../ios/BoxLink.m
+      - ../ios/Words.m
+      - ../words
       - ../ios/Cast.m
       - ../ios/Lists.m
       - { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }
       - ../../core/native/list_store.c
       - ../assets/fonts
       - Assets.xcassets
+      - texts
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: ZIPTV
         CFBundleShortVersionString: "1.0"
         CFBundleVersion: "2"
-        CFBundleDevelopmentRegion: tr
-        CFBundleLocalizations: [tr]
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         ATSApplicationFontsPath: .
         LSApplicationCategoryType: public.app-category.entertainment
         NSHighResolutionCapable: true
-        NSLocalNetworkUsageDescription: "Evdeki Mi Box'ı ve Chromecast'i bulup yönetmek için."
+        NSLocalNetworkUsageDescription: To find and control the Mi Box and the Chromecast at home.
         NSBonjourServices: [_iptvbox._tcp, _googlecast._tcp]
         CFBundleURLTypes: [{ CFBundleURLName: ev.iptv.mac, CFBundleURLSchemes: [iptvbox] }]
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }

@@ -29,6 +29,7 @@ class RemoteService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "TV'de oynayan", NotificationManager.IMPORTANCE_LOW))
         session = MediaSession(this, "tv").apply {
@@ -71,9 +72,9 @@ class RemoteService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(f[5]).setContentText(f[6])
             .setContentIntent(open).setOngoing(playing).setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(button(if (live) "prev" else "back", if (live) android.R.drawable.ic_media_previous else android.R.drawable.ic_media_rew, if (live) "Önceki kanal" else "10 sn geri"))
-            .addAction(button("toggle", if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) "Duraklat" else "Sürdür"))
-            .addAction(button(if (live) "next" else "on", if (live) android.R.drawable.ic_media_next else android.R.drawable.ic_media_ff, if (live) "Sonraki kanal" else "10 sn ileri"))
+            .addAction(button(if (live) "prev" else "back", if (live) android.R.drawable.ic_media_previous else android.R.drawable.ic_media_rew, if (live) Said.say("previous_channel") else Said.say("back_10_seconds")))
+            .addAction(button("toggle", if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) Said.say("pause") else Said.say("resume")))
+            .addAction(button(if (live) "next" else "on", if (live) android.R.drawable.ic_media_next else android.R.drawable.ic_media_ff, if (live) Said.say("next_channel") else Said.say("forward_10_seconds")))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build())
         return START_NOT_STICKY
     }

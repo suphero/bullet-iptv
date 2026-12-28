@@ -1,10 +1,22 @@
 package ev.iptv.box.ui
 
 import ev.iptv.box.play.*
+import ev.iptv.box.Said
+import java.io.File
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Test
 
 class WordsTest {
+    private val read = { f: String -> File("../../phone/words/$f").takeIf { it.exists() }?.readText() }
+    @Before fun turkish() { Said.open(read = read); Said.speak("tr") }
+    @Test fun theLanguageChangesTheWords() {
+        Said.speak("en")
+        assertEquals("Opening…", Words.trouble(Status(film, Phase.OPENING)))
+        assertEquals("Next: Film · 5 s", Said.say("tv.next_in", "Film", "5"))
+        Said.speak("xx") // no such file: English
+        assertEquals("Opening…", Words.trouble(Status(film, Phase.OPENING)))
+    }
     private val film = Item("k", "Film", "", "http://x", false)
     @Test fun times() { assertEquals("0:05", Words.time(5_400)); assertEquals("12:03", Words.time(723_000)); assertEquals("1:02:03", Words.time(3_723_000)) }
     @Test fun aRefusedStreamNamesTheLikelyReason() = assertTrue(Words.trouble(Status(film, Phase.FAILED, Why.REFUSED))!!.contains("Başka bir cihazda"))

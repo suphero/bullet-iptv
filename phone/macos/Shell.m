@@ -2,6 +2,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <mach/mach.h>
+#import "../ios/Words.h"
 #import "BloodView.h"
 #import "BoxLink.h"
 #import "Hands.h"
@@ -32,8 +33,8 @@ void app_ask(uint32_t what) {
     });
     else if (what == APP_ASK_CHOOSE) dispatch_async(dispatch_get_main_queue(), ^{
         NSOpenPanel *p = [NSOpenPanel openPanel];
-        p.message = @"Liste dosyanı seç (.m3u)";
-        p.prompt = @"Seç";
+        p.message = words(@"choose_list_file_mac");
+        p.prompt = words(@"choose");
         [p beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) {
             if (r != NSModalResponseOK || !p.URL) return;
             // A copy: the chosen file itself stays where it is.
@@ -45,10 +46,10 @@ void app_ask(uint32_t what) {
 
 void shell_enter_address(void (^done)(NSString *)) {
     NSAlert *a = [NSAlert new];
-    a.messageText = @"Liste adresi";
-    a.informativeText = @"Sağlayıcının verdiği .m3u adresini yapıştır. Şifreli saklanır, bir daha gösterilmez.";
-    [a addButtonWithTitle:@"Kaydet"];
-    [a addButtonWithTitle:@"Vazgeç"];
+    a.messageText = words(@"list_address");
+    a.informativeText = words(@"address_help");
+    [a addButtonWithTitle:words(@"save")];
+    [a addButtonWithTitle:words(@"cancel")];
     NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
     f.placeholderString = @"http://…";
     f.usesSingleLineMode = YES;
@@ -161,6 +162,9 @@ static void measure(void) {
     the_screen = screen;
     the_window = self.window;
     NSApp.mainMenu = app_menu(self, @selector(press:), @selector(search:));
+    [NSNotificationCenter.defaultCenter addObserverForName:WordsChanged object:nil queue:nil usingBlock:^(NSNotification *n) {
+        (void)n; NSApp.mainMenu = app_menu(self, @selector(press:), @selector(search:));
+    }];
     __weak AppDelegate *me = self;
     screen.onKey = ^(NSEvent *e) { return [me key:e]; };
     screen.onSingle = ^{ if (stage_is_alone()) link_press(@"key click"); };

@@ -70,7 +70,7 @@ fn find_page(s: State, mut v: ui.View<Msg>) {
     if s.lines_found.is_empty() {
         let quiet = v.style(words(16.0, REGULAR, muted()))
         v.col("say", ui.Box { h: .Fill, pad: ui.Insets.xy(SIDE, 28.0) }) { mut v =>
-            v.text("none", if s.query.trim().is_empty() { "Film, dizi ya da kanal adı yaz." } else { "Bu adla bir şey yok. Gizli gruplarda aranmaz." }, quiet)
+            v.text("none", if s.query.trim().is_empty() { s.say("type_the_name_of_a_film_show") } else { s.say("nothing_has_this_name_hidden_groups_are") }, quiet)
         }
         return
     }
@@ -78,11 +78,11 @@ fn find_page(s: State, mut v: ui.View<Msg>) {
     v.list("found", ui.Box { h: .Fill }, at) { mut v =>
         for i in at.first..at.end {
             match s.lines_found[i] {
-                .Head { kind, total } => { found_head(mut v, i, kind, total) }
+                .Head { kind, total } => { found_head(mut v, i, kind, total, s.tongue) }
                 .Film { rec } => { hit(s, mut v, i, rec, s.cat.name(rec).to_owned(), s.about(rec), .Film { rec }) }
                 .Show { show } => {
                     let n = s.cat.seasons(show, s.hidden).len()
-                    hit(s, mut v, i, s.show_picture(show), s.show_name(show), "$n sezon, ${s.cat.show(show).episodes} bölüm", .Show { show })
+                    hit(s, mut v, i, s.show_picture(show), s.show_name(show), "${s.count("seasons", n)}, ${s.count("episodes", s.cat.show(show).episodes.to_u64())}", .Show { show })
                 }
                 .Channel { rec } => {
                     v.row_ix(i, ui.Box { h: .Fixed(CHANNEL_H), pad: ui.Insets.xy(SIDE, 0.0) }) { mut v => channel(s, mut v, 0, rec, s.view_w - 2.0 * SIDE) }
@@ -92,13 +92,13 @@ fn find_page(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn found_head(mut v: ui.View<Msg>, ix: u64, kind: liste.Kind, total: u32) {
+priv fn found_head(mut v: ui.View<Msg>, ix: u64, kind: liste.Kind, total: u32, k: Tongue) {
     v.row_ix(ix, ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
         let big = v.style(words(20.0, TITLE, ink()))
         let quiet = v.style(words(14.0, REGULAR, muted()))
-        v.text_box("name", match kind { .Live => "Kanallar", .Film => "Filmler", .Episode => "Diziler" }, .Fill, .Hug, big)
+        v.text_box("name", match kind { .Live => k.say("channels"), .Film => k.say("films"), .Episode => k.say("shows") }, .Fill, .Hug, big)
         v.describe_heading()
-        v.text("total", if total > liste.FOUND_LIMIT.to_u32() { "${grouped(total)} sonuçtan ilk ${liste.FOUND_LIMIT}" } else { "${grouped(total)} sonuç" }, quiet)
+        v.text("total", if total > liste.FOUND_LIMIT.to_u32() { k.say_with("first_results", ["${liste.FOUND_LIMIT}", grouped(total, k)]) } else { k.count("results", total.to_u64()) }, quiet)
     }
 }
 
@@ -127,7 +127,7 @@ fn find_bar(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
             v.row("clear", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center }) { mut v =>
                 v.on_click(.Clear)
                 icon(mut v, "x", .Close, 18.0, muted())
-                name_it(mut v, "Aramayı temizle")
+                name_it(mut v, s.say("clear_search"))
             }
         }
     }

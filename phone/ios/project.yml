@@ -8,7 +8,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      [Assets.xcassets, Shell.m, Cast.m, Cast.h, PosterLoader.m, PosterLoader.h, Lock.m, Lock.h, Activity.swift, remote/Remote.swift, BoxLink.m, BoxLink.h, Own.m, Own.h, Stage.m, Stage.h, Camera.m, Camera.h, Bars.m, Bars.h, Lists.m, Lists.h, Keeper.m, Keeper.h, BloodApp.h, host, { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }, ../../core/native/list_store.c, ../../core/native/list_store.h, ../assets/fonts]
+      [Assets.xcassets, texts, Shell.m, Words.m, Words.h, ../words, Cast.m, Cast.h, PosterLoader.m, PosterLoader.h, Lock.m, Lock.h, Activity.swift, remote/Remote.swift, BoxLink.m, BoxLink.h, Own.m, Own.h, Stage.m, Stage.h, Camera.m, Camera.h, Bars.m, Bars.h, Lists.m, Lists.h, Keeper.m, Keeper.h, BloodApp.h, host, { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }, ../../core/native/list_store.c, ../../core/native/list_store.h, ../assets/fonts]
     info:
       path: Info.plist
       properties:
@@ -17,10 +17,10 @@ targets:
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
         UIAppFonts: [HankenGrotesk-Regular.ttf, HankenGrotesk-SemiBold.ttf, BricolageGrotesque-Bold.ttf]
-        CFBundleDevelopmentRegion: tr
-        CFBundleLocalizations: [tr]
-        NSCameraUsageDescription: "TV'deki QR kodu okuyup Mi Box ile eşleşmek için."
-        NSLocalNetworkUsageDescription: "Evdeki Mi Box'ı ve Chromecast'i bulup yönetmek için."
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
+        NSCameraUsageDescription: To scan the QR code on the TV and pair with the Mi Box.
+        NSLocalNetworkUsageDescription: To find and control the Mi Box and the Chromecast at home.
         NSBonjourServices: [_iptvbox._tcp, _googlecast._tcp]
         CFBundleURLTypes: [{ CFBundleURLName: ev.iptv.app, CFBundleURLSchemes: [iptvbox] }]
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
@@ -67,7 +67,7 @@ targets:
       path: remote/Info.plist
       properties:
         CFBundleDisplayName: ZIPTV
-        CFBundleDevelopmentRegion: tr
+        CFBundleDevelopmentRegion: en
         NSExtension: { NSExtensionPointIdentifier: com.apple.widgetkit-extension }
     settings:
       base:

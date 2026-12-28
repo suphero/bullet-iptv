@@ -47,10 +47,10 @@ fn State.fill(mut s: State) {
 fn State.own_rows(s: State) -> Vec<Row> {
     let out: Vec<Row> = []
     if s.status != .Ready { return out }
-    out.push(s.own_row(.Going, "Devam et", s.going_on()))
-    out.push(s.own_row(.Mine, "Listem", s.mine()))
-    out.push(s.own_row(.Channels, "Son izlenen kanallar", s.recent_.clone()))
-    out.push(s.own_row(.Arrived, "Yeni gelenler", s.arrived_.clone()))
+    out.push(s.own_row(.Going, s.say("continue"), s.going_on()))
+    out.push(s.own_row(.Mine, s.say("my_list"), s.mine()))
+    out.push(s.own_row(.Channels, s.say("recent_channels"), s.recent_.clone()))
+    out.push(s.own_row(.Arrived, s.say("new_arrivals"), s.arrived_.clone()))
     out.filter { r => !r.items.is_empty() }
 }
 
@@ -186,7 +186,7 @@ fn State.begun(s: State, rec: u32) -> bool { s.left_at(rec) > 0 }
 priv fn hero_buttons(s: State, mut v: ui.View<Msg>, rec: u32, wide: f32) {
     v.row("buttons", ui.Box { w: .Fixed(wide), h: .Hug, gap: 10.0 }) { mut v =>
         if s.first_play(rec) is .Some(r) {
-            v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "play", if s.begun(r) { "Devam et" } else { "Oynat" }, true, .Play { rec: r }) }
+            v.col("a", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "play", if s.begun(r) { s.say("continue") } else { s.say("play") }, true, .Play { rec: r }) }
         }
         v.col("b", ui.Box { w: .Fill, h: .Hug }) { mut v => list_button(s, mut v, rec, true) }
     }
@@ -234,8 +234,8 @@ priv fn films(s: State, mut v: ui.View<Msg>, i: u64) {
             v.describe_heading()
             if row.what != .Going && row.what != .Channels { return }
             let editing = s.editing == .Some(row.what)
-            if editing { row_word(mut v, "all", if s.off_sure { "Hepsi silinsin mi?" } else { "Tümünü temizle" }, amber(), .TakeAllOff) }
-            row_word(mut v, "edit", if editing { "Bitti" } else { "Düzenle" }, muted(), .RowEdit { what: row.what })
+            if editing { row_word(mut v, "all", if s.off_sure { s.say("clear_them_all") } else { s.say("clear_all") }, amber(), .TakeAllOff) }
+            row_word(mut v, "edit", if editing { s.say("done") } else { s.say("edit") }, muted(), .RowEdit { what: row.what })
         }
         row.strip.show(mut v, "films", s.view_w, h) { mut v, k =>
             let rec = row.items[k.to_u64()]
@@ -246,7 +246,7 @@ priv fn films(s: State, mut v: ui.View<Msg>, i: u64) {
                     let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x0F1E27, 0.6)), radius: 8.0 })
                     v.col("off", ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center, style: dark }) { mut v =>
                         icon(mut v, "x", .Close, 34.0, ink())
-                        name_it(mut v, "Listeden kaldır")
+                        name_it(mut v, s.say("remove_from_row"))
                     }
                     return
                 }
@@ -289,10 +289,10 @@ fn list_button(s: State, mut v: ui.View<Msg>, rec: u32, wide: bool) {
     v.row("list", ui.Box { w: if wide { .Fill } else { .Fixed(50.0) }, h: .Fixed(50.0), align: .Center, justify: .Center, gap: 8.0, style: back }) { mut v =>
         v.on_click(.Mine { rec })
         icon(mut v, "icon", if on { .Check } else { .Plus }, 20.0, if on { amber() } else { ink() })
-        if !wide { name_it(mut v, icon_name(if on { .Check } else { .Plus })) }
+        if !wide { name_it(mut v, icon_name(if on { .Check } else { .Plus }, s.tongue)) }
         if wide {
             let bold = v.style(words(17.0, SEMIBOLD, ink()))
-            v.text("say", "Listem", bold)
+            v.text("say", s.say("my_list"), bold)
         }
     }
 }

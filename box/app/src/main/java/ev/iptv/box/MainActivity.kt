@@ -17,6 +17,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        words(this)
         setTurnScreenOn(true)
         setShowWhenLocked(true)
         // Asleep, the box leaves the network and nothing but its plug wakes it.

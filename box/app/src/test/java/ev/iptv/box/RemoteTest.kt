@@ -161,6 +161,13 @@ class RemoteTest {
         assertEquals("bad", why(say("""{"t":"place","key":"a","pos":-5,"dur":1,"at":0}""")))
     }
 
+    @Test fun aPhoneChoosesTheLanguage() {
+        val told = mutableListOf<String>(); r.onSpeak = { told += it; Said.speak(it) }
+        ok(say("""{"t":"speak","lang":"tr"}""")); assertEquals("tr", r.state().getString("lang"))
+        for (bad in listOf("", "../en", "TR")) assertEquals("bad", why(say("""{"t":"speak","lang":"$bad"}""")))
+        assertEquals(listOf("tr"), told); Said.speak("en")
+    }
+
     @Test fun aFullDiskDoesNotStopPlaying() {
         val full = object : Store { override fun read() = ""; override fun write(text: String) = throw java.io.IOException("no space") }
         val told = ArrayList<JSONObject>()

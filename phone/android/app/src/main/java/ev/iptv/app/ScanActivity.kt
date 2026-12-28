@@ -36,11 +36,12 @@ class ScanActivity : ComponentActivity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
         val look = PreviewView(this)
         val dp = resources.displayMetrics.density
         val face = Typeface.createFromAsset(assets, "fonts/HankenGrotesk-SemiBold.ttf")
-        val say = TextView(this).apply { text = "TV'deki QR kodu kameraya göster"; textSize = 18f; setTextColor(Color.WHITE); typeface = face; gravity = Gravity.CENTER }
-        val close = Button(this).apply { text = "Vazgeç"; isAllCaps = false; textSize = 17f; setTextColor(Color.WHITE); typeface = face; background = null; setOnClickListener { finish() } }
+        val say = TextView(this).apply { text = Said.say("point_the_camera"); textSize = 18f; setTextColor(Color.WHITE); typeface = face; gravity = Gravity.CENTER }
+        val close = Button(this).apply { text = Said.say("cancel"); isAllCaps = false; textSize = 17f; setTextColor(Color.WHITE); typeface = face; background = null; setOnClickListener { finish() } }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val p = (18 * dp).toInt()

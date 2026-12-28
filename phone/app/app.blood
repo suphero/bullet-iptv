@@ -69,6 +69,7 @@ pub enum Msg {
     Command { what: str }
     Choose { audio: bool, id: i64 }
     SubSize { size: u32 }
+    Speak { code: str }
 }
 
 pub struct State {
@@ -102,6 +103,9 @@ pub struct State {
     mouse_y: f32 = 0.0
     /// In a window of the Mac.
     mac: bool = false
+    /// The language of the screens, and the one the shell was last told.
+    pub tongue: Tongue = Tongue {}
+    told_tongue: str = ""
     toast_at: u64 = 0
     /// When the finger last left the screen, to measure how long a command takes to go.
     lifted_ns: u64 = 0
@@ -569,6 +573,7 @@ fn State.act(mut s: State, msg: Msg) {
         .Command { .. } => { s.steer(msg) }
         .Choose { .. } => { s.steer(msg) }
         .SubSize { .. } => { s.steer(msg) }
+        .Speak { code } => { s.speak(code) }
         .Devices => {
             s.orders.push(.CastFind)
             if s.nav.page() != .Device { s.nav.open(.Device) }
@@ -765,7 +770,7 @@ impl ui.App<Msg> for State {
     fn draw(s: Self, mut v: ui.View<Msg>) {
         screen(s, mut v) { mut v =>
             let style = v.style(field_style())
-            v.field("search", "Film, dizi ya da kanal ara", s.query, ui.FieldSpec { h: .Fixed(44.0), style }) { move text => Msg.Query { text } }
+            v.field("search", s.say("search_films_shows_or_channels"), s.query, ui.FieldSpec { h: .Fixed(44.0), style }) { move text => Msg.Query { text } }
         }
     }
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {

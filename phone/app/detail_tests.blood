@@ -41,17 +41,17 @@ test "next_up_after_everything_starts_over" {
 test "a_season_without_numbers_keeps_list_order" {
     let c = series()
     let show = c.find_show("Dağ", 0) ?? 99
-    let names = c.episodes(show, 1, liste.Hidden.nothing()).map { e => episode_name(c.name(e)) }
+    let names = c.episodes(show, 1, liste.Hidden.nothing()).map { e => episode_name(c.name(e), TR) }
     assert names == ["Son", "Baş", "Orta"]
 }
 
 test "episodes_are_named_by_number_and_title" {
-    assert episode_name("Gece Treni S01 E04 Kar altında") == "4. Kar altında"
-    assert episode_name("Gece Treni S01 E04") == "4. bölüm"
+    assert episode_name("Gece Treni S01 E04 Kar altında", TR) == "4. Kar altında"
+    assert episode_name("Gece Treni S01 E04", TR) == "4. bölüm"
 }
 
 test "a_show_page_lists_the_season_of_the_next_episode" {
-    let s = State.new()
+    let s = turkish()
     s.resize(390.0, 844.0)
     let _ = s.attach(series(), 1)
     s.seen.insert(2, seen(true, 9))

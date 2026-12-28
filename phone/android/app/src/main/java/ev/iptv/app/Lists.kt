@@ -151,10 +151,10 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 hint = "http://…"; isSingleLine = true
             }
             val side = (20 * a.resources.displayMetrics.density).toInt()
-            AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Liste adresi")
-                .setMessage("Sağlayıcının verdiği .m3u adresini yapıştır. Şifreli saklanır, bir daha gösterilmez.")
+            AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say("list_address"))
+                .setMessage(Said.say("address_help"))
                 .setView(FrameLayout(a).apply { setPadding(side, 0, side, 0); addView(field) })
-                .setNegativeButton("Vazgeç", null).setPositiveButton("Kaydet") { _, _ -> done(field.text.toString()) }.show()
+                .setNegativeButton(Said.say("cancel"), null).setPositiveButton(Said.say("save")) { _, _ -> done(field.text.toString()) }.show()
             field.requestFocus()
         }
     }

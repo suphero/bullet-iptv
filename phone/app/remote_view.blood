@@ -2,7 +2,7 @@
 namespace phoneapp
 
 /// A line with a knob. Reports the part of its width the finger is at.
-fn slider(mut v: ui.View<Msg>, key: str, w: f32, part: f32, what: SlideOf) {
+fn slider(k: Tongue, mut v: ui.View<Msg>, key: str, w: f32, part: f32, what: SlideOf) {
     let p = std.num.clamp<f32>(part, 0.0, 1.0)
     v.stack(key, ui.Box { w: .Fixed(w), h: .Fixed(44.0) }) { mut v =>
         v.on_drag() { ev =>
@@ -13,7 +13,7 @@ fn slider(mut v: ui.View<Msg>, key: str, w: f32, part: f32, what: SlideOf) {
                 _ => .Some(Msg.Slide { what, part: at, done: false })
             }
         }
-        name_it(mut v, "${if what == .Loudness { "Ses" } else { "Konum" }} yüzde ${(p * 100.0).to_u32()}")
+        name_it(mut v, k.say_with(if what == .Loudness { "volume_percent" } else { "position_percent" }, ["${(p * 100.0).to_u32()}"]))
         v.col("line", ui.Box { h: .Fixed(44.0), justify: .Center }) { mut v =>
             let back = v.style(ui.Style { bg: .Some(ink().with_alpha(0.28)), radius: 2.5 })
             let done = v.style(ui.Style { bg: .Some(amber()), radius: 2.5 })
@@ -26,12 +26,12 @@ fn slider(mut v: ui.View<Msg>, key: str, w: f32, part: f32, what: SlideOf) {
     }
 }
 
-fn round(mut v: ui.View<Msg>, key: str, what: Icon, size: f32, hit: f32, msg: Msg) {
+fn round(k: Tongue, mut v: ui.View<Msg>, key: str, what: Icon, size: f32, hit: f32, msg: Msg) {
     let press = v.style(ui.Style { pressed_bg: .Some(raised_more()), radius: hit / 2.0 })
     v.row(key, ui.Box { w: .Fixed(hit), h: .Fixed(hit), align: .Center, justify: .Center, style: press }) { mut v =>
         v.on_click(msg.clone())
         icon(mut v, "icon", what, size, ink())
-        name_it(mut v, icon_name(what))
+        name_it(mut v, icon_name(what, k))
     }
 }
 
@@ -43,7 +43,7 @@ priv fn big_button(s: State, mut v: ui.View<Msg>, size: f32) {
     v.row("toggle", ui.Box { w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center, style: back }) { mut v =>
         v.on_click(.Toggle)
         icon(mut v, "icon", if running { .Pause } else { .Play }, size * 0.46, on_amber())
-        name_it(mut v, icon_name(if running { .Pause } else { .Play }))
+        name_it(mut v, icon_name(if running { .Pause } else { .Play }, s.tongue))
     }
 }
 
@@ -53,9 +53,9 @@ fn State.part(s: State) -> f32 { if s.link.state.dur == 0 { 0.0 } else { s.shown
 fn transport(s: State, mut v: ui.View<Msg>, big: f32, size: f32, gap: f32) {
     let live = s.link.state.live
     v.row("transport", ui.Box { w: .Hug, h: .Fixed(big), align: .Center, gap }) { mut v =>
-        round(mut v, "back", if live { .Prev } else { .Back10 }, size, 56.0, if live { Msg.Command { what: "prev" } } else { Msg.Skip { by: -10000 } })
+        round(s.tongue, mut v, "back", if live { .Prev } else { .Back10 }, size, 56.0, if live { Msg.Command { what: "prev" } } else { Msg.Skip { by: -10000 } })
         big_button(s, mut v, big)
-        round(mut v, "on", if live { .Next } else { .On10 }, size, 56.0, if live { Msg.Command { what: "next" } } else { Msg.Skip { by: 10000 } })
+        round(s.tongue, mut v, "on", if live { .Next } else { .On10 }, size, 56.0, if live { Msg.Command { what: "next" } } else { Msg.Skip { by: 10000 } })
     }
 }
 
@@ -75,8 +75,8 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                 let big = v.style(words(24.0, TITLE, ink()))
                 let quiet = v.style(words(16.0, REGULAR, muted()))
                 v.rect("space", ui.Box { h: .Fixed(40.0) })
-                v.text("none", if s.casting() || s.link.phase == .Up { "TV'de bir şey oynamıyor" } else { "Mi Box'a bağlanılıyor" }, big)
-                v.text("what", if s.casting() || s.link.phase == .Up { "Bir film, dizi ya da kanal seç; TV'de açılır." } else { "Uzun sürerse kutunun açık ve aynı Wi-Fi'da olduğuna bak." }, quiet)
+                v.text("none", if s.casting() || s.link.phase == .Up { s.say("nothing_is_playing_on_the_tv") } else { s.say("connecting_to_the_mi_box") }, big)
+                v.text("what", if s.casting() || s.link.phase == .Up { s.say("choose_a_film_show_or_channel_it") } else { s.say("if_this_takes_long_check_that_the") }, quiet)
                 return
             }
             if art > 60.0 {
@@ -96,9 +96,9 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
             if x.phase == .Failed {
                 let warn = v.style(words(16.0, SEMIBOLD, amber()))
                 v.text("why", s.why_text(x.why), warn)
-                button(mut v, "again", "Yeniden dene", true, .Command { what: "resume" })
+                button(mut v, "again", s.say("try_again"), true, .Command { what: "resume" })
             } else if !x.live {
-                slider(mut v, "position", w, s.part(), .Position)
+                slider(s.tongue, mut v, "position", w, s.part(), .Position)
                 v.row("times", ui.Box { h: .Fixed(18.0) }) { mut v =>
                     let quiet = v.style(words(13.0, REGULAR, muted()))
                     v.text_box("now", clock(s.shown_pos()), .Fill, .Hug, quiet)
@@ -108,19 +108,19 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                 }
             } else {
                 let quiet = v.style(words(15.0, SEMIBOLD, amber()))
-                v.text("live", if s.phase_text().is_empty() { "Canlı" } else { s.phase_text() }, quiet)
+                v.text("live", if s.phase_text().is_empty() { s.say("live") } else { s.phase_text() }, quiet)
             }
             v.row("middle", ui.Box { h: .Fixed(92.0), align: .Center, justify: .Center }) { mut v => transport(s, mut v, 80.0, 32.0, 28.0) }
-            if x.countdown > 0 { button(mut v, "wait", "Sonraki bölüm ${x.countdown} sn sonra. Vazgeç", false, .Command { what: "cancel_next" }) }
-            if x.audio.len() > 1 { line(mut v, "audio", .Sound, "Ses", chosen(x.audio, ""), .Tracks { audio: true }) }
-            if x.subs.len() > 0 { line(mut v, "subs", .Subs, "Altyazı", chosen(x.subs, "Kapalı"), .Tracks { audio: false }) }
-            if !x.next.is_empty() && !x.live { line(mut v, "next", .Next, "Sonraki bölüm", s.next_name(), .Command { what: "next" }) }
+            if x.countdown > 0 { button(mut v, "wait", s.say_with("next_episode_in", ["${x.countdown}"]), false, .Command { what: "cancel_next" }) }
+            if x.audio.len() > 1 { line(mut v, "audio", .Sound, s.say("sound"), chosen(x.audio, "", s.tongue), .Tracks { audio: true }) }
+            if x.subs.len() > 0 { line(mut v, "subs", .Subs, s.say("subtitles"), chosen(x.subs, s.say("off"), s.tongue), .Tracks { audio: false }) }
+            if !x.next.is_empty() && !x.live { line(mut v, "next", .Next, s.say("next_episode"), s.next_name(), .Command { what: "next" }) }
             v.row("loud", ui.Box { h: .Fixed(52.0), align: .Center, gap: 14.0 }) { mut v =>
                 icon(mut v, "icon", .Sound, 22.0, ink())
-                slider(mut v, "level", w - 36.0, x.vol.to_f32() / 100.0, .Loudness)
+                slider(s.tongue, mut v, "level", w - 36.0, x.vol.to_f32() / 100.0, .Loudness)
             }
             v.col("space", ui.Box { h: .Fill }) { mut v => told_toast(s, mut v) }
-            button(mut v, "stop", "TV'de durdur", false, .Command { what: "stop" })
+            button(mut v, "stop", s.say("stop_on_the_tv"), false, .Command { what: "stop" })
         }
     }
 }
@@ -154,7 +154,7 @@ fn tracks_page(s: State, mut v: ui.View<Msg>, audio: bool) {
     for i in 0..all.len() { if all[i].on { none_on = false } }
     if !audio {
         v.row("sizes", ui.Box { h: .Fixed(60.0), align: .Center, gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-            for i in 0..3u64 { pill(mut v, i, ["Küçük", "Orta", "Büyük"][i], 92.0, s.link.state.size == i.to_u32(), .SubSize { size: i.to_u32() }) }
+            for i in 0..3u64 { pill(mut v, i, [s.say("small"), s.say("medium"), s.say("large")][i], 92.0, s.link.state.size == i.to_u32(), .SubSize { size: i.to_u32() }) }
         }
     }
     let extra: u64 = if audio { 0 } else { 1 }
@@ -167,7 +167,7 @@ fn tracks_page(s: State, mut v: ui.View<Msg>, audio: bool) {
             v.row_ix(i, ui.Box { h: .Fixed(TRACK_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
                 v.on_click(.Choose { audio, id: if off { -1 } else { all[i - extra].id } })
                 let bold = v.style(words(17.0, if on { SEMIBOLD } else { REGULAR }, if on { amber() } else { ink() }))
-                v.text_box("name", if off { "Kapalı" } else { track_name(all[i - extra]) }, .Fill, .Hug, bold)
+                v.text_box("name", if off { s.say("off") } else { track_name(all[i - extra], s.tongue) }, .Fill, .Hug, bold)
                 if on { icon(mut v, "on", .Check, 22.0, amber()) }
             }
         }
@@ -212,11 +212,11 @@ fn tv_strip(s: State, mut v: ui.View<Msg>) {
                     let warn = v.style(words(13.0, SEMIBOLD, amber()))
                     v.text("title", x.title.clone(), bold)
                     if s.toast_now() is .Some(t) { v.text("toast", t, warn) }
-                    else { v.text("sub", if x.phase == .Playing { x.sub.clone() } else if x.phase == .Failed { "Açılamadı" } else { s.phase_text() }, quiet) }
+                    else { v.text("sub", if x.phase == .Playing { x.sub.clone() } else if x.phase == .Failed { s.say("did_not_open") } else { s.phase_text() }, quiet) }
                 }
             }
             if !wide {
-                round(mut v, "toggle", if x.phase == .Playing || x.phase == .Opening || x.phase == .Waiting { .Pause } else { .Play }, 26.0, 52.0, .Toggle)
+                round(s.tongue, mut v, "toggle", if x.phase == .Playing || x.phase == .Opening || x.phase == .Waiting { .Pause } else { .Play }, 26.0, 52.0, .Toggle)
                 return
             }
             transport(s, mut v, 56.0, 28.0, 6.0)
@@ -224,13 +224,13 @@ fn tv_strip(s: State, mut v: ui.View<Msg>) {
             let small = v.style(words(14.0, REGULAR, ink()))
             if !x.live {
                 v.text("now", clock(s.shown_pos()), small)
-                slider(mut v, "position", w, s.part(), .Position)
+                slider(s.tongue, mut v, "position", w, s.part(), .Position)
                 v.text("end", if x.dur == 0 { "" } else { clock(x.dur) }, small)
             } else { v.rect("space", ui.Box {}) }
             v.rect("gap", ui.Box {})
-            if x.audio.len() > 1 { round(mut v, "audio", .Sound, 24.0, 48.0, .Tracks { audio: true }) }
-            if x.subs.len() > 0 { round(mut v, "subs", .Subs, 24.0, 48.0, .Tracks { audio: false }) }
-            slider(mut v, "level", 120.0, x.vol.to_f32() / 100.0, .Loudness)
+            if x.audio.len() > 1 { round(s.tongue, mut v, "audio", .Sound, 24.0, 48.0, .Tracks { audio: true }) }
+            if x.subs.len() > 0 { round(s.tongue, mut v, "subs", .Subs, 24.0, 48.0, .Tracks { audio: false }) }
+            slider(s.tongue, mut v, "level", 120.0, x.vol.to_f32() / 100.0, .Loudness)
         }
         if !wide && !x.live {
             v.col("foot", ui.Box { h: .Fixed(h), justify: .End }) { mut v => progress(mut v, s.view_w, s.part()) }

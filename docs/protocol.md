@@ -35,6 +35,7 @@ Every command has an `n` (integer) supplied by the client; the reply comes with 
 | `seek`, `skip` | `pos`, `delta` | `live` error on live |
 | `next`, `prev`, `cancel_next` | | `end` error if the list is finished. `cancel_next` stops the countdown |
 | `audio`, `subtitle` | `id` | For `subtitle`, -1 turns it off. The chosen languages are tried on later movies too |
+| `speak` | `lang`, like `tr` | The language of the texts on the TV. The box keeps it, and tells it as `lang` in `state`; one that does not is older and does not know the command |
 | `subsize`, `volume` | `size` 0-2, `level` 0-100 | |
 | `positions` | `since` | `{"t":"positions","all":[{key,pos,dur,at,rev,watched}]}`. `at` is the time of day (ms). `rev` is the order of changes; the phone passes the largest `rev` it has seen as `since` in its next query. One reply holds at most 1,000 entries; if there are more, `"more":true` comes and the phone asks again with the new `since` |
 | `place` | `key`, `pos`, `dur`, `at` | The position watched on the phone. If the `at` on the box is newer, nothing changes; the reply is `ok` in both cases. A `key` that starts with `-` is not something watched: `-KEY` says until when (`at`) that entry is off the "Devam et" row, `-` alone says it for the whole row. The box only keeps and passes them on |
@@ -53,7 +54,7 @@ Error reasons: `unknown` (no such command), `bad` (field missing or wrong), `idl
 
 Sent to all phones once on connecting, on every change and, while playing, every 5 seconds:
 
-`{"t":"state","seq":12,"phase":"playing","key":"…","title":"…","sub":"…","live":false,"pos":61000,"dur":5400000,"vol":40,"size":1,"audio":[{id,lang,name,on}],"subs":[…],"next":"…","countdown":10}`
+`{"t":"state","seq":12,"phase":"playing","key":"…","title":"…","sub":"…","live":false,"pos":61000,"dur":5400000,"vol":40,"size":1,"lang":"en","audio":[{id,lang,name,on}],"subs":[…],"next":"…","countdown":10}`
 
 - `phase`: `idle`, `opening`, `playing`, `paused`, `waiting` (waiting for data; if there is a `why`, it is reconnecting), `ended`, `failed`.
 - `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`.

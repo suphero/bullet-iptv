@@ -28,14 +28,14 @@ test "hidden_groups_are_not_found" {
 }
 
 test "same_named_films_show_their_group" {
-    let s = State.new()
+    let s = turkish()
     s.resize(390.0, 844.0)
     let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR AKSİYON\",Köprü (2021)\nhttp://h/movie/u/p/1.mkv\n#EXTINF:-1 group-title=\"TR DRAM\",Köprü (2021)\nhttp://h/movie/u/p/2.mkv\n"), 1)
     assert s.about(0) == "TR AKSİYON"
     assert s.about(1) == "TR DRAM"
 }
 
-test "restart_opens_with_an_empty_box" { assert State.new().query == "" }
+test "restart_opens_with_an_empty_box" { assert turkish().query == "" }
 
 test "returning_keeps_the_query" {
     let s = typed("film 1")

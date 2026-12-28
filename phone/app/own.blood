@@ -70,7 +70,7 @@ fn State.own_play(mut s: State, rec: u32, from: Option<u64>) {
 fn State.own_gone(mut s: State) {
     s.own_stop()
     if s.nav.page() == .Watch { let _ = s.nav.back() }
-    s.toast("Bu yayın yeni listede yok. Başka birini seç.")
+    s.toast("this_stream_is_not_in_the_new")
 }
 
 fn State.own_start(mut s: State, from: Option<u64>) {
@@ -85,7 +85,7 @@ fn State.own_start(mut s: State, from: Option<u64>) {
     }
     let rec = s.own.items[s.own.index]
     let at = from ?? s.left_at(rec)
-    let (title, sub) = titles(s.cat, rec)
+    let (title, sub) = titles(s.cat, rec, s.tongue)
     let size = s.house.size
     s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live, size, pos: at }
     s.link.state_at = s.now
@@ -174,7 +174,7 @@ fn State.own_step(mut s: State, by: i64) {
     let at = s.own.index.to_i64() + by
     if at < 0 || at >= s.own.items.len().to_i64() {
         s.link.state.countdown = 0
-        s.toast("Başka bölüm yok.")
+        s.toast("there_are_no_more_episodes")
         return
     }
     s.own.index = at.to_u64()
@@ -255,12 +255,12 @@ fn State.own_tick(mut s: State) {
     if s.probe_at > 0 && s.now >= s.probe_at { s.probed() }
     if s.own.bring.is_some() && s.now >= s.own.bring_at + BRING_MS {
         s.own.bring = .None
-        s.toast("TV'den cevap gelmedi. Yayın burada açılmadı.")
+        s.toast("the_tv_did_not_answer_the_stream")
     }
     if s.own.check is .Some(c) {
         if c.asks {}
         else if s.now >= c.at + CHECK_MS { s.check_failed() }
-        else { s.toast("Mi Box'a bakılıyor.") }
+        else { s.toast("checking_the_mi_box") }
     }
     if s.on_box() { return }
     if s.link.state.countdown > 0 {
@@ -293,7 +293,7 @@ fn State.own_sleep(mut s: State) {
 /// Goes on here with what the TV plays: first it stops there.
 fn State.bring(mut s: State) {
     let .Some(rec) = s.on_tv else {
-        s.toast("TV'de oynayan, bu cihazdaki listede yok.")
+        s.toast("what_plays_on_the_tv_is_not")
         return
     }
     s.own.bring = .Some(Want { rec, from: .Some(if s.link.state.live { 0 } else { s.shown_pos() }) })
@@ -379,7 +379,7 @@ priv fn State.check_failed(mut s: State) {
     s.tv_on = false
     if s.link.peek { s.happen(.Leave) }
     s.note_away()
-    s.toast("Mi Box'a ulaşılamadı. TV'de yayın açıksa burada açılmayabilir. Yine de açmak için yeniden dokun.")
+    s.toast("could_not_reach_the_mi_box_if")
 }
 
 priv fn State.own_to_box(mut s: State) {

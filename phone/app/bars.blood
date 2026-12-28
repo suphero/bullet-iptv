@@ -45,7 +45,7 @@ fn way_back(s: State, mut v: ui.View<Msg>, size: f32) {
         if s.floats() { return }
         v.on_click(.Back)
         icon(mut v, "icon", .Back, size, ink())
-        name_it(mut v, icon_name(.Back))
+        name_it(mut v, icon_name(.Back, s.tongue))
     }
 }
 
@@ -56,6 +56,6 @@ fn tools(s: State, mut v: ui.View<Msg>) {
         v.rect("tools", ui.Box { w: .Fixed(tools_w(gear, s.view_w)), h: .Fixed(44.0) })
         return
     }
-    if gear { round(mut v, "settings", .Gear, 24.0, 44.0, .Settings) }
+    if gear { round(s.tongue, mut v, "settings", .Gear, 24.0, 44.0, .Settings) }
     device_button(s, mut v)
 }

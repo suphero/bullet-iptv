@@ -8,6 +8,7 @@ LIST=${LIST:-$(ls ../*.m3u | head -1)}
 what=$1 on=$2
 case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos;; sim) D=$SIM; T=sim; SDKN=iphonesimulator;; esac
 MAC=macos/DerivedData/Build/Products/Release/ZIPTV.app
+[ $what = build ] && python3 -I ../tools/words.py
 case $what:$on in
 build:android|build:emu)
     cp native/pictures.c native/shell.h ../core/native/list_store.[ch] droid/android/

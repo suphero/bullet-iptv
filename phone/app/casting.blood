@@ -9,10 +9,10 @@ pub fn State.casting(s: State) -> bool { !s.house.cast.id.is_empty() && !s.on_bo
 fn State.far(s: State) -> bool { s.on_box() || s.casting() }
 
 fn State.why_text(s: State, why: str) -> str {
-    if !s.casting() { return failure_text(why, !s.on_box()) }
-    if why == "no_cast" { "Chromecast'e ulaşılamadı. Açık ve aynı Wi-Fi'da olduğuna bak, sonra yeniden dene." }
-    else if why == "unsupported" { "Chromecast bu yayının biçimini açamıyor. Başka birini seç." }
-    else { failure_text(why, true) }
+    if !s.casting() { return failure_text(why, !s.on_box(), s.tongue) }
+    if why == "no_cast" { s.say("could_not_reach_the_chromecast_check_that") }
+    else if why == "unsupported" { s.say("the_chromecast_cannot_play_this_format_choose") }
+    else { failure_text(why, true, s.tongue) }
 }
 
 /// The box can take a Chromecast's part too, but it plays better as itself.
@@ -126,7 +126,7 @@ fn State.cast_on(mut s: State, move ev: CastEvent) {
         s.link.state = BoxState { size: s.link.state.size }
         s.on_tv = .None
         s.scrub = .None
-        s.toast("Yayın Chromecast'te kapatıldı.")
+        s.toast("the_stream_was_closed_on_the_chromecast")
     }
     let news = std.mem.take(mut s.cast.news)
     for i in 0..news.len() { s.own_told(news[i].turn, news[i].state.clone()) }

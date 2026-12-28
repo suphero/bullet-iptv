@@ -1,4 +1,5 @@
 #pragma once
+#import "Words.h"
 #import <Foundation/Foundation.h>
 /// What the TV plays, in the words of `now_news` or `lock_news`; starts, changes or ends the lock screen's control.
 void lock_show(NSData *news);

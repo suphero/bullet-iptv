@@ -1,5 +1,6 @@
 package ev.iptv.box.ui
 
+import ev.iptv.box.Said
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -42,13 +43,13 @@ class InfoBar(context: Context) : View(context) {
         val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
         fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height.toFloat(), fill); fill.shader = null
         line(c, i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
-        val under = countdown?.let { "Sıradaki: ${next?.title ?: ""} · $it sn" } ?: trouble ?: i.sub
+        val under = countdown?.let { Said.say("tv.next_in", next?.title ?: "", "$it") } ?: trouble ?: i.sub
         line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
         if (i.live || status.dur <= 0 || status.sound) { if (i.live) line(c, "CANLI", x, 1000 * u, 28 * u, 0xFFFF6B5E.toInt(), w); return }
         val y = 985 * u; val h = 6 * u
         fill.color = 0x55FFFFFF; c.drawRoundRect(x, y, x + w, y + h, h, h, fill)
         fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, y, x + w * (status.pos.toFloat() / status.dur).coerceIn(0f, 1f), y + h, h, h, fill)
-        val sign = if (status.phase == Phase.PAUSED) "Duraklatıldı · " else ""
+        val sign = if (status.phase == Phase.PAUSED) Said.say("tv.paused") else ""
         line(c, "$sign${Words.time(status.pos)} / ${Words.time(status.dur)}", x, 1032 * u, 28 * u, 0xFFD0D8DE.toInt(), w)
     }
 

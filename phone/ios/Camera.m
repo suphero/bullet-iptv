@@ -1,3 +1,4 @@
+#import "Words.h"
 #import "Camera.h"
 #import <AVFoundation/AVFoundation.h>
 #import "BoxLink.h"
@@ -22,12 +23,12 @@
     _preview.videoGravity = AVLayerVideoGravityResizeAspectFill;
     [self.view.layer addSublayer:_preview];
     UILabel *say = [UILabel new];
-    say.text = @"TV'deki QR kodu kameraya göster";
+    say.text = words(@"point_the_camera");
     say.textColor = UIColor.whiteColor;
     say.font = [UIFont fontWithName:@"HankenGrotesk-SemiBold" size:18] ?: [UIFont boldSystemFontOfSize:18];
     say.textAlignment = NSTextAlignmentCenter;
     say.numberOfLines = 0;
-    UIButton *close = [UIButton systemButtonWithPrimaryAction:[UIAction actionWithTitle:@"Vazgeç" image:nil identifier:nil handler:^(UIAction *a) {
+    UIButton *close = [UIButton systemButtonWithPrimaryAction:[UIAction actionWithTitle:words(@"cancel") image:nil identifier:nil handler:^(UIAction *a) {
         (void)a;
         [self dismissViewControllerAnimated:YES completion:nil];
     }]];

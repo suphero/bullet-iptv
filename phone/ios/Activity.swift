@@ -31,7 +31,7 @@ import Foundation
             shown = s
             shownAt = Date()
             then { await a.update(content) }
-        } else if (try? Activity.request(attributes: RemoteFacts(), content: content)) != nil {
+        } else if (try? Activity.request(attributes: RemoteFacts(words: Dictionary(uniqueKeysWithValues: ["tv_remote", "could_not_reach_the_mi_box", "back_10_seconds", "play_or_pause", "forward_10_seconds", "stop_on_the_tv"].map { ($0, words($0)) })), content: content)) != nil {
             shown = s
             shownAt = Date()
         }

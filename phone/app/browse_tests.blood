@@ -13,7 +13,7 @@ fn many() -> liste.Catalog {
 }
 
 fn wide(w: f32, h: f32) -> State {
-    let s = State.new()
+    let s = turkish()
     s.resize(w, h)
     let _ = s.attach(many(), 1)
     s

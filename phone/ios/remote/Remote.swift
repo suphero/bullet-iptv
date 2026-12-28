@@ -3,6 +3,8 @@ import AppIntents
 
 /// What the control on the lock screen knows. No place and no "paused": both would be old while the app sleeps.
 struct RemoteFacts: ActivityAttributes {
+    /// The texts, by their keys: the control cannot see which language the app speaks.
+    var words: [String: String] = [:]
     struct ContentState: Codable, Hashable {
         var live: Bool
         var key: String
@@ -15,10 +17,10 @@ struct RemoteFacts: ActivityAttributes {
 
 /// Runs in the app, also when the app was asleep or gone.
 struct RemotePress: LiveActivityIntent {
-    static var title: LocalizedStringResource = "TV kumandası"
+    static var title: LocalizedStringResource = "TV remote"
     static var isDiscoverable = false
-    @Parameter(title: "Düğme") var what: String
-    @Parameter(title: "Yayın") var key: String
+    @Parameter(title: "Button") var what: String
+    @Parameter(title: "Stream") var key: String
     init() {}
     init(_ what: String, _ key: String) { self.what = what; self.key = key }
 

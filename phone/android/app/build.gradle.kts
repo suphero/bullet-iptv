@@ -16,7 +16,7 @@ android {
     buildFeatures { buildConfig = true }
     // The player is the box's.
     sourceSets["main"].kotlin.srcDir("../../../box/app/src/main/java/ev/iptv/box/play")
-    sourceSets["main"].assets.srcDir("../../assets")
+    sourceSets["main"].assets.srcDirs("../../assets", "../../words")
     buildTypes {
         release {
             isDebuggable = false

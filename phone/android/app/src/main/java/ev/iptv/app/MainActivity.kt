@@ -26,6 +26,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
         if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false)
         val percent = Math.round(resources.configuration.fontScale * 100)
         BloodView.zoom = BloodView.Zoom { side -> Native.zoom(percent, side) }

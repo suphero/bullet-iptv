@@ -1,0 +1,96 @@
+/// The languages of the screens. The texts are in `phone/words`, one file for each language; `tools/words.py` makes
+/// `words.blood` from them before a build. A text is asked for by its key, and `{0}` in it is filled in.
+namespace phoneapp
+
+/// One of `LANGUAGES`; the first is the default.
+@derive(Copy, Eq)
+pub struct Tongue { at: u64 = 0 }
+
+/// The language with this code, or the default one.
+pub fn Tongue.of(code: str) -> Tongue {
+    for i in 0..LANGUAGES.len() { if LANGUAGES[i].0 == code { return Tongue { at: i } } }
+    Tongue {}
+}
+
+/// The one after it, and after the last the first again.
+fn Tongue.next(k: Tongue) -> Tongue { Tongue { at: (k.at + 1) % LANGUAGES.len() } }
+
+fn Tongue.code(k: Tongue) -> str { LANGUAGES[k.at].0.clone() }
+
+priv fn word_at(key: str) -> Option<u64> {
+    let low: u64 = 0
+    let high = WORD_KEYS.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if WORD_KEYS[mid] == key { return .Some(mid) }
+        if WORD_KEYS[mid] < key { low = mid + 1 } else { high = mid }
+    }
+    .None
+}
+
+fn Tongue.knows(k: Tongue, key: str) -> bool { word_at(key).is_some() }
+
+/// The key itself shows a mistake better than nothing would.
+fn Tongue.say(k: Tongue, key: str) -> str {
+    let .Some(i) = word_at(key) else { return key.clone() }
+    WORDS[i][k.at].clone()
+}
+
+/// The text with `{0}`, `{1}` and so on filled in.
+fn Tongue.say_with(k: Tongue, key: str, with: [str]) -> str {
+    let text = k.say(key)
+    let out = ""
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if i < from || i + 2 >= text.len() || text.byte(i) != '{' || text.byte(i + 2) != '}' { continue }
+        let n = text.byte(i + 1)
+        if n < '0' || n > '9' || (n - '0').to_u64() >= with.len() { continue }
+        out.push(text[from..i])
+        out.push(with[(n - '0').to_u64()])
+        from = i + 3
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// A text about a number of things; a language may have another one for a single thing.
+fn Tongue.count(k: Tongue, key: str, n: u64) -> str {
+    let one = "$key.one"
+    k.say_with(if n == 1 && k.knows(one) { one } else { key.clone() }, [grouped(n.to_u32(), k)])
+}
+
+fn State.say(s: State, key: str) -> str { s.tongue.say(key) }
+fn State.say_with(s: State, key: str, with: [str]) -> str { s.tongue.say_with(key, with) }
+fn State.count(s: State, key: str, n: u64) -> str { s.tongue.count(key, n) }
+
+/// Chosen in the settings.
+fn State.speak(mut s: State, code: str) {
+    if s.house.lang == code { return }
+    s.house.lang = code.clone()
+    s.house.lang_due = true
+    s.house.dirty = true
+    s.spoken()
+    s.speak_to_tv()
+    s.house_write()
+}
+
+/// The TV follows whoever chose last, as soon as it can be told. An older app on the box does not know the command.
+fn State.speak_to_tv(mut s: State) {
+    if !s.house.lang_due || s.link.phase != .Up || s.link.state.lang.is_empty() { return }
+    s.house.lang_due = false
+    s.house.dirty = true
+    s.tell("speak", ",\"lang\":\"${s.tongue.code()}\"")
+}
+
+/// The shell has texts of its own, and the home page keeps the names of its rows.
+fn State.spoken(mut s: State) {
+    s.tongue = Tongue.of(s.house.lang)
+    let code = s.tongue.code()
+    if s.told_tongue == code { return }
+    s.told_tongue = code.clone()
+    s.orders.push(.Speak { code })
+    if s.status == .Ready {
+        s.rows_due = true
+        s.refresh_rows()
+    }
+}

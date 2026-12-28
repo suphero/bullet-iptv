@@ -1,3 +1,4 @@
+#import "Words.h"
 #import "BoxLink.h"
 #import "Lock.h"
 #import "Keeper.h"
@@ -186,6 +187,7 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
         if (op == APP_LINK_FORGET) { vault_put(nil); return; }
         if (op == APP_LINK_BARS) { bars_show(body); return; }
         if (op == APP_LINK_PLAYER) { start_ticks(); own_order(gen, body); return; }
+        if (op == APP_LINK_SPEAK) { words_speak([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_NOW) { lock_show(body); return; }
         if (op >= APP_LINK_CAST_DIAL && op <= APP_LINK_CAST_FIND) { start_ticks(); cast_order(op, gen, body); return; }

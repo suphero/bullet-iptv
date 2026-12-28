@@ -167,13 +167,13 @@ fn State.list_news(mut s: State) {
 fn State.list_heard(mut s: State, r: Reply) -> bool {
     if !s.house.list.asked.contains(r.n) { return false }
     s.house.list.asked = s.house.list.asked.filter { n => n != r.n }
-    if r.why == "playing" { s.toast("Önce TV'deki yayını durdur. Aboneliğin aynı anda tek yerde açılıyor.") }
-    else if r.why == "bad" { s.toast("Mi Box bu adresi kabul etmedi.") }
-    else if r.why == "failed" { s.toast("Mi Box adresi saklayamadı. Yeniden dene.") }
+    if r.why == "playing" { s.toast("stop_the_stream_on_the_tv_first") }
+    else if r.why == "bad" { s.toast("box_refused_the_address") }
+    else if r.why == "failed" { s.toast("the_mi_box_could_not_keep_the") }
     else if r.why == "lost" {
         let address = r.n == s.house.list.given
         if address { s.house.list.owed = true }
-        s.toast(if address { "Mi Box'a ulaşılamadı. Adres, bağlanınca yeniden verilecek." } else { "Mi Box'a ulaşılamadı." })
+        s.toast(if address { "could_not_reach_the_mi_box_it" } else { "could_not_reach_the_mi_box" })
     }
     true
 }
@@ -219,7 +219,7 @@ priv fn State.list_done(mut s: State, text: str) {
         let bad = why == "not_a_list" || why == "empty" || why == "too_big" || why == "cut"
         if bad && job == LIST_PUT {
             s.house.list.refused = s.house.list.sha.clone()
-            s.toast("Mi Box bu listeyi kabul etmedi. Listeyi yeniden indirip seç.")
+            s.toast("box_refused_the_list")
         }
         if bad && job == LIST_GET { if s.house.list.from_box is .Some(b) { s.house.list.useless = b.sha.clone() } }
     }
@@ -234,7 +234,7 @@ priv fn State.house_mark(mut s: State) {
 priv fn State.address_entered(mut s: State, url: str) {
     if url.is_empty() { return }
     if !url.starts_with("http://") && !url.starts_with("https://") {
-        s.toast("Adres http:// ya da https:// ile başlamalı.")
+        s.toast("the_address_must_begin_with_http_or")
         return
     }
     s.toast_ = ""
@@ -278,7 +278,7 @@ fn State.list_act(mut s: State, msg: Msg) {
         .ListNow => {
             let phase = s.link.state.phase
             if up { s.ask_list("list_refresh", "") }
-            else if phase != .Idle && phase != .Ended && phase != .Failed { s.toast("Önce yayını kapat. Aboneliğin aynı anda tek yerde açılıyor.") }
+            else if phase != .Idle && phase != .Ended && phase != .Failed { s.toast("close_the_stream_first_your_subscription_plays") }
             else {
                 s.house.list.wanted = true
                 s.renew()
@@ -297,22 +297,22 @@ fn State.list_act(mut s: State, msg: Msg) {
     }
 }
 
-fn every_text(hours: u64) -> str { if hours == 12 { "12 saatte bir" } else if hours == 24 { "Her gün" } else if hours == 168 { "Haftada bir" } else { "Yalnızca elle" } }
+fn every_text(hours: u64, k: Tongue) -> str { if hours == 12 { k.say("every_12_hours") } else if hours == 24 { k.say("every_day") } else if hours == 168 { k.say("every_week") } else { k.say("only_by_hand") } }
 
-fn ago(ms: u64) -> str {
+fn ago(ms: u64, k: Tongue) -> str {
     let m = ms / 60000
-    if m < 2 { "az önce" } else if m < 60 { "$m dakika önce" } else if m < 48 * 60 { "${m / 60} saat önce" } else { "${m / 1440} gün önce" }
+    if m < 2 { k.say("just_now") } else if m < 60 { k.count("minutes_ago", m) } else if m < 48 * 60 { k.count("hours_ago", m / 60) } else { k.count("days_ago", m / 1440) }
 }
 
-fn list_trouble(why: str) -> str {
-    if why == "refused" { "Sağlayıcı reddetti. Adresi kontrol et." }
-    else if why == "not_found" { "Bu adreste liste yok." }
-    else if why == "no_network" { "İnternet bağlantısı yok." }
-    else if why == "no_wifi" { "Wi-Fi yok. Bağlanınca yeniden denenir." }
-    else if why == "unavailable" { "Sağlayıcı şu an yanıt vermiyor." }
-    else if why == "not_a_list" || why == "empty" { "Adresten kanal listesi gelmedi." }
-    else if why == "too_big" { "Liste 100 MB'tan büyük." }
-    else { "İndirme yarım kaldı. Yeniden denenecek." }
+fn list_trouble(why: str, k: Tongue) -> str {
+    if why == "refused" { k.say("the_provider_refused_check_the_address") }
+    else if why == "not_found" { k.say("there_is_no_list_at_this_address") }
+    else if why == "no_network" { k.say("no_internet_connection") }
+    else if why == "no_wifi" { k.say("no_wi_fi_it_is_tried_again") }
+    else if why == "unavailable" { k.say("the_provider_does_not_answer_right_now") }
+    else if why == "not_a_list" || why == "empty" { k.say("the_address_did_not_give_a_channel") }
+    else if why == "too_big" { k.say("the_list_is_larger_than_100_mb") }
+    else { k.say("the_download_was_cut_off_it_will") }
 }
 
 /// How the last renewal went, in one line.
@@ -328,10 +328,10 @@ fn State.renew_text(s: State) -> str {
         why = b.why.clone()
         last = b.last
     }
-    if busy || r.job == LIST_GET { "Liste alınıyor…" }
-    else if !why.is_empty() { list_trouble(why) }
-    else if last > 0 && last <= s.day_ms() { "Son yenileme ${ago(s.day_ms() - last)}" }
-    else { "Henüz yenilenmedi" }
+    if busy || r.job == LIST_GET { s.say("getting_the_list") }
+    else if !why.is_empty() { list_trouble(why, s.tongue) }
+    else if last > 0 && last <= s.day_ms() { s.say_with("refreshed", [ago(s.day_ms() - last, s.tongue)]) }
+    else { s.say("not_refreshed_yet") }
 }
 
 fn State.list_lines(s: State) -> Vec<Setting> {
@@ -342,20 +342,20 @@ fn State.list_lines(s: State) -> Vec<Setting> {
     if r.from_box is .Some(b) {
         if b.asks is .Some(n) {
             if s.box_is_up() {
-                out.push(item(.Check, "Gelen kısa listeyi kullan", "İçinde yalnızca ${grouped(n.to_u32())} kayıt var", .ListTake { yes: true }))
-                out.push(item(.Close, "Şimdiki listede kal", "Gelen liste silinir", .ListTake { yes: false }))
+                out.push(item(.Check, s.say("use_the_short_list_that_came"), s.say_with("has_only", [grouped(n.to_u32(), s.tongue)]), .ListTake { yes: true }))
+                out.push(item(.Close, s.say("keep_the_current_list"), s.say("the_one_that_came_is_deleted"), .ListTake { yes: false }))
             }
         }
     }
     if far {
-        out.push(item(.Fetch, "Liste adresi", "Mi Box'a bağlanınca görünür", .Devices))
+        out.push(item(.Fetch, s.say("list_address"), s.say("shown_when_connected_to_the_mi_box"), .Devices))
         return out
     }
-    out.push(item(.Fetch, "Liste adresi", if has { "Kayıtlı, gizli tutuluyor. Değiştirmek için dokun" } else { "Sağlayıcının verdiği adresi yapıştır" }, .ListAddress))
+    out.push(item(.Fetch, s.say("list_address"), if has { s.say("saved_and_kept_hidden_tap_to_change") } else { s.say("paste_the_address_from_your_provider") }, .ListAddress))
     if has {
-        out.push(item(.Again, "Şimdi yenile", s.renew_text(), .ListNow))
-        out.push(item(.Gear, "Ne sıklıkla yenilensin?", every_text(s.list_every()), .ListEvery))
-        out.push(item(.Close, "Adresi unut", "Şimdiki liste kalır, yenilenmez", .ListForget))
+        out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
+        out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))
+        out.push(item(.Close, s.say("forget_the_address"), s.say("the_current_list_stays_and_is_not"), .ListForget))
     }
     out
 }

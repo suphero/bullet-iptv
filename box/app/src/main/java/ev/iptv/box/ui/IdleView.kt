@@ -1,5 +1,6 @@
 package ev.iptv.box.ui
 
+import ev.iptv.box.Said
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -53,17 +54,17 @@ class IdleView(context: Context, private val trouble: () -> Boolean, private val
         big.color = shade(0xFFFFFFFF.toInt(), dim)
         val side = (320 * u).toInt(); val tall = (380 * u).toInt()
         val (x, y) = Drift.at(t / 60_000, width, height, side, tall, (48 * u).toInt())
-        val line = if (t < newsUntil) news else "Hazır, telefondan bir şey seç"
+        val line = if (t < newsUntil) news else Said.say("tv.ready")
         val at = height / 2f + (t / 60_000 * 3 % 7 - 3) * 24 * u
         c.drawText(line, width / 2f, at, big)
         c.drawText(name, width / 2f, at - 90 * u, small) // moves with the line, so nothing burns in
         val q = code
-        if (q == null) c.drawText(if (trouble()) "Bağlantı açılamadı, yeniden deneniyor" else "Kutu ağa bağlı değil", x + side / 2f, y + tall / 2f, small)
+        if (q == null) c.drawText(if (trouble()) Said.say("tv.no_link") else Said.say("tv.off_network"), x + side / 2f, y + tall / 2f, small)
         else {
             val step = side / q.width; val s = step * q.width // whole pixels per square
             pixels.alpha = (255 * maxOf(dim, 0.6f)).toInt() // still readable by a camera
             c.drawBitmap(q, null, android.graphics.Rect(x, y, x + s, y + s), pixels)
-            c.drawText("Eşleştirmek için okut", x + s / 2f, y + s + 40 * u, small)
+            c.drawText(Said.say("tv.scan"), x + s / 2f, y + s + 40 * u, small)
         }
     }
 

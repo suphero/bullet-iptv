@@ -34,10 +34,10 @@ pub fn next_up(c: liste.Catalog, show: u32, h: liste.Hidden, seen: Map<u32, Seen
 }
 
 /// "4. Kar altında" from an episode's whole name.
-pub fn episode_name(name: str) -> str {
+pub fn episode_name(name: str, k: Tongue) -> str {
     let t = liste.split(name)
     let rest = t.rest.trim()
-    if t.number is .Some(n) { return if rest.is_empty() { "$n. bölüm" } else { "$n. $rest" } }
+    if t.number is .Some(n) { return if rest.is_empty() { k.say_with("episode_n", ["$n"]) } else { "$n. $rest" } }
     if rest.is_empty() { name.trim() } else { rest }
 }
 
@@ -156,7 +156,7 @@ priv fn detail_head(s: State, mut v: ui.View<Msg>, page: Page, w: f32) {
     let h = s.detail_head_h()
     let clip = v.style(ui.Style { clip_children: true })
     let (rec, name, about) = match page {
-        .Show { show } => (s.show_picture(show), s.show_name(show), "${s.cat.seasons(show, s.hidden).len()} sezon, ${s.cat.show(show).episodes} bölüm")
+        .Show { show } => (s.show_picture(show), s.show_name(show), "${s.count("seasons", s.cat.seasons(show, s.hidden).len())}, ${s.count("episodes", s.cat.show(show).episodes.to_u64())}")
         .Film { rec } => (rec, s.cat.name(rec).to_owned(), s.about(rec))
         _ => (liste.NONE, "", "")
     }
@@ -186,9 +186,9 @@ priv fn detail_head(s: State, mut v: ui.View<Msg>, page: Page, w: f32) {
 priv fn play_button(s: State, mut v: ui.View<Msg>, rec: u32, page: Page) {
     let half = s.begun(rec)
     let number = liste.split(s.cat.name(rec)).number
-    let say = if page is .Film { .. } { if half { "Devam et" } else { "Oynat" } }
-        else if number is .Some(n) { if half { "$n. bölüme devam et" } else { "$n. bölümü oynat" } }
-        else if half { "Devam et" } else { "Oynat" }
+    let say = if page is .Film { .. } { if half { s.say("continue") } else { s.say("play") } }
+        else if number is .Some(n) { if half { s.say_with("continue_episode", ["$n"]) } else { s.say_with("play_episode", ["$n"]) } }
+        else if half { s.say("continue") } else { s.say("play") }
     let back = v.style(ui.Style { bg: .Some(ink()), pressed_bg: .Some(muted()), radius: 10.0 })
     v.row("play", ui.Box { h: .Fixed(50.0), align: .Center, justify: .Center, gap: 8.0, style: back }) { mut v =>
         v.on_click(.Play { rec })
@@ -203,7 +203,7 @@ priv fn season_line(s: State, mut v: ui.View<Msg>, show: u32, w: f32) {
     v.col_ix(1, ui.Box { h: .Fixed(STRIP_LINE_H), justify: .Center }) { mut v =>
         s.seasons.show(mut v, "seasons", w, PILL_H) { mut v, i =>
             let n = all[i.to_u64()]
-            pill(mut v, 0, if n == 0 { "Bölümler" } else { "$n. sezon" }, 108.0, n == s.season, .Season { season: n })
+            pill(mut v, 0, if n == 0 { s.say("all_episodes") } else { s.say_with("season_n", ["$n"]) }, 108.0, n == s.season, .Season { season: n })
         }
     }
 }
@@ -220,11 +220,11 @@ priv fn episode(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32) {
         let clip = v.style(ui.Style { clip_children: true })
         v.col("words", ui.Box { h: .Fixed(66.0), gap: 2.0, justify: .Center, style: clip }) { mut v =>
             let bold = v.style(words(15.0, SEMIBOLD, ink()))
-            v.text("name", episode_name(s.cat.name(rec)), bold)
+            v.text("name", episode_name(s.cat.name(rec), s.tongue), bold)
             if seen is .Some(w) {
                 let quiet = v.style(words(13.0, REGULAR, muted()))
-                if w.done { v.text("state", "İzlendi", quiet) }
-                else if w.dur > w.pos { v.text("state", left_text(w), quiet) }
+                if w.done { v.text("state", s.say("watched"), quiet) }
+                else if w.dur > w.pos { v.text("state", left_text(w, s.tongue), quiet) }
             }
         }
         if seen is .Some(w) { if w.done { icon(mut v, "done", .Check, 20.0, amber()) } }
@@ -244,7 +244,7 @@ priv fn alike_line(s: State, mut v: ui.View<Msg>, w: f32) {
     v.col_ix(1, ui.Box { h: .Fixed(HEAD_H + 162.0 + SIDE) }) { mut v =>
         let big = v.style(words(20.0, TITLE, ink()))
         v.row("head", ui.Box { h: .Fixed(HEAD_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-            v.text("name", "Benzerleri", big)
+            v.text("name", s.say("more_like_this"), big)
             v.describe_heading()
         }
         s.alike.strip.show(mut v, "alike", w, 162.0) { mut v, i =>

@@ -1,6 +1,7 @@
 plugins { id("com.android.application") }
 
 android {
+    sourceSets["main"].assets.srcDir("../../phone/words")
     namespace = "ev.iptv.box"
     compileSdk = 36
     defaultConfig {

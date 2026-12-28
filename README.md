@@ -6,17 +6,17 @@ A fast player for large IPTV lists. You browse the list on an iPhone, an Android
 
 **This is a player only.** It contains no channels, movies or lists, and it does not say where to find any. You add your own M3U list from a file or from its address, and you are responsible for having the right to watch what is in it.
 
-The screens are in Turkish. The apps are not in any store: you build and install them yourself. ZIPTV is not affiliated with Xiaomi, Google or Apple.
+The apps are in English and Turkish; more languages are [one file each](#languages). The apps are not in any store: you build and install them yourself. ZIPTV is not affiliated with Xiaomi, Google or Apple.
 
 ## What it does
 
 - Live, Movie and Series sections; episodes are grouped by series and season
 - Search that is not tripped up by Turkish letter differences and returns results on every letter
 - TV remote control from the phone: seeking, volume, subtitles, next episode, iPhone lock screen buttons
-- Shared favorites, "Devam et" (Continue watching) and hidden groups across devices paired with the Mi Box
+- Shared favorites, continue watching and hidden groups across devices paired with the Mi Box
 - Refreshing the list from its address at set intervals
 - Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
-- A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Mac'i ekle")
+- A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Add a Mac")
 - One stream at a time: the old one closes before a new one opens elsewhere
 
 Times measured with a list of 97,794 entries:
@@ -36,6 +36,7 @@ Times measured with a list of 97,794 entries:
 | `phone/ios/`, `phone/android/` | The iPhone and Android shells that run the screens; the players are mpv and Media3 |
 | `phone/macos/` | The Mac's window, keys and menu; it shares the player and the connection with `phone/ios/` |
 | `box/` | Mi Box app (Kotlin, Media3) |
+| `phone/words/` | The texts of all apps, one file for each language |
 | `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server it reads from |
 | `tools/` | Test server, a stand-in Chromecast, tool for controlling the box from the Mac, icon generator |
 | `docs/` | [The box's command language](docs/protocol.md) |
@@ -60,6 +61,12 @@ phone/run.sh build mac      && phone/run.sh install mac
 ```
 
 For the simulator write `sim` instead of `ios`, and for the emulator write `emu` instead of `android`.
+
+## Languages
+
+All texts are in `phone/words`, one file for each language. To add one, copy `en.json` to, say, `de.json`, translate the texts and set `"language"` to its own name; the next build puts it into every app and into the settings. `{0}` stands for what is filled in. A text about a number may have two forms, `{"one": "...", "other": "..."}`. What a file lacks is shown in English, and the build stops when the code asks for a text that `en.json` does not have.
+
+The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/texts`.
 
 ## Tests
 

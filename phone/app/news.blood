@@ -32,30 +32,30 @@ fn State.notice(s: State) -> Option<Notice> {
     if s.offered is .Some(o) {
         let host = if read_code(o.code) is .Some((to, _)) { to.host.clone() } else { "" }
         if !host.is_empty() {
-            return .Some(Notice { title: "Mi Box ile eşleşilsin mi?", text: "Bu istek uygulamanın dışından geldi. Adres: $host. ${if s.mac { "Bağlantıyı telefonundan sen göndermediysen vazgeç." } else { "TV'deki kodu sen okutmadıysan vazgeç." }}", choose: false, take: false, close: false, pair: true })
+            return .Some(Notice { title: s.say("pair_with_the_mi_box"), text: s.say_with(if s.mac { "outside_request_link" } else { "outside_request_code" }, [host.clone()]), choose: false, take: false, close: false, pair: true })
         }
     }
     if s.own.check is .Some(c) {
-        if c.asks { return .Some(Notice { title: "TV'de yayın sürüyor", text: "Aboneliğin aynı anda tek yayına izin veriyor. Burada açarsan TV'deki durur.", choose: false, take: false, close: false, here: true }) }
+        if c.asks { return .Some(Notice { title: s.say("the_tv_is_playing"), text: s.say("your_subscription_allows_one_stream_at_a"), choose: false, take: false, close: false, here: true }) }
     }
     match s.news {
-        .Taking => .Some(Notice { title: "Liste hazırlanıyor", text: "Birkaç saniye sürebilir.", choose: false, take: false, close: false })
+        .Taking => .Some(Notice { title: s.say("preparing_the_list"), text: s.say("this_may_take_a_few_seconds"), choose: false, take: false, close: false })
         .Ask { before, now } => {
-            let text = if before == 0 { "Dosya eksik olabilir. İçinde ${grouped(now.to_u32())} kayıt var. Yine de kullanılsın mı?" }
-                else { "Yeni listede ${grouped(now.to_u32())} kayıt var, şimdikinde ${grouped(before.to_u32())}. Dosya eksik olabilir. Yine de geçilsin mi?" }
-            .Some(Notice { title: "Bu liste çok daha kısa", text, choose: false, take: true, close: true })
+            let text = if before == 0 { s.say_with("file_may_be_incomplete", [grouped(now.to_u32(), s.tongue)]) }
+                else { s.say_with("new_list_is_shorter", [grouped(now.to_u32(), s.tongue), grouped(before.to_u32(), s.tongue)]) }
+            .Some(Notice { title: s.say("this_list_is_much_shorter"), text, choose: false, take: true, close: true })
         }
         .Refused { why } => {
-            let text = if why == 2 { "Listede hiç yayın yok. Başka bir dosya seç." }
-                else if why == 3 { "Bu dosya bir kanal listesi değil. Adı .m3u ile biten dosyayı seç." }
-                else if why == 4 { "Dosya yarım kalmış. Listeyi yeniden indir, sonra onu seç." }
-                else if why == 5 { "Bu liste zaten kullanılıyor. Yenisini indirdiysen onu seç." }
-                else if why == 6 { "Dosya 100 MB'tan büyük. Daha küçük bir liste seç." }
-                else { "Dosya okunamadı. Cihazda boş yer olduğuna bak, sonra yeniden seç." }
-            .Some(Notice { title: "Liste eklenmedi", text, choose: true, take: false, close: ready })
+            let text = if why == 2 { s.say("there_are_no_streams_in_the_list") }
+                else if why == 3 { s.say("this_file_is_not_a_channel_list") }
+                else if why == 4 { s.say("the_file_is_cut_off_download_the") }
+                else if why == 5 { s.say("this_list_is_already_in_use_if") }
+                else if why == 6 { s.say("the_file_is_larger_than_100_mb") }
+                else { s.say("the_file_could_not_be_read_check") }
+            .Some(Notice { title: s.say("the_list_was_not_added"), text, choose: true, take: false, close: ready })
         }
         .Nothing => if s.status == .Missing {
-            .Some(Notice { title: "Kanal listeni ekle", text: "Sağlayıcından aldığın .m3u dosyasını seç. Kanallar, filmler ve diziler birkaç saniyede hazır olur.", choose: true, take: false, close: false })
+            .Some(Notice { title: s.say("add_your_channel_list"), text: s.say("choose_the_m3u_file_from_your_provider"), choose: true, take: false, close: false })
         } else { .None }
     }
 }
@@ -70,16 +70,16 @@ fn notice_page(s: State, n: Notice, mut v: ui.View<Msg>) {
             v.text("text", n.text.clone(), quiet)
             v.rect("space", ui.Box { h: .Fixed(6.0) })
             if n.pair {
-                button(mut v, "pair", "Eşleş", true, .TakeOffer)
-                button(mut v, "unpair", "Vazgeç", false, .Unoffer)
+                button(mut v, "pair", s.say("pair"), true, .TakeOffer)
+                button(mut v, "unpair", s.say("cancel"), false, .Unoffer)
             }
             if n.here {
-                button(mut v, "here", "Burada aç", true, .StopTv { yes: true })
-                button(mut v, "there", "TV'de kalsın", false, .StopTv { yes: false })
+                button(mut v, "here", s.say("play_here"), true, .StopTv { yes: true })
+                button(mut v, "there", s.say("keep_it_on_the_tv"), false, .StopTv { yes: false })
             }
-            if n.choose { button(mut v, "choose", "Liste dosyası seç", true, .ChooseList) }
-            if n.take { button(mut v, "take", "Yeni listeyi kullan", true, .TakeList) }
-            if n.close { button(mut v, "close", if n.take { "Eskisi kalsın" } else { "Kapat" }, false, .KeepList) }
+            if n.choose { button(mut v, "choose", s.say("choose_a_list_file"), true, .ChooseList) }
+            if n.take { button(mut v, "take", s.say("use_the_new_list"), true, .TakeList) }
+            if n.close { button(mut v, "close", if n.take { s.say("keep_the_old_one") } else { s.say("close") }, false, .KeepList) }
         }
     }
 }

@@ -10,7 +10,7 @@ pub fn screen(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
     if s.status != .Ready {
         v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
             let quiet = v.style(words(17.0, REGULAR, muted()))
-            v.text("say", "Liste açılıyor", quiet)
+            v.text("say", s.say("opening_the_list"), quiet)
         }
         return
     }
@@ -83,19 +83,19 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
 
 pub const TABS: [Page; 5] = [.Home, .Live, .Films, .Shows, .Find]
 
-fn title(p: Page) -> str {
+fn title(p: Page, k: Tongue) -> str {
     match p {
-        .Home => "Ana sayfa"
-        .Live => "Canlı"
-        .Films => "Film"
-        .Shows => "Dizi"
-        .Find => "Ara"
-        .Groups { .. } => "Grupları düzenle"
-        .Choose { .. } => "Grup seç"
-        .Settings => "Ayarlar"
-        .Device => "Nerede izliyorsun?"
-        .Remote => "Kumanda"
-        .Tracks { audio } => if audio { "Ses" } else { "Altyazı" }
+        .Home => k.say("home")
+        .Live => k.say("live")
+        .Films => k.say("tab_films")
+        .Shows => k.say("tab_shows")
+        .Find => k.say("search")
+        .Groups { .. } => k.say("edit_groups")
+        .Choose { .. } => k.say("choose_a_group")
+        .Settings => k.say("settings")
+        .Device => k.say("where_are_you_watching")
+        .Remote => k.say("remote")
+        .Tracks { audio } => if audio { k.say("sound") } else { k.say("subtitles") }
         _ => ""
     }
 }
@@ -112,7 +112,7 @@ priv fn tabs(s: State, mut v: ui.View<Msg>) {
                 v.on_click(.Tab { page: TABS[i] })
                 icon(mut v, "icon", tab_icon(TABS[i]), 23.0, c)
                 let say = v.style(words(12.0, if on { SEMIBOLD } else { REGULAR }, c))
-                v.text("name", title(TABS[i]), say)
+                v.text("name", title(TABS[i], s.tongue), say)
             }
         }
     }
@@ -133,7 +133,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
         }
         if f.tabs_below || over {
             let big = v.style(words(if over { 22.0 } else { 30.0 }, TITLE, ink()))
-            v.text_box("title", title(page), .Fill, .Hug, big)
+            v.text_box("title", title(page, s.tongue), .Fill, .Hug, big)
             v.describe_heading()
             if page != .Device { tools(s, mut v) }
             return
@@ -143,7 +143,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
             v.col_ix(i, ui.Box { w: .Hug, h: .Fixed(BAR_H), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
                 v.on_click(.Tab { page: TABS[i] })
                 let say = v.style(words(17.0, SEMIBOLD, if on { ink() } else { muted() }))
-                v.text("name", title(TABS[i]), say)
+                v.text("name", title(TABS[i], s.tongue), say)
                 let line = v.style(ui.Style { bg: if on { .Some(ink()) } else { .None }, radius: 1.5 })
                 v.rect("line", ui.Box { h: .Fixed(3.0), style: line })
             }
@@ -156,7 +156,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
                 icon(mut v, "icon", .Search, 20.0, muted())
                 let quiet = v.style(words(15.0, REGULAR, muted()))
                 let wide = search_w(s.view_w)
-                if wide < 90.0 { name_it(mut v, "Ara") } else { v.text("say", if wide < 260.0 { "Ara" } else { "Film, dizi ya da kanal ara" }, quiet) }
+                if wide < 90.0 { name_it(mut v, s.say("search")) } else { v.text("say", if wide < 260.0 { s.say("search") } else { s.say("search_films_shows_or_channels") }, quiet) }
             }
         }
         v.rect("gap", ui.Box { w: .Fixed(8.0) })
@@ -175,7 +175,7 @@ priv fn page_alone(s: State, mut v: ui.View<Msg>) {
                 if !s.floats() {
                     v.on_click(.Back)
                     icon(mut v, "icon", .Back, 24.0, ink())
-                    name_it(mut v, icon_name(.Back))
+                    name_it(mut v, icon_name(.Back, s.tongue))
                 }
             }
             v.rect("space", ui.Box {})

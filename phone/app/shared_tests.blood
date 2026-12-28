@@ -357,7 +357,7 @@ test "many_groups_go_to_the_box_in_one_command" {
 }
 
 test "minutes_left_are_minutes" {
-    assert left_text(Seen { pos: 600000, dur: 3000000, at: 0, done: false }) == "40 dk kaldı"
+    assert left_text(Seen { pos: 600000, dur: 3000000, at: 0, done: false }, TR) == "40 dk kaldı"
 }
 
 test "ones_own_rows_are_drawn" {

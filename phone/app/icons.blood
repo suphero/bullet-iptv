@@ -1,7 +1,7 @@
 /// The drawings' icons, drawn with lines in a 24 by 24 square.
 namespace phoneapp
 
-pub enum Icon { Home, Live, Film, Show, Search, Eye, EyeOff, Back, Down, Check, Plus, Play, Pause, Tv, Phone, Gear, Close, Sound, Subs, Next, Prev, Stop, Back10, On10, Fetch, Again }
+pub enum Icon { Home, Live, Film, Show, Search, Eye, EyeOff, Back, Down, Check, Plus, Play, Pause, Tv, Phone, Gear, Close, Sound, Subs, Next, Prev, Stop, Back10, On10, Fetch, Again, Globe }
 
 struct Pen { k: f32, ink: ui.Color }
 
@@ -31,11 +31,11 @@ priv fn Pen.ten(p: Pen, mut c: ui.canvas.Ctx) {
 const ROUND: f32 = 6.2831853
 
 /// What a button does that shows only this picture.
-fn icon_name(what: Icon) -> str {
+fn icon_name(what: Icon, k: Tongue) -> str {
     match what {
-        .Back => "Geri", .Close => "Kapat", .Gear => "Ayarlar", .Plus => "Listeme ekle", .Check => "Listemden çıkar"
-        .Play => "Oynat", .Pause => "Duraklat", .Stop => "Durdur", .Prev => "Önceki", .Next => "Sonraki"
-        .Back10 => "10 saniye geri", .On10 => "10 saniye ileri", .Sound => "Ses dili", .Subs => "Altyazı"
+        .Back => k.say("back"), .Close => k.say("close"), .Gear => k.say("settings"), .Plus => k.say("add_to_my_list"), .Check => k.say("remove_from_my_list")
+        .Play => k.say("play"), .Pause => k.say("pause"), .Stop => k.say("stop"), .Prev => k.say("previous"), .Next => k.say("next")
+        .Back10 => k.say("back_10_seconds"), .On10 => k.say("forward_10_seconds"), .Sound => k.say("sound_language"), .Subs => k.say("subtitles")
         _ => ""
     }
 }
@@ -143,6 +143,12 @@ pub fn icon<Msg>(mut v: ui.View<Msg>, key: str, what: Icon, size: f32, ink: ui.C
             .Again => {
                 p.arc(mut c, 12.0, 13.0, 7.5, -0.46, 5.04)
                 p.solid(mut c, [13.4, 2.1, 13.4, 9.1, 18.4, 5.6])
+            }
+            .Globe => {
+                p.arc(mut c, 12.0, 12.0, 8.5, 0.0, ROUND)
+                p.path(mut c, [3.5, 12.0, 20.5, 12.0])
+                p.path(mut c, [12.0, 3.5, 9.4, 6.0, 8.2, 9.0, 8.0, 12.0, 8.2, 15.0, 9.4, 18.0, 12.0, 20.5])
+                p.path(mut c, [12.0, 3.5, 14.6, 6.0, 15.8, 9.0, 16.0, 12.0, 15.8, 15.0, 14.6, 18.0, 12.0, 20.5])
             }
             .Gear => {
                 p.path(mut c, [4.0, 7.0, 13.0, 7.0])

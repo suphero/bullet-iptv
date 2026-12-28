@@ -7,12 +7,13 @@ private let amber = Color(red: 1, green: 0xB5 / 255, blue: 0x47 / 255)
 
 private struct Buttons: View {
     let s: RemoteFacts.ContentState
+    let words: [String: String]
     var body: some View {
         HStack(spacing: 12) {
-            if !s.live { key("back", "gobackward.10", "10 saniye geri") }
-            key("toggle", "playpause.fill", "Oynat ya da duraklat", main: true)
-            if !s.live { key("on", "goforward.10", "10 saniye ileri") }
-            key("stop", "stop.fill", "TV'de durdur")
+            if !s.live { key("back", "gobackward.10", "back_10_seconds") }
+            key("toggle", "playpause.fill", "play_or_pause", main: true)
+            if !s.live { key("on", "goforward.10", "forward_10_seconds") }
+            key("stop", "stop.fill", "stop_on_the_tv")
         }
     }
     private func key(_ what: String, _ picture: String, _ say: String, main: Bool = false) -> some View {
@@ -23,7 +24,7 @@ private struct Buttons: View {
                 .background(main ? amber : .white.opacity(0.14), in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(say)
+        .accessibilityLabel(words[say] ?? "")
     }
 }
 
@@ -31,8 +32,8 @@ private struct Names: View {
     let c: ActivityViewContext<RemoteFacts>
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(c.isStale || c.state.title.isEmpty ? "TV kumandası" : c.state.title).font(.headline).lineLimit(1)
-            if c.state.lost { Text("Mi Box'a ulaşılamadı").font(.subheadline).foregroundStyle(amber) }
+            Text(c.isStale || c.state.title.isEmpty ? c.attributes.words["tv_remote"] ?? "" : c.state.title).font(.headline).lineLimit(1)
+            if c.state.lost { Text(c.attributes.words["could_not_reach_the_mi_box"] ?? "").font(.subheadline).foregroundStyle(amber) }
             else if !c.isStale && !c.state.sub.isEmpty { Text(c.state.sub).font(.subheadline).lineLimit(1).opacity(0.75) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -42,7 +43,7 @@ private struct Names: View {
 struct RemoteWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RemoteFacts.self) { c in
-            VStack(spacing: 12) { Names(c: c); Buttons(s: c.state) }
+            VStack(spacing: 12) { Names(c: c); Buttons(s: c.state, words: c.attributes.words) }
                 .padding(16)
                 .foregroundStyle(.white)
                 .activityBackgroundTint(ground)
@@ -50,7 +51,7 @@ struct RemoteWidget: Widget {
         } dynamicIsland: { c in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.center) { Names(c: c) }
-                DynamicIslandExpandedRegion(.bottom) { Buttons(s: c.state) }
+                DynamicIslandExpandedRegion(.bottom) { Buttons(s: c.state, words: c.attributes.words) }
             } compactLeading: { Image(systemName: "tv").foregroundStyle(amber) }
               compactTrailing: { EmptyView() }
               minimal: { Image(systemName: "tv").foregroundStyle(amber) }

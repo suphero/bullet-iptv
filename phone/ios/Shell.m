@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+#import "Words.h"
 #import "BloodViewController.h"
 #import "PosterLoader.h"
 #import "Keeper.h"
@@ -23,8 +24,8 @@ static unsigned long long memory(void) {
 static __weak BloodViewController *the_screen;
 
 void shell_enter_address(void (^done)(NSString *)) {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"Liste adresi"
-        message:@"Sağlayıcının verdiği .m3u adresini yapıştır. Şifreli saklanır, bir daha gösterilmez." preferredStyle:UIAlertControllerStyleAlert];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:words(@"list_address")
+        message:words(@"address_help") preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
         f.placeholder = @"http://…";
         f.keyboardType = UIKeyboardTypeURL;
@@ -32,9 +33,9 @@ void shell_enter_address(void (^done)(NSString *)) {
         f.autocapitalizationType = UITextAutocapitalizationTypeNone;
         f.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
-    [a addAction:[UIAlertAction actionWithTitle:@"Vazgeç" style:UIAlertActionStyleCancel handler:nil]];
+    [a addAction:[UIAlertAction actionWithTitle:words(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     __weak UIAlertController *w = a;
-    UIAlertAction *keep = [UIAlertAction actionWithTitle:@"Kaydet" style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { (void)x; done(w.textFields.firstObject.text ?: @""); }];
+    UIAlertAction *keep = [UIAlertAction actionWithTitle:words(@"save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { (void)x; done(w.textFields.firstObject.text ?: @""); }];
     [a addAction:keep];
     a.preferredAction = keep;
     if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];
@@ -182,9 +183,9 @@ static void load_list(BloodViewController *screen) {
     UITextField *input = self.input;
     NSMutableArray<UIMenuElement *> *all = [NSMutableArray array];
     // Commands of the system: they reach the hidden field, and pasting this way needs no question.
-    if (UIPasteboard.generalPasteboard.hasStrings) [all addObject:[UICommand commandWithTitle:@"Yapıştır" image:nil action:@selector(paste:) propertyList:nil]];
-    if (input.hasText) [all addObject:[UICommand commandWithTitle:@"Tümünü seç" image:nil action:@selector(selectAll:) propertyList:nil]];
-    if (input.selectedTextRange && !input.selectedTextRange.isEmpty) [all addObject:[UICommand commandWithTitle:@"Kopyala" image:nil action:@selector(copy:) propertyList:nil]];
+    if (UIPasteboard.generalPasteboard.hasStrings) [all addObject:[UICommand commandWithTitle:words(@"paste") image:nil action:@selector(paste:) propertyList:nil]];
+    if (input.hasText) [all addObject:[UICommand commandWithTitle:words(@"select_all") image:nil action:@selector(selectAll:) propertyList:nil]];
+    if (input.selectedTextRange && !input.selectedTextRange.isEmpty) [all addObject:[UICommand commandWithTitle:words(@"copy") image:nil action:@selector(copy:) propertyList:nil]];
     return [UIMenu menuWithChildren:all];
 }
 @end

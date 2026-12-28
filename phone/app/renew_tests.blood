@@ -205,7 +205,7 @@ test "what_a_new_list_brought_has_a_row" {
 }
 
 test "how_long_ago" {
-    assert ago(30000) == "az önce" && ago(5 * 60000) == "5 dakika önce" && ago(3 * 3600000) == "3 saat önce" && ago(50 * 3600000) == "2 gün önce"
+    assert ago(30000, TR) == "az önce" && ago(5 * 60000, TR) == "5 dakika önce" && ago(3 * 3600000, TR) == "3 saat önce" && ago(50 * 3600000, TR) == "2 gün önce"
 }
 
 test "watching_on_this_phone_stops_the_download" {

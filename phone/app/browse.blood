@@ -169,7 +169,7 @@ priv fn groups(s: State, mut v: ui.View<Msg>, f: Frame) {
         for i in at.first..at.end {
             if ask && i == 0 {
                 v.row_ix(i, ui.Box { h: .Fixed(GROUP_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-                    drop_button(mut v, "land", land_name(land_of(s.cat.group(all[0]).name)), "Ülke", .Lands)
+                    drop_button(mut v, "land", land_name(land_of(s.cat.group(all[0]).name), s.tongue), s.say("country"), .Lands)
                 }
                 continue
             }
@@ -178,7 +178,7 @@ priv fn groups(s: State, mut v: ui.View<Msg>, f: Frame) {
                     v.on_click(.EditGroups { kind: s.kind() })
                     icon(mut v, "eye", .Eye, 20.0, muted())
                     let quiet = v.style(words(15.0, SEMIBOLD, muted()))
-                    v.text("edit", "Grupları düzenle", quiet)
+                    v.text("edit", s.say("edit_groups"), quiet)
                 }
                 continue
             }
@@ -191,7 +191,7 @@ priv fn groups(s: State, mut v: ui.View<Msg>, f: Frame) {
                     let name = v.style(words(15.0, SEMIBOLD, ink()))
                     let quiet = v.style(words(14.0, REGULAR, muted()))
                     v.text_box("name", if ask { plain_group(s.cat.group(g).name) } else { s.cat.group(g).name.clone() }, .Fill, .Hug, name)
-                    v.text("count", grouped(s.cat.group(g).count), quiet)
+                    v.text("count", grouped(s.cat.group(g).count, s.tongue), quiet)
                 }
             }
         }
@@ -203,7 +203,7 @@ priv fn group_button(s: State, mut v: ui.View<Msg>) {
     v.row("group", ui.Box { h: .Fixed(PILLS_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
         if s.shown_group(s.kind()) is .Some(g) {
             let name = s.cat.group(g).name.clone()
-            if s.asks_land(s.kind()) { drop_button(mut v, "choose", short(plain_group(name), 24), land_name(land_of(name)), .ChooseGroup) }
+            if s.asks_land(s.kind()) { drop_button(mut v, "choose", short(plain_group(name), 24), land_name(land_of(name), s.tongue), .ChooseGroup) }
             else { drop_button(mut v, "choose", short(name, 30), "", .ChooseGroup) }
         }
     }
@@ -248,15 +248,15 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
 priv fn count_line(s: State, mut v: ui.View<Msg>, kind: liste.Kind, n: u64) {
     v.row_ix(0, ui.Box { h: .Fixed(COUNT_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
         let quiet = v.style(words(15.0, REGULAR, muted()))
-        let what = match kind { .Live => "kanal", .Film => "film", .Episode => "dizi" }
-        let say = if s.visible(kind).is_empty() { "Bütün gruplar gizli" } else { "${grouped(n.to_u32())} $what" }
-        v.text_box("count", say, .Fill, .Hug, quiet)
+        let what = match kind { .Live => "channels_n", .Film => "films_n", .Episode => "shows_n" }
+        let text = if s.visible(kind).is_empty() { s.say("all_groups_are_hidden") } else { s.count(what, n) }
+        v.text_box("count", text, .Fill, .Hug, quiet)
         if s.frame().cols == 1 {
             v.row("edit", ui.Box { w: .Hug, h: .Fixed(COUNT_H), align: .Center, gap: 7.0 }) { mut v =>
                 v.on_click(.EditGroups { kind })
                 icon(mut v, "eye", .Eye, 20.0, ink())
                 let name = v.style(words(15.0, SEMIBOLD, ink()))
-                v.text("name", "Grupları düzenle", name)
+                v.text("name", s.say("edit_groups"), name)
             }
         }
     }
@@ -277,7 +277,7 @@ fn channel(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, w: f32) {
         v.col("list", ui.Box { w: .Fixed(48.0), h: .Fixed(CHANNEL_H), align: .Center, justify: .Center }) { mut v =>
             v.on_click(.Mine { rec })
             icon(mut v, "icon", if on { .Check } else { .Plus }, 20.0, if on { amber() } else { muted() })
-            name_it(mut v, icon_name(if on { .Check } else { .Plus }))
+            name_it(mut v, icon_name(if on { .Check } else { .Plus }, s.tongue))
         }
     }
 }
@@ -296,8 +296,8 @@ fn edit_groups(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
         for i in at.first..at.end {
             if i == 0 {
                 v.row_ix(0, ui.Box { h: .Fixed(EDIT_HEAD_H), align: .Center, gap: 10.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-                    pill(mut v, 0, "Tümünü göster", 150.0, false, .HideAll { kind, on: false })
-                    pill(mut v, 1, "Tümünü gizle", 140.0, false, .HideAll { kind, on: true })
+                    pill(mut v, 0, s.say("show_all"), 150.0, false, .HideAll { kind, on: false })
+                    pill(mut v, 1, s.say("hide_all"), 140.0, false, .HideAll { kind, on: true })
                 }
                 continue
             }
@@ -309,7 +309,7 @@ fn edit_groups(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
                 let name = v.style(words(16.0, SEMIBOLD, if off { muted() } else { ink() }))
                 let quiet = v.style(words(14.0, REGULAR, muted()))
                 v.text_box("name", s.cat.group(g).name, .Fill, .Hug, name)
-                v.text("count", grouped(s.cat.group(g).count), quiet)
+                v.text("count", grouped(s.cat.group(g).count, s.tongue), quiet)
                 switch(mut v, !off)
             }
         }
@@ -325,9 +325,9 @@ priv fn switch(mut v: ui.View<Msg>, on: bool) {
 }
 
 /// 97794 -> "97.794".
-pub fn grouped(n: u32) -> str {
+pub fn grouped(n: u32, k: Tongue) -> str {
     if n < 1000 { return "$n" }
     let rest = n % 1000
     let zeros = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
-    "${grouped(n / 1000)}.$zeros$rest"
+    "${grouped(n / 1000, k)}${k.say("thousands")}$zeros$rest"
 }

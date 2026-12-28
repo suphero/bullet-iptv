@@ -12,7 +12,7 @@ fn worldly(w: f32, h: f32) -> State {
     }
     t.push("#EXTINF:-1 group-title=\"TR | YERLİ\",Film\nhttp://h/movie/u/p/900.mkv\n")
     t.push("#EXTINF:-1 group-title=\"TR | DRAM\",Film 2\nhttp://h/movie/u/p/901.mkv\n")
-    let s = State.new()
+    let s = turkish()
     s.resize(w, h)
     let _ = s.attach(list(t), 1)
     apply(mut s, .Tab { page: .Live })
@@ -23,7 +23,7 @@ test "a_group_is_named_without_its_land" {
     assert land_of("TR | ULUSAL") == "TR" && plain_group("TR | ULUSAL") == "ULUSAL"
     assert land_of("SPOR") == "" && plain_group("SPOR") == "SPOR"
     assert plain_group("TR | ") == "TR | "
-    assert land_name("DE") == "Almanya" && land_name("QQ") == "QQ" && land_name("") == "Diğer"
+    assert land_name("DE", TR) == "Almanya" && land_name("QQ", TR) == "QQ" && land_name("", TR) == "Diğer"
 }
 
 test "the_page_starts_in_the_land_of_the_chosen_group" {

@@ -30,5 +30,6 @@ priv fn State.louder(mut s: State, up: bool) {
         s.own.vol = to
         s.own_say("volume", ",\"level\":$to")
     }
-    s.toast("Ses %$to")
+    let text = s.say_with("volume_to", ["$to"])
+    s.toast_text(text)
 }

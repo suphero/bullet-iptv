@@ -30,7 +30,7 @@ def address():
 
 
 lock = threading.RLock(); clients = set(); tokens = {'fake-token'}
-play = {'phase': 'idle', 'items': [], 'i': 0, 'pos': 0, 'since': 0.0, 'vol': 40, 'size': 1, 'audio': 1, 'sub': -1, 'seq': 0}
+play = {'phase': 'idle', 'items': [], 'i': 0, 'pos': 0, 'since': 0.0, 'vol': 40, 'size': 1, 'lang': 'en', 'audio': 1, 'sub': -1, 'seq': 0}
 
 
 def pos():
@@ -39,7 +39,7 @@ def pos():
 
 def state():
     play['seq'] += 1
-    m = {'t': 'state', 'seq': play['seq'], 'phase': play['phase'], 'vol': play['vol'], 'size': play['size']}
+    m = {'t': 'state', 'seq': play['seq'], 'phase': play['phase'], 'vol': play['vol'], 'size': play['size'], 'lang': play['lang']}
     if play['phase'] != 'idle':
         it = play['items'][play['i']]
         m.update(key=it['key'], title=it['title'], sub=it.get('sub', ''), live=it.get('live', False), pos=pos(), dur=0 if it.get('live') else 2880000,
@@ -172,6 +172,7 @@ def command(m):
         play['i'] = i; go('playing', 0)
     elif t == 'audio': play['audio'] = m['id']
     elif t == 'subtitle': play['sub'] = m['id']
+    elif t == 'speak': play['lang'] = m['lang']
     elif t == 'subsize': play['size'] = m['size']
     elif t != 'cancel_next': return 'unknown'
 

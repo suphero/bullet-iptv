@@ -28,6 +28,8 @@ class Remote(
     /** For the TV's own screen, after every change. */
     var onState: (Status, next: Item?, countdown: Int?) -> Unit = { _, _, _ -> }
     var onSize: (Int) -> Unit = {}
+    /** The language of the texts on the TV. */
+    var onSpeak: (String) -> Unit = {}
     /** A person did something: the TV shows the title and the time for a moment. */
     var onAct: () -> Unit = {}
     var numbers: () -> JSONObject = { JSONObject() }
@@ -60,6 +62,7 @@ class Remote(
                 "skip" -> { wind(player.status().pos + m.getLong("delta")); done(ok) }
                 "audio" -> { some(); player.audio(m.getInt("id")); done(ok) }
                 "subtitle" -> { some(); player.subtitle(m.getInt("id")); done(ok) }
+                "speak" -> { val to = m.getString("lang"); if (!LANG.matches(to)) throw No("bad"); onSpeak(to); done(ok); tell() }
                 "subsize" -> { size = within(m.getInt("size"), 0..2); onSize(size); done(ok) }
                 "volume" -> { volume.level = within(m.getInt("level"), 0..100); done(ok) }
                 "next" -> { some(); step(1); ok() }
@@ -124,7 +127,7 @@ class Remote(
 
     fun state(): JSONObject {
         val s = player.status()
-        val o = JSONObject().put("t", "state").put("seq", seq).put("phase", s.phase.name.lowercase()).put("vol", volume.level).put("size", size)
+        val o = JSONObject().put("t", "state").put("seq", seq).put("phase", s.phase.name.lowercase()).put("vol", volume.level).put("size", size).put("lang", Said.lang)
         s.item?.let { o.put("key", it.key).put("title", it.title).put("sub", it.sub).put("live", it.live).put("pos", s.pos).put("dur", s.dur).put("audio", tracks(s.audio)).put("subs", tracks(s.subs)) }
         s.why?.let { o.put("why", it.name.lowercase()) }
         if (s.item != null) next?.let { o.put("next", it.title) }
@@ -185,6 +188,7 @@ class Remote(
     }
 
     private companion object {
+        val LANG = Regex("[a-z]{2,3}(-[A-Za-z]{2,4})?")
         /** A paused film holds the subscription's only connection, and a still picture burns into the TV. */
         const val PARK_MS = 3 * 60_000L
         const val LEAVE_MS = 15 * 60_000L

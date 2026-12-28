@@ -9,7 +9,7 @@ fn news(verdict: u32, before: u64, now: u64) -> Vec<u8> {
 }
 
 fn missing() -> State {
-    let s = State.new()
+    let s = turkish()
     s.resize(390.0, 700.0)
     s.status = .Missing
     s

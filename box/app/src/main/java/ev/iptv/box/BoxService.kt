@@ -107,6 +107,7 @@ class BoxService : Service() {
         remote.onState = { s, next, left -> MainActivity.shown?.show(s, next, left); renewal.beat() }
         remote.onAct = { MainActivity.shown?.view()?.bar?.poke() }
         remote.size = prefs.getInt("size", 1)
+        remote.onSpeak = { Said.speak(it); prefs.edit().putString("lang", it).apply(); MainActivity.shown?.view()?.invalidate() }
         remote.onSize = { MainActivity.shown?.view()?.size(it); prefs.edit().putInt("size", it).apply() }
         remote.numbers = {
             val (seen, lost, db) = player.numbers()
@@ -133,6 +134,7 @@ class BoxService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        words(this)
         now = this
         makeRemote()
         MainActivity.shown?.let(::attach) // the first screen is there before the service
@@ -159,7 +161,7 @@ class BoxService : Service() {
         val socket = Identity.context().serverSocketFactory.createServerSocket(PORT, 50, InetAddress.getByAddress(ByteArray(4))) as SSLServerSocket
         try {
             socket.enabledProtocols = arrayOf("TLSv1.2")
-            val s = Server(socket, pairing, phones, onPaired = { p -> main.post { MainActivity.shown?.tell("${p.name} eşleşti") } }, greeting = ::greeting, transfer = ListTransfer(list) { main.post(desk::tell) }::serve) { phone, m, reply -> main.post { remote.handle(phone, m, reply) } }
+            val s = Server(socket, pairing, phones, onPaired = { p -> main.post { MainActivity.shown?.tell(Said.say("tv.paired", p.name)) } }, greeting = ::greeting, transfer = ListTransfer(list) { main.post(desk::tell) }::serve) { phone, m, reply -> main.post { remote.handle(phone, m, reply) } }
             fingerprint = Identity.fingerprint()
             synchronized(this) {
                 if (gone) { socket.close(); return }

@@ -105,6 +105,7 @@ fn State.linked(mut s: State, data: [u8]) {
     if kind == LINK_TICK {
         s.house_tick()
         s.happen(.Tick)
+        s.speak_to_tv()
         if s.cast.phase != .Off { s.cast_on(.Tick) }
         s.own_tick()
     } else if kind == LINK_CONNECTED { s.happen(.Connected { gen }) }
@@ -160,6 +161,7 @@ fn order_wire(o: Order) -> (u32, u32, Vec<u8>) {
         .Serve { turn, body } => (15, turn, std.bytes.of_str(body))
         .CastFind => (16, 0, [])
         .Share { body } => (17, 0, std.bytes.of_str(body))
+        .Speak { code } => (18, 0, std.bytes.of_str(code))
     }
 }
 
@@ -193,7 +195,7 @@ pub fn State.on_box(s: State) -> bool { s.link.known.is_some() && !s.link.left }
 
 fn State.is_tablet(s: State) -> bool { std.num.min<f32>(s.view_w, s.view_h) >= 450.0 }
 
-fn State.here(s: State) -> str { if s.mac { "Bu Mac'te" } else if s.is_tablet() { "Bu tablette" } else { "Bu telefonda" } }
+fn State.here(s: State) -> str { if s.mac { s.say("on_this_mac") } else if s.is_tablet() { s.say("on_this_tablet") } else { s.say("on_this_phone") } }
 
 /// Ends the pairing on this side: the box is not asked, it may be off.
 fn State.forget_box(mut s: State) {
@@ -210,26 +212,26 @@ fn State.forget_box(mut s: State) {
 }
 
 pub fn State.where_now(s: State) -> str {
-    if s.casting() { s.house.cast.name.clone() } else if !s.on_box() { s.here() } else if s.link.phase == .Up { "Mi Box'ta" } else { "Bağlanıyor" }
+    if s.casting() { s.house.cast.name.clone() } else if !s.on_box() { s.here() } else if s.link.phase == .Up { s.say("on_mi_box") } else { s.say("connecting") }
 }
 
 fn State.trouble_text(s: State) -> str {
-    if s.no_camera { return "Kameraya izin verilmemiş. Cihazın ayarlarında ZIPTV için Kamera iznini aç." }
+    if s.no_camera { return s.say("the_camera_is_not_allowed_turn_on") }
     if s.mac { // it has no camera, a phone gives it a link
         return match s.link.trouble {
             .None => ""
-            .WrongCode => "Kopyalanan metin bir ZIPTV bağlantısı değil. Telefonunda Mac'i ekle'ye bas ve bağlantıyı yeniden kopyala."
-            .OldCode => "Bağlantının süresi dolmuş ya da daha önce kullanılmış. Telefonunda Mac'i ekle'ye yeniden bas."
-            .NoAnswer => "Mi Box yanıt vermedi. İkisinin aynı ağda olduğuna bak, sonra telefonunda Mac'i ekle'ye yeniden bas."
-            .Unpaired => "Mi Box bu Mac'i artık tanımıyor. Telefonunda Mac'i ekle'ye basıp yeniden eşleştir."
+            .WrongCode => s.say("the_copied_text_is_not_a_ziptv")
+            .OldCode => s.say("the_link_has_expired_or_was_already")
+            .NoAnswer => s.say("pairing_no_answer_mac")
+            .Unpaired => s.say("pairing_gone_mac")
         }
     }
     match s.link.trouble {
         .None => ""
-        .WrongCode => "Bu, Mi Box'ın kodu değil. TV'deki ZIPTV ekranında duran kodu okut."
-        .OldCode => "Kodun süresi dolmuş. TV'de şimdi görünen kodu yeniden okut."
-        .NoAnswer => "Mi Box yanıt vermedi. İkisinin aynı Wi-Fi'da olduğuna bak, sonra kodu yeniden okut."
-        .Unpaired => "Mi Box bu cihazı artık tanımıyor. TV'deki kodu okutup yeniden eşleştir."
+        .WrongCode => s.say("this_is_not_the_mi_boxs_code")
+        .OldCode => s.say("the_code_has_expired_scan_the_one")
+        .NoAnswer => s.say("pairing_no_answer")
+        .Unpaired => s.say("pairing_gone")
     }
 }
 
@@ -254,33 +256,33 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
             let on = s.on_box()
             let away = s.far()
             if s.link.known.is_some() {
-                let about = if !on { "Bağlı değil" } else if s.link.phase != .Up { "Aranıyor. Kutunun açık olduğuna bak" }
-                    else if s.link.state.phase == .Idle { "Bağlı" } else { "Bağlı. ${s.link.state.title} oynuyor" }
+                let about = if !on { s.say("not_connected") } else if s.link.phase != .Up { s.say("searching_check_that_the_box_is_on") }
+                    else if s.link.state.phase == .Idle { s.say("connected") } else { s.say_with("connected_playing", [s.link.state.title.clone()]) }
                 choice(mut v, "box", .Tv, "Mi Box", about, on, .JoinBox)
             }
             for c in s.cast_choices() {
                 let mine = s.casting() && c.id == s.house.cast.id
-                let about = if !mine { "Chromecast" } else if s.link.state.phase == .Idle { "Seçili" } else { "${s.link.state.title} oynuyor" }
+                let about = if !mine { "Chromecast" } else if s.link.state.phase == .Idle { s.say("selected") } else { s.say_with("playing_title", [s.link.state.title.clone()]) }
                 choice(mut v, "cast-${c.id}", .Tv, c.name, about, mine, .UseCast { id: c.id.clone() })
             }
-            choice(mut v, "here", .Phone, if s.mac { "Bu Mac" } else if s.is_tablet() { "Bu tablet" } else { "Bu telefon" }, if !away && s.link.state.phase != .Idle { "${s.link.state.title} oynuyor" } else { "Yayın burada oynar" }, !away, .LeaveBox)
-            if on && s.link.phase == .Up && s.link.state.phase != .Idle && s.on_tv.is_some() { button(mut v, "bring", if s.mac { "TV'dekini bu Mac'te sürdür" } else if s.is_tablet() { "TV'dekini bu tablette sürdür" } else { "TV'dekini bu telefonda sürdür" }, true, .Bring) }
+            choice(mut v, "here", .Phone, if s.mac { s.say("this_mac") } else if s.is_tablet() { s.say("this_tablet") } else { s.say("this_phone") }, if !away && s.link.state.phase != .Idle { s.say_with("playing_title", [s.link.state.title.clone()]) } else { s.say("streams_play_here") }, !away, .LeaveBox)
+            if on && s.link.phase == .Up && s.link.state.phase != .Idle && s.on_tv.is_some() { button(mut v, "bring", if s.mac { s.say("continue_on_this_mac") } else if s.is_tablet() { s.say("continue_on_this_tablet") } else { s.say("continue_on_this_phone") }, true, .Bring) }
             let trouble = s.trouble_text()
             if !trouble.is_empty() {
                 let warn = v.style(words(15.0, SEMIBOLD, amber()))
                 v.text("trouble", trouble, warn)
             }
-            v.text("one", "Aboneliğin aynı anda tek yerde açılıyor. Geçerken önce diğer cihazdaki yayın kapanır.", quiet)
+            v.text("one", s.say("your_subscription_plays_in_one_place_at"), quiet)
             // A Mac has no camera for the code on the TV.
             if on && s.link.phase == .Up && !s.mac {
-                button(mut v, "mac", "Mac'i ekle", false, .Invite)
-                v.text("mac-how", "Bağlantıyı yalnızca kendine gönder ve ZIPTV kurulu Mac'te aç. Bir kez ve 5 dakika geçerli.", quiet)
+                button(mut v, "mac", s.say("add_a_mac"), false, .Invite)
+                v.text("mac-how", s.say("send_the_link_only_to_yourself_and"), quiet)
             }
             v.rect("space", ui.Box { h: .Fixed(4.0) })
-            if s.link.pairing.is_some() { v.text("pairing", "Eşleşiyor", quiet) }
+            if s.link.pairing.is_some() { v.text("pairing", s.say("pairing"), quiet) }
             else {
-                button(mut v, "scan", if s.mac { "Bağlantıyı yapıştır" } else if s.link.known.is_some() { "Başka bir kutu eşleştir" } else { "TV'deki kodu okut" }, s.link.known.is_none(), .Scan)
-                if s.link.known.is_none() { v.text("how", if s.mac { "Telefonundaki ZIPTV'de cihaz düğmesine bas ve Mac'i ekle'yi seç. Bağlantıyı bu Mac'te aç ya da kopyalayıp buradan yapıştır." } else { "TV'de Mi Box'taki ZIPTV uygulamasını aç. Bekleme ekranında bir QR kod görünür." }, quiet) }
+                button(mut v, "scan", if s.mac { s.say("paste_the_link") } else if s.link.known.is_some() { s.say("pair_another_box") } else { s.say("scan_the_code_on_the_tv") }, s.link.known.is_none(), .Scan)
+                if s.link.known.is_none() { v.text("how", if s.mac { s.say("in_ziptv_on_your_phone_tap_the") } else { s.say("open_ziptv_on_the_mi_box_its") }, quiet) }
             }
         }
     }

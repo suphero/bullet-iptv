@@ -45,12 +45,11 @@ fn queue_of(c: liste.Catalog, rec: u32, h: liste.Hidden) -> (Vec<u32>, u64) {
 }
 
 /// The name of an entry, and what stands under it.
-fn titles(c: liste.Catalog, rec: u32) -> (str, str) {
+fn titles(c: liste.Catalog, rec: u32, k: Tongue) -> (str, str) {
     let .Some(show) = c.show_of(rec) else { return (c.name(rec).to_owned(), c.group(c.rec(rec).group).name.clone()) }
     let t = liste.split(c.name(rec))
-    let sub = if t.season > 0 { "${t.season}. sezon, " } else { "" }
-    let e = episode_name(c.name(rec))
-    (c.show(show).title.clone(), "$sub$e")
+    let e = episode_name(c.name(rec), k)
+    (c.show(show).title.clone(), if t.season > 0 { k.say_with("season_and", ["${t.season}", e]) } else { e })
 }
 
 /// Kind, number, whether the name was the only one, the length of the group's name, then group and name.
@@ -79,13 +78,13 @@ fn read_key(text: str) -> Option<liste.Key> {
 fn entry_of(c: liste.Catalog, text: str) -> Option<u32> { if read_key(text) is .Some(k) { c.find(k) } else { .None } }
 
 /// The fields of `play`.
-fn play_fields(c: liste.Catalog, items: [u32], index: u64, from: Option<u64>, address: |u32| -> str) -> str {
+fn play_fields(c: liste.Catalog, items: [u32], index: u64, from: Option<u64>, k: Tongue, address: |u32| -> str) -> str {
     let keys = c.keys(items)
     let out = ",\"index\":$index"
     if from is .Some(ms) { out.push(",\"from\":$ms") }
     out.push(",\"items\":[")
     for i in 0..items.len() {
-        let (title, sub) = titles(c, items[i])
+        let (title, sub) = titles(c, items[i], k)
         if i > 0 { out.push(",") }
         let live = c.rec(items[i]).kind == .Live
         out.push("{\"key\":${std.json.encode<str>(key_text(keys[i]))},\"title\":${std.json.encode<str>(title)},\"sub\":${std.json.encode<str>(sub)},\"url\":${std.json.encode<str>(address(items[i]))},\"live\":$live}")
@@ -112,7 +111,7 @@ fn State.give_up_want(mut s: State) {
     if !s.on_box() || s.want.is_none() || s.link.phase == .Up || s.now < s.want_at + WANT_MS { return }
     s.want = .None
     s.link.state = BoxState {}
-    s.toast("Mi Box'a ulaşılamadı. Kutunun açık olduğuna bak.")
+    s.toast("could_not_reach_the_mi_box_check")
 }
 
 /// Sends what was chosen. Here, because only the shell knows the addresses.
@@ -130,7 +129,7 @@ fn State.send_want(mut s: State) needs { Shell } {
     s.want = .None
     if s.status != .Ready { return }
     let (items, index) = queue_of(s.cat, w.rec, s.hidden)
-    let more = play_fields(s.cat, items, index, if w.from.is_some() { w.from } else { s.place_for_box(w.rec) }) { r => s.address(r) }
+    let more = play_fields(s.cat, items, index, if w.from.is_some() { w.from } else { s.place_for_box(w.rec) }, s.tongue) { r => s.address(r) }
     s.tell("play", more)
 }
 
@@ -156,7 +155,7 @@ fn State.play(mut s: State, rec: u32, from: Option<u64>) {
     }
     s.want_at = s.now
     s.want = .Some(Want { rec, from })
-    let (title, sub) = titles(s.cat, rec)
+    let (title, sub) = titles(s.cat, rec, s.tongue)
     // Shown at once; the box's own word follows within a moment.
     let vol = s.link.state.vol
     s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live, vol }
@@ -167,7 +166,13 @@ fn State.play(mut s: State, rec: u32, from: Option<u64>) {
 
 // What came back
 
-fn State.toast(mut s: State, text: str) {
+/// Shows the text with this key for a moment.
+fn State.toast(mut s: State, key: str) {
+    let text = s.say(key)
+    s.toast_text(text)
+}
+
+fn State.toast_text(mut s: State, text: str) {
     s.toast_ = text.clone()
     s.toast_at = s.now
 }
@@ -183,10 +188,10 @@ fn State.hear_replies(mut s: State) {
     for i in 0..all.len() {
         if s.house_heard(all[i]) || s.list_heard(all[i]) { continue }
         let why = all[i].why.clone()
-        if why == "lost" { s.toast("Komut Mi Box'a ulaşmadı. Bağlantı yeniden kuruluyor.") }
-        else if why == "unknown" || why == "bad" { s.toast("Mi Box bu komutu tanımadı. Kutudaki uygulamanın güncellenmesi gerekiyor.") }
-        else if why == "end" { s.toast("Başka bölüm yok.") }
-        else if why == "full" { s.toast("Mi Box'ta yer kalmadı. Kutudan bir uygulama sil.") }
+        if why == "lost" { s.toast("the_command_did_not_reach_the_mi") }
+        else if why == "unknown" || why == "bad" { s.toast("the_mi_box_does_not_know_this") }
+        else if why == "end" { s.toast("there_are_no_more_episodes") }
+        else if why == "full" { s.toast("the_mi_box_is_full_delete_an") }
     }
 }
 
@@ -241,23 +246,23 @@ fn State.follow(mut s: State) {
 }
 
 /// `here`: on this phone or tablet, not on the TV.
-fn failure_text(why: str, here: bool) -> str {
-    if here && why == "no_network" { "İnternet bağlantısı yok. Bağlantını kontrol edip yeniden dene." }
-    else if here && why == "unsupported" { "Bu yayının biçimi bu cihazda açılmıyor. Başka birini seç." }
-    else if why == "no_network" { "TV internete ulaşamıyor. Mi Box'ın bağlantısına bak, sonra yeniden dene." }
-    else if why == "refused" { "Sağlayıcı yayını açmadı. Aboneliğin başka bir cihazda açık olabilir. Orada kapatıp yeniden dene." }
-    else if why == "unavailable" { "Yayın şu an verilmiyor. Biraz sonra yeniden dene." }
-    else if why == "not_found" { "Bu yayın artık yok. Başka birini seç." }
-    else if why == "unsupported" { "Mi Box bu yayının biçimini açamıyor. Başka birini seç." }
-    else { "Yayın açılamadı. Yeniden dene." }
+fn failure_text(why: str, here: bool, k: Tongue) -> str {
+    if here && why == "no_network" { k.say("no_internet_connection_check_it_and_try") }
+    else if here && why == "unsupported" { k.say("this_device_cannot_play_this_format_choose") }
+    else if why == "no_network" { k.say("the_tv_cannot_reach_the_internet_check") }
+    else if why == "refused" { k.say("the_provider_refused_the_stream_your_subscription") }
+    else if why == "unavailable" { k.say("the_stream_is_not_available_right_now") }
+    else if why == "not_found" { k.say("this_stream_no_longer_exists_choose_another") }
+    else if why == "unsupported" { k.say("the_mi_box_cannot_play_this_format") }
+    else { k.say("stream_did_not_open") }
 }
 
 fn State.phase_text(s: State) -> str {
     match s.link.state.phase {
-        .Opening => "Açılıyor"
-        .Waiting => if s.link.state.why.is_empty() { "Yükleniyor" } else { "Yeniden bağlanıyor" }
-        .Paused => "Duraklatıldı"
-        .Ended => "Bitti"
+        .Opening => s.say("opening")
+        .Waiting => if s.link.state.why.is_empty() { s.say("loading") } else { s.say("reconnecting") }
+        .Paused => s.say("paused")
+        .Ended => s.say("finished")
         .Failed => s.why_text(s.link.state.why)
         _ => ""
     }
@@ -280,7 +285,7 @@ fn clock(ms: u64) -> str {
 
 /// The next episode by its own name; the box only knows the title of the series.
 fn State.next_name(s: State) -> str {
-    if s.on_tv is .Some(r) { if s.cat.after(r, s.hidden) is .Some(e) { return episode_name(s.cat.name(e)) } }
+    if s.on_tv is .Some(r) { if s.cat.after(r, s.hidden) is .Some(e) { return episode_name(s.cat.name(e), s.tongue) } }
     s.link.state.next.clone()
 }
 
@@ -345,6 +350,8 @@ fn State.press(mut s: State, what: str) {
     else if what.starts_with("key ") { s.key(what[4..what.len()]) }
     else if what.starts_with("sound ") { s.act(.Choose { audio: true, id: std.num.parse_i64(what[6..what.len()]) catch { _ => return } }) }
     else if what.starts_with("words ") { s.act(.Choose { audio: false, id: std.num.parse_i64(what[6..what.len()]) catch { _ => return } }) }
+    else if what == "settings" { apply(mut s, .Settings) }
+    else if what.starts_with("speak ") { s.speak(what[6..what.len()].clone()) }
     else if what.starts_with("seek ") {
         let ms = std.num.parse_u64(what[5..what.len()]) catch { _ => return }
         if s.link.state.dur > 0 { s.act(.Slide { what: .Position, part: (ms.to_f64() / s.link.state.dur.to_f64()).to_f32(), done: true }) }
@@ -353,29 +360,33 @@ fn State.press(mut s: State, what: str) {
 
 // Tracks
 
-const TONGUES: [(str, str); 74] = [("tr", "Türkçe"), ("tur", "Türkçe"), ("en", "İngilizce"), ("eng", "İngilizce"), ("de", "Almanca"), ("ger", "Almanca"), ("deu", "Almanca"),
-    ("fr", "Fransızca"), ("fre", "Fransızca"), ("fra", "Fransızca"), ("es", "İspanyolca"), ("spa", "İspanyolca"), ("it", "İtalyanca"), ("ita", "İtalyanca"),
-    ("ar", "Arapça"), ("ara", "Arapça"), ("ru", "Rusça"), ("rus", "Rusça"), ("ko", "Korece"), ("kor", "Korece"), ("ja", "Japonca"), ("jpn", "Japonca"),
-    ("da", "Danca"), ("dan", "Danca"), ("fi", "Fince"), ("fin", "Fince"), ("sv", "İsveççe"), ("swe", "İsveççe"), ("no", "Norveççe"), ("nor", "Norveççe"), ("nb", "Norveççe"), ("nob", "Norveççe"),
-    ("nl", "Felemenkçe"), ("dut", "Felemenkçe"), ("nld", "Felemenkçe"), ("pt", "Portekizce"), ("por", "Portekizce"), ("pl", "Lehçe"), ("pol", "Lehçe"), ("cs", "Çekçe"), ("cze", "Çekçe"), ("ces", "Çekçe"),
-    ("sk", "Slovakça"), ("slo", "Slovakça"), ("slk", "Slovakça"), ("hu", "Macarca"), ("hun", "Macarca"), ("ro", "Rumence"), ("rum", "Rumence"), ("ron", "Rumence"), ("bg", "Bulgarca"), ("bul", "Bulgarca"),
-    ("el", "Yunanca"), ("gre", "Yunanca"), ("ell", "Yunanca"), ("uk", "Ukraynaca"), ("ukr", "Ukraynaca"), ("hr", "Hırvatça"), ("hrv", "Hırvatça"), ("sr", "Sırpça"), ("srp", "Sırpça"),
-    ("zh", "Çince"), ("chi", "Çince"), ("zho", "Çince"), ("hi", "Hintçe"), ("hin", "Hintçe"), ("fa", "Farsça"), ("per", "Farsça"), ("fas", "Farsça"), ("he", "İbranice"), ("heb", "İbranice"),
-    ("ku", "Kürtçe"), ("kur", "Kürtçe"), ("az", "Azerice")]
+/// Other codes for the languages that have a name (`language.xx` in the words).
+const ALIASES: [(str, str); 42] = [("tur", "tr"), ("eng", "en"), ("ger", "de"), ("deu", "de"), ("fre", "fr"), ("fra", "fr"), ("spa", "es"), ("ita", "it"), ("ara", "ar"), ("rus", "ru"),
+    ("kor", "ko"), ("jpn", "ja"), ("dan", "da"), ("fin", "fi"), ("swe", "sv"), ("nor", "no"), ("nb", "no"), ("nob", "no"), ("dut", "nl"), ("nld", "nl"),
+    ("por", "pt"), ("pol", "pl"), ("cze", "cs"), ("ces", "cs"), ("slo", "sk"), ("slk", "sk"), ("hun", "hu"), ("rum", "ro"), ("ron", "ro"), ("bul", "bg"),
+    ("gre", "el"), ("ell", "el"), ("ukr", "uk"), ("hrv", "hr"), ("srp", "sr"), ("chi", "zh"), ("zho", "zh"), ("hin", "hi"), ("per", "fa"), ("fas", "fa"),
+    ("heb", "he"), ("kur", "ku")]
 
-fn tongue(lang: str) -> str {
+fn short_code(lang: str) -> str {
     let dash = lang.find("-") catch { _ => lang.len() }
     let short = lang[0..dash].clone()
-    for i in 0..TONGUES.len() { if TONGUES[i].0 == short { return TONGUES[i].1.clone() } }
+    for i in 0..ALIASES.len() { if ALIASES[i].0 == short { return ALIASES[i].1.clone() } }
+    short
+}
+
+fn tongue_name(lang: str, k: Tongue) -> str {
     if lang == "und" { return lang.clone() }
+    let short = short_code(lang)
+    let name = "language.$short"
+    if k.knows(name) { return k.say(name) }
     let big = std.bytes.Bytes.new()
     for b in std.bytes.of_str(short) { big.push_byte(if b >= 97 && b <= 122 { b - 32 } else { b }) }
     big.to_str() catch { std.Malformed => lang.clone() }
 }
 
-fn track_name(t: Track) -> str {
-    let l = tongue(t.lang)
-    if l.is_empty() || l == "und" { return if t.name.is_empty() { "Dil belirtilmemiş" } else { t.name.clone() } }
+fn track_name(t: Track, k: Tongue) -> str {
+    let l = tongue_name(t.lang, k)
+    if l.is_empty() || l == "und" { return if t.name.is_empty() { k.say("language_not_given") } else { t.name.clone() } }
     if t.name.is_empty() || t.name == l || t.name == t.lang { l } else { "$l, ${t.name}" }
 }
 
@@ -383,13 +394,13 @@ fn track_name(t: Track) -> str {
 fn ordered(t: [Track]) -> Vec<Track> {
     let out: Vec<Track> = []
     for turkish in [true, false] {
-        for i in 0..t.len() { if (tongue(t[i].lang) == "Türkçe") == turkish { out.push(t[i].clone()) } }
+        for i in 0..t.len() { if (short_code(t[i].lang) == "tr") == turkish { out.push(t[i].clone()) } }
     }
     out
 }
 
-fn chosen(t: [Track], none: str) -> str {
-    for i in 0..t.len() { if t[i].on { return track_name(t[i]) } }
+fn chosen(t: [Track], none: str, k: Tongue) -> str {
+    for i in 0..t.len() { if t[i].on { return track_name(t[i], k) } }
     none.clone()
 }
 

@@ -1,5 +1,6 @@
 package ev.iptv.box.ui
 
+import ev.iptv.box.Said
 import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Status
 import ev.iptv.box.play.Why
@@ -13,14 +14,14 @@ object Words {
 
     /** Null while all is well. */
     fun trouble(s: Status): String? = when (s.phase) {
-        Phase.OPENING -> "Açılıyor…"
-        Phase.WAITING -> if (s.why == null) "Bekleniyor…" else "Bağlantı koptu, yeniden deneniyor…"
+        Phase.OPENING -> Said.say("tv.opening")
+        Phase.WAITING -> if (s.why == null) Said.say("tv.waiting") else Said.say("tv.lost")
         Phase.FAILED -> when (s.why) {
-            Why.NO_NETWORK -> "Kutunun internet bağlantısı yok"
-            Why.REFUSED -> "Yayın açılamadı. Başka bir cihazda açık olabilir"
-            Why.NOT_FOUND -> "Bu yayın artık yok. Listeyi yenilemeyi dene"
-            Why.UNSUPPORTED -> "Kutu bu yayının biçimini oynatamıyor"
-            Why.UNAVAILABLE, null -> "Yayın şu an yanıt vermiyor"
+            Why.NO_NETWORK -> Said.say("tv.no_network")
+            Why.REFUSED -> Said.say("tv.refused")
+            Why.NOT_FOUND -> Said.say("tv.not_found")
+            Why.UNSUPPORTED -> Said.say("tv.unsupported")
+            Why.UNAVAILABLE, null -> Said.say("tv.unavailable")
         }
         else -> null
     }

@@ -37,7 +37,7 @@ fn State.turn_mine(mut s: State, rec: u32) {
     }
     let show: Option<u32> = if s.cat.rec(rec).kind == .Episode { s.cat.show_of(rec) } else { .None }
     s.set_fav(if show is .Some(w) { show_key(s.cat, w) } else { key_text(s.cat.key(rec)) }, true)
-    s.toast("Listene eklendi.")
+    s.toast("added_to_your_list")
 }
 
 /// Takes off whatever was kept that means this entry: after a renewal its key may be another than the one kept.
@@ -59,11 +59,11 @@ priv fn State.drop_mine(mut s: State, rec: u32) {
     }
     s.resolve()
     s.house_changed()
-    s.toast("Listenden çıkarıldı.")
+    s.toast("removed_from_your_list")
 }
 
 /// "40 dk kaldı"
-fn left_text(w: Seen) -> str { "${(w.dur - w.pos + 59999) / 60000} dk kaldı" }
+fn left_text(w: Seen, k: Tongue) -> str { k.count("minutes_left", ((w.dur - w.pos + 59999) / 60000).to_u64()) }
 
 fn State.set_hidden(mut s: State, kind: liste.Kind, groups: [u32], on: bool) {
     let names: Vec<str> = []
@@ -334,7 +334,7 @@ fn State.house_heard(mut s: State, r: Reply) -> bool {
     let old = r.why == "unknown" && s.house.sending == .Some(r.n) && s.house.under.len() > 0 && s.house.under[0].what == .Seen && !s.house.under[0].on
     if r.why == "unknown" && !s.house.deaf && !old {
         s.house.deaf = true
-        if s.house.sending.is_some() { s.toast("Favoriler bu cihazda duruyor. Mi Box'takilerle birleşmesi için kutudaki uygulamanın güncellenmesi gerekiyor.") }
+        if s.house.sending.is_some() { s.toast("favourites_stay_on_this_device_to_join") }
     }
     if s.house.sending != .Some(r.n) { return true }
     s.house.sending = .None
@@ -393,6 +393,7 @@ fn State.house_opened(mut s: State, body: str) {
     let sha = s.house.list.sha.clone()
     s.house = House.read(body[end + 1..body.len()])
     s.house.list.sha = sha.clone()
+    s.spoken()
     if s.house.away {
         s.tv_on = s.house.tv_on
         s.link.left = true

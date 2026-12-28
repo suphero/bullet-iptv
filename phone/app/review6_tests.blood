@@ -56,8 +56,8 @@ test "an_app_that_starts_for_a_press_says_nothing_before_the_box_has" {
 
 test "a_failure_on_this_device_does_not_blame_the_box" {
     for why in ["no_network", "refused", "unavailable", "not_found", "unsupported", "whatever"] {
-        let here = failure_text(why, true)
+        let here = failure_text(why, true, TR)
         assert !here.is_empty() && !here.contains("Mi Box") && !here.contains("TV")
     }
-    assert failure_text("unsupported", false).contains("Mi Box")
+    assert failure_text("unsupported", false, TR).contains("Mi Box")
 }

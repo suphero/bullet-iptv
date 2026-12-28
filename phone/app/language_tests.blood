@@ -1,0 +1,94 @@
+namespace phoneapp
+
+const TR: Tongue = Tongue { at: 1 }
+const EN: Tongue = Tongue { at: 0 }
+
+priv fn spoken_code(mut s: State) -> str {
+    let last = ""
+    for i in 0..s.orders.len() { if s.orders[i] is .Speak { code } { last = code.clone() } }
+    s.orders.clear()
+    last
+}
+
+test "english_is_the_default_and_an_unknown_language_is_english" {
+    assert State.new().tongue == EN && LANGUAGES[0].0 == "en"
+    assert Tongue.of("tr") == TR && Tongue.of("") == EN && Tongue.of("xx") == EN
+    assert EN.say("home") == "Home" && TR.say("home") == "Ana sayfa" && EN.say("no such key") == "no such key"
+}
+
+test "every_key_can_be_found" {
+    for i in 0..WORD_KEYS.len() { assert word_at(WORD_KEYS[i]) == .Some(i) }
+}
+
+priv fn fresh() -> State {
+    let s = State.new()
+    let _ = s.attach(sample(), 1)
+    s
+}
+
+test "the_chosen_language_is_kept_and_told_to_the_shell" {
+    let s = fresh()
+    s.house_opened("1000\n{}")
+    assert s.tongue == EN && spoken_code(mut s) == "en"
+    apply(mut s, .Speak { code: "tr" })
+    assert s.tongue == TR && spoken_code(mut s) == "tr"
+    let kept = s.house.write()
+    let again = fresh()
+    again.house_opened("1000\n$kept")
+    assert again.tongue == TR && spoken_code(mut again) == "tr"
+}
+
+test "the_settings_go_through_the_languages" {
+    let s = fresh()
+    let seen: Vec<str> = []
+    for i in 0..LANGUAGES.len() + 1 {
+        let next = ""
+        for l in s.setting_lines() { if l.msg is .Some(m) { if m is .Speak { code } {
+            seen.push(l.about.clone())
+            next = code.clone()
+        } } }
+        apply(mut s, .Speak { code: next })
+    }
+    assert seen[0] == "English" && seen[1] == "Türkçe" && seen[LANGUAGES.len()] == "English"
+}
+
+test "the_rows_of_the_home_page_change_their_names_at_once" {
+    let s = ready()
+    apply(mut s, .Speak { code: "tr" })
+    apply(mut s, .Mine { rec: 0 })
+    let names: Vec<str> = s.rows.map { r => r.title.clone() }
+    assert names.contains("Listem")
+    apply(mut s, .Speak { code: "en" })
+    let after: Vec<str> = s.rows.map { r => r.title.clone() }
+    assert after.contains("My list") && !after.contains("Listem")
+}
+
+test "the_tv_is_told_as_soon_as_it_can_be" {
+    let s = watching(FILM)
+    let _ = sent(mut s)
+    // An older app on the box does not tell its language, and is told nothing.
+    apply(mut s, .Speak { code: "en" })
+    assert commands(sent(mut s), "speak").is_empty() && s.house.lang_due
+    s.link.state.lang = "en"
+    s.linked(text_event(LINK_TICK, 0, ""))
+    let all = commands(sent(mut s), "speak")
+    assert all.len() == 1 && all[0].contains("\"lang\":\"en\"") && !s.house.lang_due
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert commands(sent(mut s), "speak").is_empty()
+}
+
+test "counts_and_numbers_follow_the_language" {
+    assert EN.count("episodes", 1) == "1 episode" && EN.count("episodes", 4) == "4 episodes" && TR.count("episodes", 1) == "1 bölüm"
+    assert grouped(97794, EN) == "97,794" && grouped(97794, TR) == "97.794" && grouped(1000005, EN) == "1,000,005"
+    assert EN.say_with("first_results", ["200", "1,234"]) == "First 200 of 1,234 results" && TR.say_with("first_results", ["200", "1.234"]) == "1.234 sonuçtan ilk 200"
+    assert EN.say_with("up_next", ["{1} {0} a{"]) == "Next: {1} {0} a{"
+}
+
+/// The other tests read the texts in Turkish.
+fn turkish() -> State {
+    let s = State.new()
+    s.house.lang = "tr"
+    s.spoken()
+    s.orders.clear()
+    s
+}

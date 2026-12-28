@@ -1,3 +1,4 @@
+#import "Words.h"
 #import "Bars.h"
 
 /// Lets touches between the bars through to the lists.
@@ -28,6 +29,15 @@ static UIFont *font(NSString *name, CGFloat size) { return [UIFont fontWithName:
 static UIColor *amber(void) { return [UIColor colorWithRed:1 green:0.714 blue:0.275 alpha:1]; }
 static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue:0.153 alpha:1]; }
 
+/// After another language was chosen.
+- (void)rename {
+    NSArray *names = @[ words(@"home"), words(@"live"), words(@"tab_films"), words(@"tab_shows"), words(@"search") ];
+    for (NSUInteger i = 0; i < _tabs.items.count && i < names.count; i++) _tabs.items[i].title = names[i];
+    _gear.accessibilityLabel = words(@"settings");
+    _device.accessibilityLabel = words(@"where_are_you_watching");
+    _back.accessibilityLabel = words(@"back");
+}
+
 - (UIButton *)button:(NSString *)symbol say:(NSString *)say what:(uint8_t)what {
     UIButtonConfiguration *c;
     if (@available(iOS 26.0, *)) c = [UIButtonConfiguration glassButtonConfiguration];
@@ -55,7 +65,7 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     _tabs = [UITabBar new];
     _tabs.delegate = self;
     _tabs.tintColor = UIColor.whiteColor;
-    NSArray *names = @[ @"Ana sayfa", @"Canlı", @"Film", @"Dizi", @"Ara" ], *icons = @[ @"house.fill", @"dot.radiowaves.left.and.right", @"film.fill", @"tv.fill", @"magnifyingglass" ];
+    NSArray *names = @[ words(@"home"), words(@"live"), words(@"tab_films"), words(@"tab_shows"), words(@"search") ], *icons = @[ @"house.fill", @"dot.radiowaves.left.and.right", @"film.fill", @"tv.fill", @"magnifyingglass" ];
     NSMutableArray *items = [NSMutableArray array];
     for (NSUInteger i = 0; i < names.count; i++) [items addObject:[[UITabBarItem alloc] initWithTitle:names[i] image:[UIImage systemImageNamed:icons[i]] tag:(NSInteger)i]];
     _tabs.items = items;
@@ -75,16 +85,17 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     tv.tintColor = amber(); tv.contentMode = UIViewContentModeScaleAspectFit;
     _title = [UILabel new]; _title.font = font(@"HankenGrotesk-SemiBold", 15); _title.textColor = UIColor.whiteColor;
     _sub = [UILabel new]; _sub.font = font(@"HankenGrotesk-Regular", 12.5); _sub.textColor = [UIColor colorWithWhite:1 alpha:0.72];
-    UIStackView *words = [[UIStackView alloc] initWithArrangedSubviews:@[ _title, _sub ]];
-    words.axis = UILayoutConstraintAxisVertical; words.spacing = 1;
+    UIStackView *lines = [[UIStackView alloc] initWithArrangedSubviews:@[ _title, _sub ]];
+    lines.axis = UILayoutConstraintAxisVertical; lines.spacing = 1;
     __weak Bars *me = self;
     _play = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; Bars *s = me; if (s) s->_touched(1); }]];
     _play.tintColor = UIColor.whiteColor;
-    for (UIView *v in @[ tv, words, _play ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [_strip.contentView addSubview:v]; }
+    for (UIView *v in @[ tv, lines, _play ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [_strip.contentView addSubview:v]; }
 
-    _gear = [self button:@"gearshape.fill" say:@"Ayarlar" what:3];
-    _device = [self button:@"iphone" say:@"Nerede izliyorsun?" what:2];
-    _back = [self button:@"chevron.left" say:@"Geri" what:4];
+    _gear = [self button:@"gearshape.fill" say:words(@"settings") what:3];
+    _device = [self button:@"iphone" say:words(@"where_are_you_watching") what:2];
+    _back = [self button:@"chevron.left" say:words(@"back") what:4];
+    [NSNotificationCenter.defaultCenter addObserverForName:WordsChanged object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; [me rename]; }];
 
     UILayoutGuide *safe = _all.safeAreaLayoutGuide;
     UIView *in = _strip.contentView;
@@ -94,8 +105,8 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
         [_strip.leadingAnchor constraintEqualToAnchor:_all.leadingAnchor constant:21], [_strip.trailingAnchor constraintEqualToAnchor:_all.trailingAnchor constant:-21],
         [_strip.bottomAnchor constraintEqualToAnchor:_tabs.topAnchor constant:-6], [_strip.heightAnchor constraintEqualToConstant:56],
         [tv.leadingAnchor constraintEqualToAnchor:in.leadingAnchor constant:20], [tv.centerYAnchor constraintEqualToAnchor:in.centerYAnchor], [tv.widthAnchor constraintEqualToConstant:24],
-        [words.leadingAnchor constraintEqualToAnchor:tv.trailingAnchor constant:12], [words.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
-        [words.trailingAnchor constraintLessThanOrEqualToAnchor:_play.leadingAnchor constant:-8],
+        [lines.leadingAnchor constraintEqualToAnchor:tv.trailingAnchor constant:12], [lines.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
+        [lines.trailingAnchor constraintLessThanOrEqualToAnchor:_play.leadingAnchor constant:-8],
         [_play.trailingAnchor constraintEqualToAnchor:in.trailingAnchor constant:-10], [_play.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
         [_play.widthAnchor constraintEqualToConstant:48], [_play.heightAnchor constraintEqualToConstant:48],
         [_device.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8], [_device.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
@@ -140,7 +151,7 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
         _title.text = s[@"title"]; _sub.text = s[@"sub"]; _sub.hidden = ![s[@"sub"] length];
         BOOL on = [s[@"on"] boolValue];
         [_play setImage:[UIImage systemImageNamed:on ? @"pause.fill" : @"play.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:20]] forState:UIControlStateNormal];
-        _play.accessibilityLabel = on ? @"Duraklat" : @"Sürdür";
+        _play.accessibilityLabel = on ? words(@"pause") : words(@"resume");
     }
 }
 @end

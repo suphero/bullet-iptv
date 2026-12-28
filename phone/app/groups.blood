@@ -17,15 +17,10 @@ fn plain_group(name: str) -> str {
     if rest.is_empty() { name.clone() } else { rest }
 }
 
-fn land_name(code: str) -> str {
-    match code {
-        "" => "Diğer", "TR" => "Türkiye", "DE" => "Almanya", "USA" => "ABD", "UK" => "İngiltere", "FR" => "Fransa", "IT" => "İtalya", "SP" => "İspanya",
-        "PT" => "Portekiz", "NL" => "Hollanda", "BE" => "Belçika", "AT" => "Avusturya", "CH" => "İsviçre", "GR" => "Yunanistan", "AL" => "Arnavutluk",
-        "PL" => "Polonya", "RO" => "Romanya", "BG" => "Bulgaristan", "HU" => "Macaristan", "CZ" => "Çekya", "SK" => "Slovakya", "RU" => "Rusya", "UA" => "Ukrayna",
-        "AR" => "Arapça", "EXYU" => "Yugoslavya", "MK" => "Makedonya", "CY" => "Kıbrıs", "AZ" => "Azerbaycan", "KU" => "Kürtçe", "DK" => "Danimarka",
-        "NO" => "Norveç", "SE" => "İsveç", "FI" => "Finlandiya", "IE" => "İrlanda", "IL" => "İsrail", "IR" => "İran", "IN" => "Hindistan", "PK" => "Pakistan",
-        "AF" => "Afganistan", "EU" => "Avrupa", _ => code.clone()
-    }
+fn land_name(code: str, k: Tongue) -> str {
+    if code.is_empty() { return k.say("country.other") }
+    let name = "country.$code"
+    if k.knows(name) { k.say(name) } else { code.clone() }
 }
 
 pub struct Land { pub code: str, pub groups: u32 }
@@ -89,8 +84,8 @@ fn choose_page(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
     v.col("choose", ui.Box { h: .Fill }) { mut v =>
         if s.asks_land(kind) {
             v.row("head", ui.Box { h: .Fixed(CHOOSE_HEAD), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-                let say = if s.land_list { "Ülke seç" } else { land_name(s.land) }
-                let about = if s.land_list { "${lands.len()} ülke" } else { "${all.len()} grup" }
+                let say = if s.land_list { s.say("choose_a_country") } else { land_name(s.land, s.tongue) }
+                let about = if s.land_list { s.count("countries", lands.len()) } else { s.count("groups_n", all.len()) }
                 drop_button(mut v, "land", say, about, .Lands)
             }
         }
@@ -104,14 +99,14 @@ fn choose_page(s: State, mut v: ui.View<Msg>, kind: liste.Kind) {
             for i in at.first..at.end {
                 v.row_ix(i, ui.Box { h: .Fixed(TILE_LINE), gap: 8.0, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 8.0 } }) { mut v =>
                     if !s.land_list && i + 1 == count {
-                        tile(mut v, 0, "Grupları düzenle", "Göster ya da gizle", false, .EditGroups { kind })
+                        tile(mut v, 0, s.say("edit_groups"), s.say("show_or_hide"), false, .EditGroups { kind })
                     } else {
                         for k in i * n..(i + 1) * n {
                             if k >= s.choose_count() { v.col_ix(k, ui.Box { w: .Fill, h: .Fixed(TILE_H) }) { mut v => v.rect("none", ui.Box {}) } }
-                            else if s.land_list { tile(mut v, k, land_name(lands[k].code), "${lands[k].groups} grup", lands[k].code == s.land, .Land { code: lands[k].code.clone() }) }
+                            else if s.land_list { tile(mut v, k, land_name(lands[k].code, s.tongue), s.count("groups_n", lands[k].groups.to_u64()), lands[k].code == s.land, .Land { code: lands[k].code.clone() }) }
                             else {
                                 let g = s.cat.group(all[k])
-                                tile(mut v, k, if s.asks_land(kind) { plain_group(g.name) } else { g.name.clone() }, grouped(g.count), shown == .Some(all[k]), .Pick { group: all[k] })
+                                tile(mut v, k, if s.asks_land(kind) { plain_group(g.name) } else { g.name.clone() }, grouped(g.count, s.tongue), shown == .Some(all[k]), .Pick { group: all[k] })
                             }
                         }
                     }

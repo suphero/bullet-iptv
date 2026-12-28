@@ -41,7 +41,7 @@ test "the_screen_grows_with_the_letters_of_the_system" {
 }
 
 test "nothing_is_wider_than_a_narrow_page" {
-    let s = State.new()
+    let s = turkish()
     s.view_w = 290.0
     assert s.fit(320.0) == 258.0
     s.view_w = 393.0

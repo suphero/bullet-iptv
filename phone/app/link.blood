@@ -53,6 +53,8 @@ pub enum Order {
     CastFind
     /// A text for the system's own sheet, where the person says whom to give it.
     Share { body: str }
+    /// The language of the shell's own texts, like "en".
+    Speak { code: str }
     /// To the server here that gives the Chromecast its stream. The body may hold the address.
     Serve { turn: u32, body: str }
 }
@@ -80,6 +82,8 @@ pub struct BoxState {
     pub dur: u64 = 0
     pub vol: u32 = 0
     pub size: u32 = 1
+    /// The box's language; empty on one whose app is older.
+    pub lang: str = ""
     pub audio: Vec<Track> = []
     pub subs: Vec<Track> = []
     pub next: str = ""
@@ -393,7 +397,7 @@ fn read_state(c: std.json.Cursor) -> BoxState fails { std.json.Bad } {
             else if p == "waiting" { PlayPhase.Waiting } else if p == "ended" { PlayPhase.Ended } else if p == "failed" { PlayPhase.Failed } else { PlayPhase.Idle },
         why: c.str_or("why", "")?, key: c.str_or("key", "")?, title: c.str_or("title", "")?, sub: c.str_or("sub", "")?,
         live: c.bool_or("live", false)?, sound: c.bool_or("sound", false)?, pos: c.u64_or("pos", 0)?, dur: c.u64_or("dur", 0)?,
-        vol: c.u64_or("vol", 0)?.to_u32(), size: c.u64_or("size", 1)?.to_u32(),
+        vol: c.u64_or("vol", 0)?.to_u32(), size: c.u64_or("size", 1)?.to_u32(), lang: c.str_or("lang", "")?,
         audio: read_tracks(c, "audio")?, subs: read_tracks(c, "subs")?,
         next: c.str_or("next", "")?, countdown: c.u64_or("countdown", 0)?.to_u32(),
     }

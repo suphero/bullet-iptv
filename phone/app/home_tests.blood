@@ -17,7 +17,7 @@ pub fn sample() -> liste.Catalog {
 }
 
 fn ready() -> State {
-    let s = State.new()
+    let s = turkish()
     s.resize(390.0, 700.0)
     let _ = s.attach(sample(), 1)
     s
@@ -110,7 +110,7 @@ test "a_decoded_list_is_handed_over_once" {
     liste.encode(sample(), 1000, mut index)
     assert boxed_list(index.view_of(), 999) == 0
     let box = boxed_list(index.view_of(), 1000)
-    let s = State.new()
+    let s = turkish()
     s.resize(390.0, 800.0)
     let _ = s.take_list(box, 1)
     assert s.status == .Ready && s.rows.len() == 2
