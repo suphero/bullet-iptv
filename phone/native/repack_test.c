@@ -16,7 +16,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 
-static const char *dir; static atomic_bool no; static const struct repack_want BEST = {"tur", REPACK_BEST, REPACK_BEST, false};
+static const char *dir; static atomic_bool no; static const struct repack_want BEST = {"tur", REPACK_BEST, REPACK_BEST, false, false};
 static const char *at(const char *n) { static char b[4][512]; static int k; char *s = b[k++ & 3]; snprintf(s, 512, "%s/%s", dir, n); return s; }
 static struct repack *open_ok(const char *n) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", BEST, &no, why); if (!r) { printf("%s: %s\n", n, why); abort(); } return r; }
 
@@ -67,7 +67,7 @@ static void a_woven_channel_is_made_anew(void) {
     if (!(s.video_codec == AV_CODEC_ID_H264 && !s.woven && abs(s.video - want) <= 2 && s.ordered)) { printf("woven.ts: pictures %d of %d woven %d ordered %d\n", s.video, want, s.woven, s.ordered); abort(); }
     repack_close(r);
 }
-static struct repack *open_with(const char *n, int sound, int words) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", (struct repack_want){"tur", sound, words, false}, &no, why); assert(r); return r; }
+static struct repack *open_with(const char *n, int sound, int words) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", (struct repack_want){"tur", sound, words, false, false}, &no, why); assert(r); return r; }
 static void add_end(struct repack_buf *b) { b->p = realloc(b->p, b->n + 1); b->p[b->n] = 0; }
 static bool tracks_are(struct repack *r, const char *want) { struct repack_buf b = {0}; repack_tracks(r, &b); const bool ok = b.n == strlen(want) && !memcmp(b.p, want, b.n); if (!ok) printf("tracks: %.*s", (int)b.n, b.p); free(b.p); return ok; }
 static bool words_are(struct repack *r, int i, const char *want) { struct repack_buf b = {0}; repack_words(r, i, &b); const bool ok = b.n == strlen(want) && !memcmp(b.p, want, b.n); if (!ok) printf("piece %d: %.*s\n", i, (int)b.n, b.p); free(b.p); return ok; }

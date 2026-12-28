@@ -9,7 +9,7 @@
 #include <time.h>
 #include <unistd.h>
 
-struct order { struct order *next; uint32_t turn; char *url; int sound, words, live; uint8_t *jpeg; size_t size; }; // neither address nor picture: drop
+struct order { struct order *next; uint32_t turn; char *url; int sound, words, live, tv; uint8_t *jpeg; size_t size; }; // neither address nor picture: drop
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t news = PTHREAD_COND_INITIALIZER;
 static struct order *first; static char guest[INET_ADDRSTRLEN]; static desk_says tell;
 
@@ -25,7 +25,7 @@ static void nap(long ms) { // under the lock
     pthread_cond_timedwait(&news, &lock, &t);
 }
 static void *work(void *arg) {
-    (void)arg; uint32_t turn = 0; char at[180] = "", who[INET_ADDRSTRLEN], mine[INET_ADDRSTRLEN], fed[INET_ADDRSTRLEN] = ""; int port = 0; /* `fed`: whom the door was opened for */ bool open = false, said = false; int flows = 0;
+    (void)arg; uint32_t turn = 0; char at[180] = "", who[INET_ADDRSTRLEN], mine[INET_ADDRSTRLEN], fed[INET_ADDRSTRLEN] = ""; int port = 0; /* `fed`: whom the door was opened for */ bool open = false, said = false; int flows = 0, given = 0;
     for (;;) {
         pthread_mutex_lock(&lock);
         while (!first || (first->url && !guest[0])) { if (open) { nap(said ? 200 : 50); break; } pthread_cond_wait(&news, &lock); }
@@ -38,8 +38,8 @@ static void *work(void *arg) {
             }
         } else if (o && !o->url) { serve_stop(); port = 0; open = false; tell(o->turn, "dropped"); }
         else if (o) {
-            char path[96] = ""; turn = o->turn; said = false; flows = 0;
-            port = own_address(who, mine) ? serve_start(who) : 0; strcpy(fed, who); if (port) serve_play(o->url, "Bullet IPTV", (struct repack_want){"tur", o->sound, o->words, o->live}, path);
+            char path[96] = ""; turn = o->turn; said = false; flows = given = 0;
+            port = own_address(who, mine) ? serve_start(who) : 0; strcpy(fed, who); if (port) serve_play(o->url, "Bullet IPTV", (struct repack_want){"tur", o->sound, o->words, o->live, o->tv}, path);
             open = path[0]; if (open) snprintf(at, sizeof at, "served\nhttp://%s:%d%.*s", mine, port, (int)(strrchr(path, '/') + 1 - path), path); else tell(turn, "broke\nunreachable");
         } else if (open) {
             char why[24], text[40]; bool live; size_t held; const enum serve_state s = serve_now(why, &live, &held);
@@ -52,6 +52,7 @@ static void *work(void *arg) {
                     free(all); free(t.p);
                 }
                 if (flow != flows) { flows = flow; snprintf(text, sizeof text, "from\n%lld", from); tell(turn, text); }
+                const int done = serve_given(); if (done == flows && done != given) { given = done; tell(turn, "all"); }
             }
         }
         if (o) { free(o->url); free(o->jpeg); free(o); }
@@ -64,7 +65,7 @@ void desk_order(uint32_t turn, const char *body, size_t n) {
     const bool drop = n == 4 && !memcmp(body, "drop", 4), open = n > 5 && !memcmp(body, "open\n", 5); if (!drop && !open) return;
     struct order *o = calloc(1, sizeof *o); if (!o) return;
     o->turn = turn; if (open && !(o->url = strndup(body + 5, n - 5))) { free(o); return; }
-    o->sound = o->words = REPACK_BEST; char *e = open ? strchr(o->url, '\n') : NULL; if (e) { *e = 0; sscanf(e + 1, "%d\n%d\n%d", &o->sound, &o->words, &o->live); }
+    o->sound = o->words = REPACK_BEST; char *e = open ? strchr(o->url, '\n') : NULL; if (e) { *e = 0; sscanf(e + 1, "%d\n%d\n%d\n%d", &o->sound, &o->words, &o->live, &o->tv); }
     pthread_mutex_lock(&lock); struct order **p = &first; while (*p) p = &(*p)->next;
     if (drop) for (p = &first; *p;) { struct order *x = *p; if (x->url) { *p = x->next; free(x->url); free(x); } else p = &x->next; } // not begun, so never opened
     *p = o; pthread_cond_broadcast(&news); pthread_mutex_unlock(&lock);

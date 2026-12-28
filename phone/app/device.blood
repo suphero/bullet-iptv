@@ -25,7 +25,7 @@ pub const LINK_ASK: u8 = 12
 pub const LINK_HOUSE: u8 = 13
 /// About the list: "sha", "done", "address" or "kept", a new line, and what belongs to it.
 pub const LINK_LIST: u8 = 14
-/// "id\nname\nhost" of a Chromecast on the network.
+/// "id\nname\nhost" of a Chromecast or a Samsung TV on the network.
 pub const LINK_CAST_FOUND: u8 = 15
 pub const LINK_CAST_UP: u8 = 16
 /// "language\nmessage"
@@ -265,7 +265,7 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
             }
             for c in s.cast_choices() {
                 let mine = s.casting() && c.id == s.house.cast.id
-                let about = if !mine { "Chromecast" } else if s.link.state.phase == .Idle { s.say("selected") } else { s.say_with("playing_title", [s.link.state.title.clone()]) }
+                let about = if !mine { if c.samsung() { "Samsung TV" } else { "Chromecast" } } else if s.link.state.phase == .Idle { s.say("selected") } else { s.say_with("playing_title", [s.link.state.title.clone()]) }
                 choice(mut v, "cast-${c.id}", .Tv, c.name, about, mine, .UseCast { id: c.id.clone() })
             }
             choice(mut v, "here", .Phone, if s.mac { s.say("this_mac") } else if s.is_tablet() { s.say("this_tablet") } else { s.say("this_phone") }, if !away && s.link.state.phase != .Idle { s.say_with("playing_title", [s.link.state.title.clone()]) } else { s.say("streams_play_here") }, !away, .LeaveBox)

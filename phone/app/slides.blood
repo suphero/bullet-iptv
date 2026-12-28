@@ -61,7 +61,7 @@ fn Cast.others(mut c: Cast, j: std.json.Cursor) -> bool fails { std.json.Bad } {
 /// else's business, so the rows of one's own are left out; and so are adult films, whatever the page shows.
 fn State.slides(s: State) -> Vec<CastPic> {
     let out: Vec<CastPic> = []
-    if !s.casting() || !s.house.slides || s.status != .Ready { return out }
+    if !s.casting() || s.house.cast.samsung() || !s.house.slides || s.status != .Ready { return out }
     let had: Set<u32> = Set.new()
     for i in 0..ROW_ITEMS {
         for r in s.rows {

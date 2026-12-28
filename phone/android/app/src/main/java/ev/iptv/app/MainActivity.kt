@@ -81,7 +81,7 @@ class MainActivity : Activity() {
          }
         // For measuring: "instead ADDRESS" plays this for every entry and keeps nothing; "press KEY,KEY" presses these from the fifth second on.
         asked.getStringExtra("instead")?.let { Native.instead(it) }
-        asked.getStringExtra("press")?.split(",")?.forEachIndexed { i, key -> window.decorView.postDelayed({ box?.press(key) }, 5000L + 1000 * i) }
+        asked.getStringExtra("press")?.split(",")?.let { keys -> runOnUiThread { keys.forEachIndexed { i, key -> window.decorView.postDelayed({ box?.press(key) }, 5000L + 1000 * i) } } }
         asked.getStringExtra("clips")?.let { runOnUiThread { player?.measure(it.split(","), 20) } }
         // For measuring: moves the page down (0), sideways (1) or both (2) for ten seconds.
         asked.getStringExtra("scroll")?.let { way ->

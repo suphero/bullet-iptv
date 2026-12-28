@@ -1,0 +1,263 @@
+/// A Samsung TV in a Chromecast's place: it is given an address and told to play, with DLNA. All in `Cast` that is
+/// not about a Chromecast's own language holds for it too. The shell carries one question at a time to the TV and
+/// brings its answer under the same name.
+/// Tried on a UE40H5500 of 2014. It takes MPEG-TS without an end but no such Matroska, and no choice of a sound track.
+/// Words it shows only from a whole file: so a Matroska film goes to it as it is, and the server here leaves only the
+/// chosen sound and words to be seen in it. Another choice is another file.
+namespace phoneapp
+
+const TV_PLAY: str = "AVTransport"
+const TV_SOUND: str = "RenderingControl"
+/// It may still be busy with the stream before.
+const TV_AGAIN_MS: u64 = 2000
+const TV_REFUSALS: u32 = 6
+/// Standing still for so long after it was given a stream means that it cannot play it.
+const TV_START_MS: u64 = 8000
+/// So often it may say that it cannot go to a place in a film.
+const TV_MISSES: u32 = 5
+/// So far from where it was sent it did not go there.
+const TV_NEAR_MS: u64 = 20000
+/// It shows the old place for a moment.
+const TV_ARRIVE_MS: u64 = 3000
+/// So much more than the time that went by its clock may show, or it is still the clock of the stream before.
+const TV_AHEAD_MS: u64 = 3000
+
+/// What is known of the TV beside the film itself.
+pub struct TvSet {
+    /// When it took the address, or 0.
+    took_at: u64 = 0
+    /// It has moved since then.
+    moved: bool = false
+    /// It has got all of the stream, so it stops by itself.
+    ran_out: bool = false
+    refused: u32 = 0
+    /// A question is on its way.
+    asked: bool = false
+    asked_vol: u64 = 0
+    /// The line to it was gone, so it may have stopped for want of data.
+    cut: bool = false
+    /// It has the film as one file with all its places, so its clock is the film's own and its screen shows the length.
+    whole: bool = false
+    /// The server has the film as it is, with the chosen words in it.
+    words: bool = false
+    /// It would not have a film like that. From then on it gets a stream that begins where the person wants to be.
+    plain: bool = false
+    /// Where it has to go yet, and whether it was told.
+    goal: Option<u64> = .None
+    going: bool = false
+    misses: u32 = 0
+    /// Where it said it would go, since when, and what its clock shows.
+    sought: Option<u64> = .None
+    sought_at: u64 = 0
+    clock: u64 = 0
+    /// Its clock is that of what it was given last.
+    fresh: bool = false
+}
+
+pub fn CastSpot.samsung(x: CastSpot) -> bool { x.id.starts_with("samsung-") }
+
+fn Cast.tv_say(c: Cast, mut out: Vec<Order>, to: str, what: str, rest: str) { c.send(mut out, to, what, "<InstanceID>0</InstanceID>$rest") }
+
+fn Cast.tv_connected(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    c.phase = .Up
+    c.tries = 0
+    c.since = now
+    c.heard = now
+    c.tv.asked = false
+    c.tv.asked_vol = now
+    c.tv_say(mut out, TV_SOUND, "GetVolume", "<Channel>Master</Channel>")
+    if c.film.is_some() { c.load(mut out) }
+}
+
+fn Cast.tv_load(mut c: Cast, f: CastFilm, mut out: Vec<Order>) {
+    // One TV of 2014 started anew when it was given another stream in the middle of one (seen once).
+    if c.tv.took_at > 0 { c.tv_command("stop", 0, mut out) }
+    c.loaded = true
+    c.tv.whole = !f.live && c.state.dur > 0 && !c.tv.plain
+    c.base = if f.live || c.tv.whole { 0 } else { c.state.pos }
+    let as_is = c.tv.whole && c.tv.words
+    c.given = if as_is { "${c.url}film.mkv" } else if c.tv.whole { "${c.url}film.ts" } else { "${c.url}${c.base}.ts" }
+    let kind = if as_is { "video/x-mkv" } else { "video/mpeg" }
+    c.tv.goal = if c.tv.whole && c.state.pos > 0 { .Some(c.state.pos) } else { .None }
+    c.tv.going = false
+    c.tv.misses = 0
+    c.tv.sought = .None
+    c.tv.fresh = false
+    c.tv.took_at = 0
+    c.tv.moved = false
+    c.tv.ran_out = false
+    c.tv.cut = false
+    let can = if c.tv.whole { "DLNA.ORG_OP=01;DLNA.ORG_CI=0" } else { "DLNA.ORG_OP=00;DLNA.ORG_CI=1" }
+    let about = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>${xml_text(f.title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo=\"http-get:*:$kind:$can;DLNA.ORG_FLAGS=01700000000000000000000000000000\">${xml_text(c.given)}</res></item></DIDL-Lite>"
+    c.tv_say(mut out, TV_PLAY, "SetAVTransportURI", "<CurrentURI>${xml_text(c.given)}</CurrentURI><CurrentURIMetaData>${xml_text(about)}</CurrentURIMetaData>")
+}
+
+fn Cast.tv_tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    if c.tv.asked { return }
+    let rest = !c.loaded && now < c.pinged + CAST_PING_MS
+    if rest { return }
+    c.pinged = now
+    c.tv.asked = true
+    if now >= c.tv.asked_vol + CAST_PING_MS {
+        c.tv.asked_vol = now
+        c.tv_say(mut out, TV_SOUND, "GetVolume", "<Channel>Master</Channel>")
+    }
+    c.tv_say(mut out, TV_PLAY, "GetPositionInfo", "")
+    c.tv_say(mut out, TV_PLAY, "GetTransportInfo", "")
+}
+
+fn Cast.tv_heard(mut c: Cast, now: u64, what: str, body: str, mut out: Vec<Order>) {
+    let no = body.starts_with("error")
+    if what == "GetVolume" { if !no { c.vol = (std.num.parse_u64(xml_field(body, "CurrentVolume")) catch { _ => return }).to_u32() } }
+    else if what == "SetAVTransportURI" { c.tv_took(now, !no, mut out) }
+    else if what == "Seek" { c.tv_went(now, !no, mut out) }
+    else if what == "GetPositionInfo" { if !no { c.tv_place(now, tv_clock(xml_field(body, "RelTime"))) } }
+    else if what == "GetTransportInfo" {
+        c.tv.asked = false
+        if !no && c.loaded && c.tv.took_at > 0 && !c.parked { c.tv_phase(now, xml_field(body, "CurrentTransportState"), mut out) }
+    }
+}
+
+priv fn Cast.tv_took(mut c: Cast, now: u64, yes: bool, mut out: Vec<Order>) {
+    if !c.loaded || c.parked { return }
+    if yes {
+        c.tv.took_at = now
+        c.tv.refused = 0
+        c.tv_say(mut out, TV_PLAY, "Play", "<Speed>1</Speed>")
+        return
+    }
+    c.tv.refused += 1
+    if c.tv.refused > TV_REFUSALS {
+        c.fail("unavailable", mut out)
+        return
+    }
+    c.loaded = false
+    c.anew = false
+    c.retry_at = now + TV_AGAIN_MS
+}
+
+/// Sends it to its goal. It does not go before it plays.
+fn Cast.tv_go(mut c: Cast, mut out: Vec<Order>) {
+    let .Some(to) = c.tv.goal else { return }
+    if c.tv.going || !c.tv.fresh { return }
+    c.tv.going = true
+    c.tv_say(mut out, TV_PLAY, "Seek", "<Unit>REL_TIME</Unit><Target>${tv_time(to)}</Target>")
+}
+
+priv fn Cast.tv_went(mut c: Cast, now: u64, yes: bool, mut out: Vec<Order>) {
+    if !c.tv.going { return }
+    c.tv.going = false
+    if yes {
+        c.tv.sought = c.tv.goal
+        c.tv.sought_at = now
+        c.tv.goal = .None
+        c.tv.misses = 0
+        return
+    }
+    c.tv.misses += 1
+    if c.tv.misses >= TV_MISSES { c.tv_plainly(mut out) }
+}
+
+/// The way for a TV that does not get along with a whole film.
+priv fn Cast.tv_plainly(mut c: Cast, mut out: Vec<Order>) {
+    c.tv.plain = true
+    c.state.subs = [] // they do not go this way
+    c.loaded = false
+    c.load(mut out)
+}
+
+priv fn Cast.tv_place(mut c: Cast, now: u64, at: u64) {
+    if !c.loaded || c.tv.took_at == 0 { return }
+    if !c.tv.fresh && at > now - c.tv.took_at + TV_AHEAD_MS { return }
+    c.tv.fresh = true
+    if at == 0 { return }
+    c.tv.moved = true
+    c.tv.clock = at
+    if !c.state.live && c.tv.goal.is_none() && c.tv.sought.is_none() { c.state.pos = c.base + at }
+}
+
+priv fn Cast.tv_phase(mut c: Cast, now: u64, phase: str, mut out: Vec<Order>) {
+    if c.tv.sought is .Some(to) {
+        // It says yes, and then it may give up: it plays on from the old place, or stops.
+        let near = c.tv.clock + TV_NEAR_MS >= to && c.tv.clock <= to + TV_NEAR_MS + (now - c.tv.sought_at)
+        let rests = phase == "PLAYING" || phase == "PAUSED_PLAYBACK"
+        if rests && near {
+            c.tv.sought = .None
+            c.state.pos = c.tv.clock
+        }
+        else if phase == "STOPPED" && !near || rests && now >= c.tv.sought_at + TV_ARRIVE_MS {
+            c.state.pos = to
+            c.tv_plainly(mut out)
+            return
+        }
+        else if phase != "STOPPED" {
+            c.report(if c.begun { .Waiting } else { .Opening }, "")
+            return
+        }
+    }
+    let there = phase == "PLAYING" || phase == "PAUSED_PLAYBACK"
+    if there && c.tv.goal.is_some() {
+        c.tv_go(mut out)
+        c.report(if c.begun { .Waiting } else { .Opening }, "")
+    }
+    else if phase == "PLAYING" && c.tv.moved {
+        c.begun = true
+        if c.plays_since == 0 { c.plays_since = now }
+        c.report(.Playing, "")
+    }
+    else if phase == "PAUSED_PLAYBACK" && c.tv.moved { c.report(.Paused, "") }
+    else if phase != "STOPPED" && phase != "NO_MEDIA_PRESENT" { c.report(if c.begun { .Waiting } else { .Opening }, "") }
+    else if !c.tv.moved {
+        if now < c.tv.took_at + TV_START_MS { return }
+        if c.tv.whole {
+            c.tv_plainly(mut out)
+            return
+        }
+        if !c.resume_there(now, false, mut out) { c.fail(if c.begun { "unavailable" } else { "unsupported" }, mut out) }
+    }
+    else { c.tv_stopped(now, mut out) }
+}
+
+/// It gives the same reason for every stop, so what this phone knows decides whether a person did it.
+priv fn Cast.tv_stopped(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    let ended = !c.state.live && (c.state.dur > 0 && c.state.pos + 15000 >= c.state.dur || c.state.dur == 0 && c.tv.ran_out)
+    if ended {
+        c.free(mut out)
+        c.report(.Ended, "")
+    }
+    else if (c.tv.whole || !c.tv.ran_out) && !c.tv.cut { c.let_go(mut out) }
+    else if !c.resume_there(now, false, mut out) { c.fail("unavailable", mut out) }
+}
+
+fn Cast.tv_command(mut c: Cast, what: str, level: u64, mut out: Vec<Order>) {
+    if c.phase != .Up { return }
+    if what == "pause" { c.tv_say(mut out, TV_PLAY, "Pause", "") }
+    else if what == "resume" { c.tv_say(mut out, TV_PLAY, "Play", "<Speed>1</Speed>") }
+    else if what == "stop" { c.tv_say(mut out, TV_PLAY, "Stop", "") }
+    else if what == "volume" { c.tv_say(mut out, TV_SOUND, "SetVolume", "<Channel>Master</Channel><DesiredVolume>$level</DesiredVolume>") }
+}
+
+fn xml_text(t: str) -> str { t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;") }
+
+/// What stands in the first `<name>…</name>`, or nothing.
+fn xml_field(body: str, name: str) -> str {
+    let open = "<$name>"
+    let from = (body.find(open) catch { _ => return "" }) + open.len()
+    let to = body.find_from("</$name>", from) catch { _ => return "" }
+    body[from..to].clone()
+}
+
+/// "1:02:03"
+fn tv_time(ms: u64) -> str { "${ms / 3600000}:${two(ms / 60000 % 60)}:${two(ms / 1000 % 60)}" }
+
+/// "1:02:03" or "1:02:03.500" in milliseconds; 0 for anything else.
+fn tv_clock(t: str) -> u64 {
+    let f = t.split(":")
+    if f.len() != 3 { return 0 }
+    let whole = f[2].split(".")
+    let h = std.num.parse_u64(f[0]) catch { _ => return 0 }
+    let m = std.num.parse_u64(f[1]) catch { _ => return 0 }
+    let s = std.num.parse_u64(whole[0]) catch { _ => return 0 }
+    if h > 99 || m > 59 || s > 59 { return 0 }
+    (h * 3600 + m * 60 + s) * 1000
+}

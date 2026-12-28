@@ -1,4 +1,5 @@
 #include "repack.h"
+#include "source.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libavutil/avstring.h>
@@ -27,6 +28,7 @@ struct picture { AVCodecContext *dec, *enc; struct SwsContext *sws; AVFrame *in,
 struct cue { double from, to; char *text; bool own; }; // own: its own piece has it // on the source's own clock, ready for WebVTT
 struct repack {
     char *url, *agent, lang[8]; double shift, shift_before, latest; bool timed, live; AVCodecParameters *first[3]; int sound, words, w; /* the chosen subtitle's stream, or -1 */ struct cue *cues; int cue_n, cue_cap; const atomic_bool *stop;
+    struct source *src; AVIOContext *io; bool list; /* a list of other addresses: libav opens those */ bool tv, able, whole; struct { int64_t at; uint8_t is; } marks[64]; int mark_n;
     AVFormatContext *in, *mux; int v, a; bool copy_sound;
     struct repack_buf head, *to; bool no_room;
     double *starts, end, base; int count, next; bool based;
@@ -57,12 +59,18 @@ static int collect(void *o, const uint8_t *b, int n) {
 
 // ---- the source
 static int open_source(struct repack *r) {
-    avformat_close_input(&r->in);
+    avformat_close_input(&r->in); source_avio_free(&r->io); int e = 0;
+    if (!r->src && !r->live && !r->list) {
+        if (!(r->src = source_open(r->url, r->agent, r->stop, &e))) return e;
+        uint8_t b[7]; int n = 0, k; while (n < 7 && (k = source_read(r->src, SOURCE_ANY, n, b + n, 7 - n)) > 0) n += k;
+        if ((r->list = n == 7 && !memcmp(b, "#EXTM3U", 7))) { source_close(r->src); r->src = NULL; }
+    }
     if (!(r->in = avformat_alloc_context())) return AVERROR(ENOMEM);
+    if (r->src && !(r->in->pb = r->io = source_avio(r->src))) { avformat_close_input(&r->in); return AVERROR(ENOMEM); }
     r->in->interrupt_callback = (AVIOInterruptCB){asked_to_stop, r};
     AVDictionary *o = NULL; av_dict_set(&o, "user_agent", r->agent, 0); av_dict_set(&o, "rw_timeout", "10000000", 0);
     av_dict_set(&o, "tls_verify", "0", 0); // no list of trusted authorities is within reach here; the player on the phone does not check either
-    int e = avformat_open_input(&r->in, r->url, NULL, &o); av_dict_free(&o); if (e < 0) { r->in = NULL; return e; }
+    e = avformat_open_input(&r->in, r->url, NULL, &o); av_dict_free(&o); if (e < 0) { r->in = NULL; return e; }
     r->in->max_analyze_duration = 3 * AV_TIME_BASE;
     if ((e = avformat_find_stream_info(r->in, NULL)) < 0) { avformat_close_input(&r->in); return e; }
     return 0;
@@ -479,6 +487,66 @@ int repack_piece(struct repack *r, int i, struct repack_buf *out, double *second
     }
 }
 
+// ---- a film as it is
+// Matroska names its tracks at the beginning, each in an element called AE. Called EC it is an empty space of the same length,
+// and nobody sees that track any more: one byte changes and all the places in the film stay where they are.
+static bool element(const uint8_t *b, size_t n, size_t *at, uint32_t *id, uint64_t *size) {
+    size_t i = *at; if (i >= n || b[i] < 0x10) return false;
+    int k = __builtin_clz((unsigned)b[i]) - 23; if (i + (size_t)k >= n) return false;
+    for (*id = 0; k--;) *id = *id << 8 | b[i++];
+    if (!b[i]) return false;
+    k = __builtin_clz((unsigned)b[i]) - 23; if (i + (size_t)k > n) return false;
+    *size = b[i++] & (0xFFu >> k); while (--k) *size = *size << 8 | b[i++];
+    *at = i; return true;
+}
+static bool mark(struct repack *r, size_t at, uint8_t is) { if (r->mark_n == 64) return false; r->marks[r->mark_n].at = (int64_t)at; r->marks[r->mark_n++].is = is; return true; }
+/// Finds what has to be changed so that only the chosen sound and words are left. False: this film is not as expected.
+static bool only_chosen(struct repack *r, const uint8_t *b, size_t n) {
+    size_t i = 0; uint32_t id; uint64_t size; r->mark_n = 0;
+    if (!element(b, n, &i, &id, &size) || id != 0x1A45DFA3 || size > n - i) return false;
+    i += size; if (!element(b, n, &i, &id, &size) || id != 0x18538067) return false;
+    while (element(b, n, &i, &id, &size) && id != 0x1654AE6B) { if (size > n - i) return false; i += size; }
+    if (id != 0x1654AE6B || size > n - i) return false;
+    const size_t end = i + size; unsigned track = 0;
+    while (i < end) {
+        const size_t from = i; if (!element(b, end, &i, &id, &size) || size > end - i) return false;
+        const size_t to = i + size; if (id == 0xBF) { if (!mark(r, from, 0xEC)) return false; } // a sum over all of it, which would be wrong now
+        if (id != 0xAE) { i = to; continue; }
+        unsigned kind = 0; size_t shown = 0;
+        while (i < to) {
+            const size_t sub = i; if (!element(b, to, &i, &id, &size) || size > to - i) return false;
+            if (id == 0x83 && size == 1) kind = b[i];
+            if (id == 0x88 && size == 1) shown = i;
+            if (id == 0xBF && !mark(r, sub, 0xEC)) return false;
+            i += size;
+        }
+        if (kind != 1 && kind != 2 && kind != 17) { if (!mark(r, from, 0xEC)) return false; continue; }
+        const enum AVMediaType want = kind == 1 ? AVMEDIA_TYPE_VIDEO : kind == 2 ? AVMEDIA_TYPE_AUDIO : AVMEDIA_TYPE_SUBTITLE; const int k = (int)track++;
+        if (k >= (int)r->in->nb_streams || r->in->streams[k]->codecpar->codec_type != want) return false; // libav counts them the same way
+        if (k != r->v && k != r->a && k != r->w) { if (!mark(r, from, 0xEC)) return false; }
+        else if (shown && b[shown] != 1 && !mark(r, shown, 1)) return false;
+    }
+    return (int)track > r->v && (int)track > r->a && (int)track > r->w;
+}
+static void as_it_is(struct repack *r) {
+    if (!r->src || !source_size(r->src) || !r->count || r->recode || !strstr(r->in->iformat->name, "matroska")) return;
+    const AVCodecParameters *v = r->in->streams[r->v]->codecpar; if (v->width > 1920 || v->height > 1088) return;
+    if (r->a >= 0) { const enum AVCodecID c = r->in->streams[r->a]->codecpar->codec_id; if (c != AV_CODEC_ID_AAC && c != AV_CODEC_ID_AC3 && c != AV_CODEC_ID_EAC3 && c != AV_CODEC_ID_MP3 && c != AV_CODEC_ID_MP2) return; }
+    enum { MOST = 1 << 20 }; uint8_t *b = malloc(MOST); int n = 0, k; if (!b) return;
+    while (n < MOST && (k = source_read(r->src, SOURCE_KEPT, n, b + n, MOST - n)) > 0) n += k;
+    r->able = only_chosen(r, b, (size_t)n); free(b);
+    r->whole = r->able && r->w >= 0 && r->in->streams[r->w]->codecpar->codec_id == AV_CODEC_ID_SUBRIP;
+    if (r->whole) source_finish(r->src); // the TV looks at the table at the end too
+}
+bool repack_whole(const struct repack *r) { return r->whole; }
+long long repack_size(const struct repack *r) { return r->src ? source_size(r->src) : 0; }
+void repack_turn(struct repack *r, int turn) { if (r->src) source_turn(r->src, turn); }
+int repack_read(struct repack *r, int turn, long long at, uint8_t *to, int most) {
+    const int n = source_read(r->src, turn, at, to, most);
+    for (int i = 0; i < r->mark_n && n > 0; i++) if (r->marks[i].at >= at && r->marks[i].at < at + n) to[r->marks[i].at - at] = r->marks[i].is;
+    return n;
+}
+
 // ---- outside
 static const char *reason(int e) {
     if (e == AVERROR(ENOENT) || e == AVERROR_HTTP_NOT_FOUND) return "not_found";
@@ -488,7 +556,7 @@ static const char *reason(int e) {
 }
 struct repack *repack_open(const char *url, const char *agent, struct repack_want want, const atomic_bool *stop, char why[24]) {
     struct repack *r = calloc(1, sizeof *r); const char *bad = "no_memory"; if (!r) { strcpy(why, bad); return NULL; }
-    r->url = strdup(url); r->agent = strdup(agent); snprintf(r->lang, sizeof r->lang, "%s", want.lang); r->sound = want.sound; r->words = want.words; r->stop = stop; r->a = r->v = r->w = -1; r->pending = av_packet_alloc();
+    r->url = strdup(url); r->agent = strdup(agent); snprintf(r->lang, sizeof r->lang, "%s", want.lang); r->sound = want.sound; r->words = want.words; r->live = want.live; r->tv = want.tv; r->stop = stop; r->a = r->v = r->w = -1; r->pending = av_packet_alloc();
     if (!r->url || !r->agent || !r->pending) goto no;
     const int e = open_source(r); if (e < 0) { bad = reason(e); goto no; }
     choose(r); if (r->v < 0) { bad = "no_video"; goto no; }
@@ -501,8 +569,8 @@ struct repack *repack_open(const char *url, const char *agent, struct repack_wan
             if (r->a == (int)r->in->nb_streams) { sound_close(&r->s); r->a = -1; } // better a silent film than none
         }
     }
-    if (!same_tracks(r, false) || !plan(r) || !mux_open(r, &r->head)) goto no;
-    r->live = want.live && !r->count;
+    if (!same_tracks(r, false) || !plan(r) || (r->live = r->live && !r->count, false) || !mux_open(r, &r->head)) goto no;
+    if (r->tv) { as_it_is(r); if (!r->whole) r->w = -1; }
     return r;
 no: strcpy(why, bad); repack_close(r); return NULL;
 }
@@ -510,10 +578,15 @@ int repack_count(const struct repack *r) { return r->count; }
 bool repack_live(const struct repack *r) { return r->live; }
 double repack_start(const struct repack *r, int i) { return r->starts[i] - r->starts[0]; }
 double repack_seconds(const struct repack *r, int i) { return (i + 1 < r->count ? r->starts[i + 1] : r->end) - r->starts[i]; }
+long long repack_bytes(const struct repack *r) {
+    const double long_ = r->count ? r->end - r->starts[0] : 0; const int64_t all = r->in && r->in->pb ? avio_size(r->in->pb) : 0;
+    const double picture = r->recode ? 1.5e6 * long_ : all > 0 ? (double)all : 2.5e6 * long_; // its encoder keeps under 8 Mbit/s; without a size, a very rich film
+    return llround(picture * 1.25 + 60e3 * long_);
+}
 int repack_head(struct repack *r, struct repack_buf *out) { if (!(out->p = malloc(r->head.n))) return -1; memcpy(out->p, r->head.p, r->head.n); out->n = out->cap = r->head.n; return 1; }
 void repack_tracks(const struct repack *r, struct repack_buf *out) {
     for (unsigned i = 0; i < r->in->nb_streams; i++) {
-        const AVStream *s = r->in->streams[i]; const bool a = s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO; if (!a && !is_text(s)) continue;
+        const AVStream *s = r->in->streams[i]; const bool a = s->codecpar->codec_type == AVMEDIA_TYPE_AUDIO; if (!a && (r->tv ? !r->able || s->codecpar->codec_id != AV_CODEC_ID_SUBRIP : !is_text(s))) continue;
         const AVDictionaryEntry *l = av_dict_get(s->metadata, "language", NULL, 0), *t = av_dict_get(s->metadata, "title", NULL, 0); char x[320];
         snprintf(x, sizeof x, "%c\t%u\t%.15s\t%.250s", a ? 'a' : 's', i, l ? l->value : "", t ? t->value : "");
         int tabs = 0; for (char *q = x; *q; q++) if (*q == '\n' || *q == '\r' || (*q == '\t' && ++tabs > 3)) *q = ' ';
@@ -521,7 +594,7 @@ void repack_tracks(const struct repack *r, struct repack_buf *out) {
         const char *on = (int)i == (a ? r->a : r->w) ? "\t1\n" : "\t0\n"; if (!add(out, x, strlen(x)) || !add(out, on, 3)) return;
     }
 }
-bool repack_has_words(const struct repack *r) { return r->w >= 0 && r->count; }
+bool repack_has_words(const struct repack *r) { return r->w >= 0 && r->count && !r->tv; }
 void repack_words(struct repack *r, int i, struct repack_buf *out) {
     add(out, "WEBVTT\n\n", 8); if (!r->count || i < 0 || i >= r->count) return;
     const double from = i ? r->starts[i] : -INFINITY, to = i + 1 < r->count ? r->starts[i + 1] : INFINITY;
@@ -544,5 +617,5 @@ void repack_close(struct repack *r) {
     for (int i = 0; i < r->cue_n; i++) free(r->cues[i].text);
     free(r->cues); for (int k = 0; k < 3; k++) avcodec_parameters_free(&r->first[k]);
     mux_close(r); sound_close(&r->s); picture_close(&r->pic); av_freep(&r->conf); empty(&r->video); empty(&r->audio); free(r->video.p); free(r->audio.p); av_packet_free(&r->pending);
-    avformat_close_input(&r->in); free(r->starts); free(r->head.p); free(r->url); free(r->agent); free(r);
+    avformat_close_input(&r->in); source_avio_free(&r->io); source_close(r->src); free(r->starts); free(r->head.p); free(r->url); free(r->agent); free(r);
 }

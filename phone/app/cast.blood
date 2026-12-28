@@ -1,4 +1,4 @@
-/// A Chromecast that plays what this phone gives it: finding the player there, loading, commands, and its news.
+/// A Chromecast, or a Samsung TV (samsung.blood), that plays what this phone gives it: finding the player there, loading, commands, and its news.
 /// Pure, like `Link`: the shell carries the messages and runs the server that `Serve` orders speak to.
 namespace phoneapp
 
@@ -35,6 +35,8 @@ pub enum CastEvent {
     Served { turn: u32, url: str, length: u64, worded: bool, audio: Vec<Track>, subs: Vec<Track> }
     /// The stream it reads now began here: at a whole picture, so not quite where it was wanted.
     From { turn: u32, pos: u64 }
+    /// The one that reads it has got it to its end.
+    Ran { turn: u32 }
     /// Picture `n` is ready at this address; see slides.blood.
     Slid { n: u32, url: str }
     Broke { turn: u32, why: str }
@@ -100,11 +102,12 @@ pub struct Cast {
     pics_since: u64 = 0
     /// The number of the last picture's order there: its failure is not a film's.
     pic_ask: u32 = 0
+    tv: TvSet = TvSet {}
 }
 
 pub fn Cast.new(spot: CastSpot) -> Cast { Cast { spot: spot.clone(), state: BoxState {} } }
 
-priv fn Cast.send(c: Cast, mut out: Vec<Order>, to: str, ns: str, body: str) { out.push(.CastSend { gen: c.gen, to: to.clone(), ns: ns.clone(), body: body.clone() }) }
+fn Cast.send(c: Cast, mut out: Vec<Order>, to: str, ns: str, body: str) { out.push(.CastSend { gen: c.gen, to: to.clone(), ns: ns.clone(), body: body.clone() }) }
 
 /// With a number, for what gets an answer. `rest` begins with a comma or is empty.
 fn Cast.ask(mut c: Cast, mut out: Vec<Order>, to: str, ns: str, what: str, rest: str) {
@@ -125,7 +128,7 @@ priv fn Cast.dial(mut c: Cast, now: u64, mut out: Vec<Order>) {
     out.push(.CastDial { gen: c.gen, id: c.spot.id.clone() })
 }
 
-priv fn Cast.report(mut c: Cast, phase: PlayPhase, why: str) {
+fn Cast.report(mut c: Cast, phase: PlayPhase, why: str) {
     c.state.phase = phase
     c.state.why = why.clone()
     c.state.vol = c.vol
@@ -152,6 +155,7 @@ pub fn Cast.open(mut c: Cast, now: u64, turn: u32, film: CastFilm) -> Vec<Order>
     c.parked = false
     c.media = -1
     c.tries = 0
+    c.tv.refused = 0
     c.state = BoxState { phase: .Opening, live: film.live, pos: film.from }
     // First the call: until it is answered the stream waits, so it is never given to the one before.
     if c.phase == .Off || c.phase == .Waiting { c.dial(now, mut out) }
@@ -163,12 +167,13 @@ priv fn Cast.serve(mut c: Cast, mut out: Vec<Order>) {
     c.freed = false
     if c.film is .Some(f) {
         let live: u32 = if f.live { 1 } else { 0 }
-        out.push(.Serve { turn: c.turn, body: "open\n${f.address}\n${c.sound}\n${c.words}\n$live" })
+        let tv: u32 = if c.spot.samsung() { 1 } else { 0 }
+        out.push(.Serve { turn: c.turn, body: "open\n${f.address}\n${c.sound}\n${c.words}\n$live\n$tv" })
     }
 }
 
 /// The subscription allows one connection: a stream nobody can see any more must not hold it.
-priv fn Cast.free(mut c: Cast, mut out: Vec<Order>) {
+fn Cast.free(mut c: Cast, mut out: Vec<Order>) {
     c.url = ""
     c.loaded = false
     c.retry_at = 0
@@ -176,7 +181,7 @@ priv fn Cast.free(mut c: Cast, mut out: Vec<Order>) {
     c.freed = true
 }
 
-priv fn Cast.fail(mut c: Cast, why: str, mut out: Vec<Order>) {
+fn Cast.fail(mut c: Cast, why: str, mut out: Vec<Order>) {
     c.free(mut out)
     c.report(.Failed, why)
 }
@@ -211,9 +216,13 @@ priv fn Cast.style(c: Cast) -> str {
     "\"textTrackStyle\":{\"fontScale\":$scale,\"foregroundColor\":\"#FFFFFFFF\",\"backgroundColor\":\"#00000000\",\"edgeType\":\"OUTLINE\",\"edgeColor\":\"#000000FF\"}"
 }
 
-priv fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
+fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
     if c.phase != .Up || c.url.is_empty() || c.loaded { return }
     let .Some(f) = c.film else { return }
+    if c.spot.samsung() {
+        c.tv_load(f.clone(), mut out)
+        return
+    }
     c.loaded = true
     c.mine = true
     c.media = -1
@@ -242,7 +251,8 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
         c.reopen(now, mut out)
         return out
     }
-    if what == "pause" { c.tell_media(mut out, "PAUSE", "") }
+    if c.spot.samsung() && (what == "pause" || what == "resume") { c.tv_command(what, 0, mut out) }
+    else if what == "pause" { c.tell_media(mut out, "PAUSE", "") }
     else if what == "resume" { c.tell_media(mut out, "PLAY", "") }
     else if what == "seek" {
         let to = args.u64_or("pos", 0) catch { _ => return out }
@@ -250,6 +260,14 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
         if c.worded && c.loaded && c.media >= 0 {
             let whole = to / 1000
             c.tell_media(mut out, "SEEK", ",\"currentTime\":$whole")
+            return out
+        }
+        if c.tv.whole && c.loaded {
+            c.tv.goal = .Some(to)
+            c.tv.sought = .None
+            c.tv.going = false
+            c.tv.misses = 0
+            c.tv_go(mut out)
             return out
         }
         // One stream has no other places: it is given anew from there.
@@ -261,6 +279,10 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
     else if what == "volume" {
         let to = std.num.min<u64>(args.u64_or("level", 0) catch { _ => return out }, 100)
         c.vol = to.to_u32()
+        if c.spot.samsung() {
+            c.tv_command(what, to, mut out)
+            return out
+        }
         let zero = if to < 10 { "0" } else { "" }
         let level = if to == 100 { "1.0" } else { "0.$zero$to" }
         if c.phase == .Up || c.phase == .Launching { c.ask(mut out, "receiver-0", NS_RECEIVER, "SET_VOLUME", ",\"volume\":{\"level\":$level}") }
@@ -277,6 +299,7 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
     }
     else if what == "park" {
         c.parked = true
+        if c.spot.samsung() { c.tv_command("stop", 0, mut out) }
         out.push(.Serve { turn: c.turn, body: "drop" })
     }
     out
@@ -292,7 +315,7 @@ pub fn Cast.warm(mut c: Cast, now: u64) -> Vec<Order> {
 /// Ends the stream. The news says closed when the provider's connection is.
 pub fn Cast.close(mut c: Cast, now: u64) -> Vec<Order> {
     let out: Vec<Order> = []
-    c.tell_media(mut out, "STOP", "")
+    if c.spot.samsung() { c.tv_command("stop", 0, mut out) } else { c.tell_media(mut out, "STOP", "") }
     c.film = .None
     c.loaded = false
     c.media = -1
@@ -319,6 +342,10 @@ pub fn Cast.on(mut c: Cast, now: u64, move ev: CastEvent) -> Vec<Order> {
     match ev {
         .Connected { gen } => {
             if gen != c.gen || c.phase != .Dialing { return out }
+            if c.spot.samsung() {
+                c.tv_connected(now, mut out)
+                return out
+            }
             c.phase = .Asking
             c.since = now
             c.heard = now
@@ -330,20 +357,26 @@ pub fn Cast.on(mut c: Cast, now: u64, move ev: CastEvent) -> Vec<Order> {
         .Said { gen, ns, body } => {
             if gen != c.gen || c.phase == .Off || c.phase == .Waiting { return out }
             c.heard = now
+            if c.spot.samsung() {
+                c.tv_heard(now, ns, body, mut out)
+                return out
+            }
             c.read(now, ns, body, mut out) catch { _ => {} }
         }
         .Served { turn, url, length, worded, audio, subs } => {
             if turn != c.turn || c.film.is_none() { return out }
             c.url = url.clone()
             c.loaded = false
-            c.worded = worded
+            c.worded = worded && !c.spot.samsung()
+            c.tv.words = worded && c.spot.samsung()
             c.state.dur = length
             c.state.audio = audio.clone()
-            c.state.subs = subs.clone()
+            c.state.subs = if c.tv.plain { [] } else { subs.clone() }
             c.load(mut out)
         }
+        .Ran { turn } => { if turn == c.turn { c.tv.ran_out = true } }
         .Slid { n, url } => { c.slid(n, url, mut out) }
-        .From { turn, pos } => { if turn == c.turn && !c.state.live && !c.worded { c.base = pos } }
+        .From { turn, pos } => { if turn == c.turn && !c.state.live && !c.worded && !c.tv.whole { c.base = pos } }
         .Broke { turn, why } => {
             if turn != c.turn || c.film.is_none() { return out }
             if why == "unreachable" && c.resume_there(now, true, mut out) { return out }
@@ -359,6 +392,7 @@ priv fn Cast.lost(mut c: Cast, now: u64, mut out: Vec<Order>) {
     c.phase = .Waiting
     c.since = now
     c.tries += 1
+    c.tv.cut = true
     if c.film.is_none() || c.parked {
         c.phase = .Off
         return
@@ -390,6 +424,10 @@ priv fn Cast.tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
     else if now > c.waits_since + (if c.state.live && c.begun { CAST_STUCK_LIVE_MS } else { CAST_STUCK_MS }) {
         c.waits_since = 0
         if !c.resume_there(now, true, mut out) { c.fail("unavailable", mut out) }
+    }
+    if c.spot.samsung() {
+        if c.phase == .Up { c.tv_tick(now, mut out) }
+        return
     }
     if c.phase != .Dialing && now >= c.pinged + CAST_PING_MS {
         c.pinged = now
@@ -456,7 +494,7 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
 }
 
 /// Someone else took the TV: no word to it any more, only our own stream ends.
-priv fn Cast.let_go(mut c: Cast, mut out: Vec<Order>) {
+fn Cast.let_go(mut c: Cast, mut out: Vec<Order>) {
     c.session = ""
     // What comes next has to call it again and take the TV back.
     out.push(.CastHangUp { gen: c.gen })
@@ -470,7 +508,7 @@ priv fn Cast.let_go(mut c: Cast, mut out: Vec<Order>) {
 }
 
 /// The stream ended or broke before its time: a pause that was too long, a gap in the network. It goes on where it was.
-priv fn Cast.resume_there(mut c: Cast, now: u64, broke: bool, mut out: Vec<Order>) -> bool {
+fn Cast.resume_there(mut c: Cast, now: u64, broke: bool, mut out: Vec<Order>) -> bool {
     let steady = c.plays_since > 0 && now > c.plays_since + CAST_STEADY_MS
     if steady || !c.state.live && c.state.pos > c.again_at + 10000 { c.again = 0 }
     if !c.begun || c.again.to_u64() >= CAST_AGAIN_MS.len() { return false }

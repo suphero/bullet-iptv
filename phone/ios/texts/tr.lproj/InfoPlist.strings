@@ -1,2 +1,2 @@
 NSCameraUsageDescription = "TV'deki QR kodu okuyup Mi Box ile eşleşmek için.";
-NSLocalNetworkUsageDescription = "Evdeki Mi Box'ı ve Chromecast'i bulup yönetmek için.";
+NSLocalNetworkUsageDescription = "Evdeki Mi Box'ı, Chromecast'i ve Samsung TV'yi bulup yönetmek için.";

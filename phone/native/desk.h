@@ -2,7 +2,7 @@
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
-/// For the stream `turn`: "served\nhttp://…/\nLENGTH\nWORDS\n" and the lines of repack_tracks ("MS.mkv" goes behind the address, or "m.m3u8" when WORDS is 1: subtitles come with it), "from\nMS" when a reader began there,
+/// For the stream `turn`: "served\nhttp://…/\nLENGTH\nWORDS\n" and the lines of repack_tracks ("MS.mkv" goes behind the address, or "m.m3u8" when WORDS is 1: subtitles come with it), "from\nMS" when a reader began there, "all" when one got it to its end,
 /// "broke\nwhy" or "dropped". Times are in milliseconds. Called on the desk's thread.
 typedef void (*desk_says)(uint32_t turn, const char *text);
 void desk_open(desk_says says);

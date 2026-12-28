@@ -17,6 +17,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - Shared favorites, continue watching and hidden groups across devices paired with the Mi Box
 - Refreshing the list from its address at set intervals
 - Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
+- Casting to a Samsung TV the same way, over DLNA and without an app on the TV. Tried on one TV only, a UE40H5500 of 2014: films, channels, seeking, pause, volume, the sound track and subtitles work. Subtitles need a Matroska film with text (SRT) subtitles in it, H.264 and a sound the TV knows; such a film goes to the TV as it is
 - While nothing plays, a chosen Chromecast shows films from the home page, one picture after another. The app has to be open for this; a switch in the settings turns it off
 - A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Add a Mac")
 - One stream at a time: the old one closes before a new one opens elsewhere
@@ -41,7 +42,7 @@ Times measured with a list of 97,794 entries:
 | `appletv/` | Apple TV app (Swift, UIKit): `core/` holds its rules, `app/` its pages; it shares the player with `phone/ios/` |
 | `tv/` | The list core for the TVs: Blood. The Apple TV links it directly; for the Mi Box it is turned into C through WebAssembly because the box is 32-bit |
 | `phone/words/` | The texts of all apps, one file for each language |
-| `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server it reads from |
+| `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server that a Chromecast or a Samsung TV reads from |
 | `tools/` | Test server, a stand-in Chromecast, tool for controlling the box from the Mac, icon generator |
 | `docs/` | [The box's command language](docs/protocol.md) |
 

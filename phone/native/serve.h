@@ -10,10 +10,12 @@ int serve_start(const char *ip);
 void serve_play(const char *url, const char *agent, struct repack_want want, char path[96]);
 /// `why` as in repack.h when it failed. `held` is how many bytes of pieces wait here.
 enum serve_state serve_now(char why[24], bool *live, size_t *held);
-/// Whole length in milliseconds, 0 for a channel. "…/MS.mkv" beside the list is one stream without end from about there on;
+/// Whole length in milliseconds, 0 for a channel. "…/MS.mkv" beside the list is one stream without end from about there on, and "…/MS.ts" the same for TVs;
 /// `*from` is where the last one asked for really began, `*flow` counts them.
 long long serve_length(long long *from, int *flow);
-/// Whether subtitles come with it, and a copy of repack_tracks. Subtitles are only in the list, never in "MS.mkv".
+/// The number of the one that was given to its very end, or 0.
+int serve_given(void);
+/// Whether subtitles come with it (for a `tv`: then "film.mkv" beside the list is the film as it is, with them in it), and a copy of repack_tracks. Subtitles are only in the list, never in "MS.mkv".
 bool serve_tracks(struct repack_buf *out);
 /// Closes the source and waits until it is closed.
 void serve_drop(void);

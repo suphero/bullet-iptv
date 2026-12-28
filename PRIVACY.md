@@ -15,14 +15,14 @@ Devices that you pair share these with each other directly over your home networ
 
 - **Your provider** receives requests for the list and for the streams you open, like from any other player.
 - **The servers your list names for pictures** receive requests for posters and logos.
-- **A Chromecast**, if you choose one, receives the stream from your phone or tablet over your home network.
+- **A Chromecast or a Samsung TV**, if you choose one, receives the stream from your phone or tablet over your home network.
 
 Like every internet request, these show your IP address to the server that answers. What your provider and those servers do with it is in their own policies.
 
 ## Permissions
 
 - **Camera:** only to read the QR code on the TV. No picture is kept or sent.
-- **Local network:** to find and control your TV and Chromecast.
+- **Local network:** to find and control your TV and Chromecast, a Samsung TV included.
 
 ## Deleting your data
 

@@ -109,7 +109,7 @@ test "stop_gives_the_tv_back_without_slides" {
 test "another_app_on_the_tv_ends_it_in_words" {
     let s = film_on_cast(0)
     from_cast(mut s, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.5},\"applications\":[{\"appId\":\"YT\",\"sessionId\":\"y\",\"transportId\":\"y\"}]}}")
-    assert s.link.state.phase == .Idle && s.toast_.contains("Chromecast") && !some_line(sent_out(mut s), "STOP")
+    assert s.link.state.phase == .Idle && s.toast_.contains("TV'de kapatıldı") && !some_line(sent_out(mut s), "STOP")
     s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
     assert s.own.stage == .Shut
 }
@@ -122,10 +122,10 @@ test "volume_and_jumps_reach_it" {
     assert some_line(o, "SET_VOLUME") && some_line(o, "http://h/1/90000.mkv")
 }
 
-test "a_failure_there_names_the_chromecast" {
+test "a_failure_there_is_told_as_the_tvs" {
     let s = film_on_cast(0)
     s.linked(text_event(LINK_SERVE, s.own.turn, "broke\nvideo_format"))
-    assert s.link.state.phase == .Failed && s.phase_text().contains("Chromecast")
+    assert s.link.state.phase == .Failed && s.phase_text().contains("TV bu yayının")
 }
 
 test "the_choice_outlives_the_app" {

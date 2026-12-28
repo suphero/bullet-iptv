@@ -1,5 +1,6 @@
 #import "Cast.h"
 #import <Network/Network.h>
+#import "Samsung.h"
 #import "Stage.h"
 #include <arpa/inet.h>
 #include "castwire.h"
@@ -60,9 +61,18 @@ static void hear(nw_connection_t c, uint32_t gen) {
     });
 }
 
+static bool is_samsung(NSString *id_) { return [id_ hasPrefix:@"samsung-"]; }
+
 static void dial(uint32_t gen, NSString *id_) {
     hang_up();
     NSArray<NSString *> *at = [hosts[id_] componentsSeparatedByString:@"\n"];
+    if (is_samsung(id_)) {
+        line_gen = gen;
+        line_id = id_;
+        desk_guest(at[0].UTF8String);
+        samsung_dial(gen, at[0]);
+        return;
+    }
     // A Chromecast signs its own certificate, and there is nothing to know it by.
     nw_parameters_t how = nw_parameters_create_secure_tcp(^(nw_protocol_options_t tls) {
         sec_protocol_options_t sec = nw_tls_copy_sec_protocol_options(tls);
@@ -84,10 +94,11 @@ static void dial(uint32_t gen, NSString *id_) {
 }
 
 static void say_to_it(uint32_t gen, NSData *body) {
-    if (!line || gen != line_gen) return;
+    if ((!line && !is_samsung(line_id)) || gen != line_gen) return;
     NSArray<NSString *> *f = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
     if (f.count < 3) return;
     NSString *json = [[f subarrayWithRange:NSMakeRange(2, f.count - 2)] componentsJoinedByString:@"\n"];
+    if (is_samsung(line_id)) { samsung_ask(gen, f[0], f[1], json); return; }
     NSMutableData *d = [NSMutableData dataWithLength:body.length + 256];
     const size_t n = cast_pack(f[1].UTF8String, f[0].UTF8String, json.UTF8String, d.mutableBytes, d.length);
     if (!n) return;
@@ -101,15 +112,16 @@ static void say_to_it(uint32_t gen, NSData *body) {
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 @interface CastFinder : NSObject <NSNetServiceBrowserDelegate, NSNetServiceDelegate>
 @end
-@implementation CastFinder { NSNetServiceBrowser *_browser; NSMutableArray<NSNetService *> *_seen; }
+@implementation CastFinder { NSArray<NSNetServiceBrowser *> *_browsers; NSMutableArray<NSNetService *> *_seen; }
 - (void)look {
-    [_browser stop];
+    for (NSNetServiceBrowser *b in _browsers) [b stop];
     _seen = [NSMutableArray array];
-    _browser = [NSNetServiceBrowser new];
-    _browser.delegate = self;
-    [_browser searchForServicesOfType:@"_googlecast._tcp." inDomain:@"local."];
-    NSNetServiceBrowser *mine = _browser;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [mine stop]; });
+    NSArray<NSNetServiceBrowser *> *mine = @[[NSNetServiceBrowser new], [NSNetServiceBrowser new]];
+    _browsers = mine;
+    for (NSNetServiceBrowser *b in mine) b.delegate = self;
+    [mine[0] searchForServicesOfType:@"_googlecast._tcp." inDomain:@"local."];
+    [mine[1] searchForServicesOfType:@"_samsungmsf._tcp." inDomain:@"local."];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 8 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ for (NSNetServiceBrowser *b in mine) [b stop]; });
 }
 - (void)netServiceBrowser:(NSNetServiceBrowser *)b didFindService:(NSNetService *)s moreComing:(BOOL)more {
     (void)b; (void)more;
@@ -121,8 +133,10 @@ static void say_to_it(uint32_t gen, NSData *body) {
     NSDictionary<NSString *, NSData *> *txt = [NSNetService dictionaryFromTXTRecordData:s.TXTRecordData ?: [NSData data]];
     NSString *(^word)(NSString *) = ^NSString *(NSString *k) { return txt[k] ? [[NSString alloc] initWithData:txt[k] encoding:NSUTF8StringEncoding] : nil; };
     NSString *id_ = word(@"id"), *name = [word(@"fn") ?: @"Chromecast" stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+    if (!id_.length) return;
+    if ([s.type hasPrefix:@"_samsungmsf"]) id_ = [@"samsung-" stringByAppendingString:id_];
     // The first bit says that it has a picture; a loudspeaker has none.
-    if (!id_.length || !(word(@"ca").integerValue & 1)) return;
+    else if (!(word(@"ca").integerValue & 1)) return;
     for (NSData *a in s.addresses) {
         const struct sockaddr_in *in = a.bytes;
         char host[INET_ADDRSTRLEN];
@@ -146,6 +160,10 @@ void cast_start(void (^post)(uint8_t, uint32_t, NSData *)) {
     tell = post;
     hosts = [NSMutableDictionary dictionary];
     desk_open(desk_told);
+    samsung_start(^(uint32_t gen) { tell(APP_LINK_CAST_UP, gen, nil); }, ^(uint32_t gen, NSString *what, NSString *body) { tell_text(APP_LINK_CAST_SAID, gen, [NSString stringWithFormat:@"%@\n%@", what, body]); }, ^(uint32_t gen) {
+        if (gen == line_gen && line_id) [hosts removeObjectForKey:line_id]; // it may have another address by now
+        tell(APP_LINK_CAST_DOWN, gen, nil);
+    });
 }
 
 void cast_order(uint32_t op, uint32_t number, NSData *body) {
@@ -154,6 +172,7 @@ void cast_order(uint32_t op, uint32_t number, NSData *body) {
     else if (op == APP_LINK_CAST_SEND) say_to_it(number, body);
     else if (op == APP_LINK_CAST_HANG_UP) {
         waiting_id = nil;
+        samsung_hang_up(number);
         // What was just said, a stop, still has to leave.
         nw_connection_t c = line;
         if (c && number == line_gen) { line = nil; inbox = nil; nw_connection_send(c, nil, NW_CONNECTION_FINAL_MESSAGE_CONTEXT, true, ^(nw_error_t e) { (void)e; nw_connection_cancel(c); }); }

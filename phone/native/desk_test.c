@@ -28,6 +28,10 @@ static int code(void) { // of the address that was said
 static void a_stream_waits_for_the_address(void) { open_(1, "ac3.mkv"); usleep(300000); assert(times == 0); desk_guest("127.0.0.1"); assert(heard(1, "served\nhttp://127.0.0.1:")); int w; long long l; assert(sscanf(served, "served\n%*s\n%lld\n%d", &l, &w) == 2 && l > 19500 && !w && strstr(served, "\na\t1\t")); assert(code() == 200); assert(heard(1, "from\n")); assert(atoi(said + 5) == 4000 || atoi(said + 5) == 8000); }
 static void dropped_closes_the_door_too(void) { drop(1); assert(heard(1, "dropped")); assert(code() == 0); }
 static void a_drop_is_answered_even_with_nothing_open(void) { drop(2); assert(heard(2, "dropped")); }
+static void the_last_byte_is_told(void) { // a TV does not say whether a stream ran out or was switched off
+    open_(5, "ac3.mkv"); assert(heard(5, "served\n")); assert(code() == 200); usleep(600000); assert(!strncmp(said, "from\n", 5)); // hung up on in the middle
+    char q[400], url[200]; assert(sscanf(served, "served\n%180s", url) == 1); snprintf(q, sizeof q, "curl -s -o /dev/null %s16000.ts", url); assert(!system(q)); assert(heard(5, "all")); drop(5); assert(heard(5, "dropped"));
+}
 static void a_bad_format_says_why(void) { open_(3, "huge.mkv"); assert(heard(3, "broke\nvideo_format")); drop(3); assert(heard(3, "dropped")); }
 static void nothing_there_says_why(void) { open_(4, "none.mkv"); assert(heard(4, "broke\n")); drop(4); assert(heard(4, "dropped")); }
 static void quick_ones_end_with_the_last(void) { for (uint32_t i = 10; i < 20; i++) { open_(i, i & 1 ? "live.ts" : "ac3.mkv"); usleep(i * 3000); drop(i); } open_(20, "mp2.mkv"); assert(heard(20, "served\n")); assert(code() == 200); drop(20); assert(heard(20, "dropped")); }
@@ -55,6 +59,6 @@ static void nonsense_is_left_alone(void) { const int t = times; desk_order(30, "
 
 int main(int c, char **v) {
     (void)c; dir = v[1]; desk_open(says);
-    a_stream_waits_for_the_address(); dropped_closes_the_door_too(); a_drop_is_answered_even_with_nothing_open(); a_bad_format_says_why(); nothing_there_says_why(); quick_ones_end_with_the_last(); a_choice_goes_along(); another_guest_is_waited_for(); nonsense_is_left_alone(); pictures_are_given_out();
-    serve_stop(); puts("10 tests ok"); return 0;
+    a_stream_waits_for_the_address(); dropped_closes_the_door_too(); a_drop_is_answered_even_with_nothing_open(); the_last_byte_is_told(); a_bad_format_says_why(); nothing_there_says_why(); quick_ones_end_with_the_last(); a_choice_goes_along(); another_guest_is_waited_for(); nonsense_is_left_alone(); pictures_are_given_out();
+    serve_stop(); puts("11 tests ok"); return 0;
 }

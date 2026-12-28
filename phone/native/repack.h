@@ -9,8 +9,9 @@ struct repack_buf { uint8_t *p; size_t n, cap; }; // freed by the caller with fr
 /// `lang` is the language the person understands ("tur"). `sound` and `words` are track numbers of repack_tracks;
 /// REPACK_BEST takes the sound in that language, and words in it only when the sound is not.
 enum { REPACK_BEST = -1, REPACK_NONE = -2 };
-/// `live`: the list calls it a channel.
-struct repack_want { const char *lang; int sound, words; bool live; };
+/// `live`: the list calls it a channel. `tv`: for a TV that reads the words in a Matroska film by itself. It gets such a film as
+/// it is (repack_whole), and only words that can go this way are named.
+struct repack_want { const char *lang; int sound, words; bool live, tv; };
 /// `*stop` ends every wait. On failure NULL, and `why` is video_format, no_video, unreachable, refused, not_found or no_memory.
 struct repack *repack_open(const char *url, const char *agent, struct repack_want want, const atomic_bool *stop, char why[24]);
 /// How many pieces the whole has, or 0 when that is not known (channels): then they come one after another.
@@ -19,6 +20,14 @@ int repack_count(const struct repack *r);
 bool repack_live(const struct repack *r);
 double repack_seconds(const struct repack *r, int i);
 double repack_start(const struct repack *r, int i);
+/// More bytes than the whole will have as a broadcast, but not far more. A guess from the size of the source.
+long long repack_bytes(const struct repack *r);
+/// The film can go to a TV as it is, with the chosen words in it. Then its size, and its bytes from `at` on: of all its sounds and
+/// words only the chosen ones are named there. `turn` as in source.h; these three may be called beside everything else.
+bool repack_whole(const struct repack *r);
+long long repack_size(const struct repack *r);
+int repack_read(struct repack *r, int turn, long long at, uint8_t *to, int most);
+void repack_turn(struct repack *r, int turn);
 /// The part that goes before every piece.
 int repack_head(struct repack *r, struct repack_buf *out);
 /// 1: a piece, `seconds` long. 0: the end. -1: failed. Any order when repack_count is known; the next one is the cheapest.

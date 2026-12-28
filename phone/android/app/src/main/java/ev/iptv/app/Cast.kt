@@ -39,18 +39,19 @@ object CastWire {
     @JvmStatic fun told(turn: Int, text: String) = hear(turn, text)
 }
 
-/** Finds the Chromecasts on the network, carries Blood's messages to one of them, and runs the server that feeds it. */
+/** Finds the Chromecasts and Samsung TVs on the network, carries Blood's messages to one of them, and runs the server that feeds it. */
 class Cast(private val context: Context, private val post: (Int, Int, ByteArray) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val out = Executors.newSingleThreadExecutor()
     private val hosts = HashMap<String, Pair<String, Int>>()
     @Volatile private var line: Line? = null
+    @Volatile private var tv: Samsung? = null
     private var waiting: Pair<Int, String>? = null
     private val wire by lazy { CastWire.apply { hear = this@Cast::told; start() } }
 
     private val slides by lazy { Slides(context) }
     private fun told(turn: Int, text: String) {
-        if (!text.startsWith("served") && !text.startsWith("from") && !text.startsWith("slide")) CastService.awake(context, false)
+        if (!text.startsWith("served") && !text.startsWith("from") && text != "all" && !text.startsWith("slide")) CastService.awake(context, false)
         post(SERVED, turn, text.toByteArray())
     }
 
@@ -109,11 +110,12 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
             FIND -> main.post { look() }
             DIAL -> { wire.guest(""); main.post { dial(number, String(body)) } } // the film that is ordered next waits for the new address
             SEND -> out.execute {
+                tv?.let { if (it.gen == number) tell(it, String(body)); return@execute }
                 val l = line
                 if (l?.gen == number) wire.pack(body)?.let { m -> try { l.secure?.outputStream?.write(m) } catch (_: IOException) { l.end(true) } }
             }
             // What was just said, a stop, still has to leave.
-            HANG_UP -> { main.post { waiting = null }; out.execute { line?.let { if (it.gen == number) { line = null; it.end(false) } } } }
+            HANG_UP -> { main.post { waiting = null }; out.execute { if (tv?.gen == number) tv = null; line?.let { if (it.gen == number) { line = null; it.end(false) } } } }
             SERVE -> { if (body.size > 5) CastService.awake(context, true); wire.order(number, body) }
         }
     }
@@ -121,7 +123,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     /** The screen that knew what plays is gone or begins anew: nobody could stop it any more, so the provider's line is closed. */
     fun reset() {
         main.post { waiting = null }
-        out.execute { line?.let { line = null; it.end(false) } }
+        out.execute { tv?.let { tv = null; it.ask("AVTransport", "Stop", "<InstanceID>0</InstanceID>") }; line?.let { line = null; it.end(false) } }
         CastService.awake(context, false)
         wire.order(-1, "drop".toByteArray())
     }
@@ -136,10 +138,35 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
         }
         waiting = null
         line?.end(false)
+        line = null
+        tv = null
+        if (id.startsWith(SAMSUNG)) {
+            wire.guest(at.first)
+            val t = Samsung(gen, at.first)
+            tv = t
+            Thread({ if (!t.dial()) gone(t, id) else if (tv === t) post(UP, gen, ByteArray(0)) }, "samsung").start()
+            return
+        }
         val l = Line(gen, id, at.first, at.second)
         line = l
         wire.guest(at.first)
         Thread({ l.run() }, "cast").start()
+    }
+
+    /** "service\nquestion\nwhat belongs to it", on the thread [out]. */
+    private fun tell(t: Samsung, order: String) {
+        val f = order.split("\n", limit = 3)
+        if (f.size < 3) return
+        val answer = t.ask(f[0], f[1], f[2])
+        if (tv !== t) return
+        if (answer == null) gone(t, null) else post(SAID, t.gen, "${f[1]}\n$answer".toByteArray())
+    }
+
+    private fun gone(t: Samsung, id: String?) {
+        if (tv !== t) return
+        tv = null
+        main.post { hosts.keys.removeAll { if (id != null) it == id else it.startsWith(SAMSUNG) } } // it may have another address by now
+        post(DOWN, t.gen, ByteArray(0))
     }
 
     private fun look() {
@@ -164,6 +191,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
         }
         nsd.discoverServices("_googlecast._tcp", NsdManager.PROTOCOL_DNS_SD, listener)
+        Thread({ Samsung.find { id, name, host -> main.post { found(SAMSUNG + id, name, host, 0) } } }, "samsung-find").start()
     }
 
     private fun found(r: NsdServiceInfo) {
@@ -174,12 +202,17 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
         val host = all.firstNotNullOfOrNull { it as? Inet4Address }?.hostAddress ?: return
         // The first bit says that it has a picture; a loudspeaker has none.
         if (((word("ca")?.toLongOrNull() ?: 0) and 1) == 0L) return
-        hosts[id] = host to r.port
-        post(FOUND, 0, "$id\n${(word("fn") ?: "Chromecast").replace('\n', ' ')}\n$host".toByteArray())
+        found(id, word("fn") ?: "Chromecast", host, r.port)
+    }
+
+    private fun found(id: String, name: String, host: String, port: Int) {
+        hosts[id] = host to port
+        post(FOUND, 0, "$id\n${name.replace('\n', ' ')}\n$host".toByteArray())
         waiting?.let { if (it.second == id) dial(it.first, id) }
     }
 
     companion object {
+        const val SAMSUNG = "samsung-"
         const val FOUND = 15; const val UP = 16; const val SAID = 17; const val DOWN = 18; const val SERVED = 19
         const val DIAL = 12; const val SEND = 13; const val HANG_UP = 14; const val SERVE = 15; const val FIND = 16; const val SLIDE = 19
         /** A Chromecast signs its own certificate, and there is nothing to know it by. */
@@ -194,7 +227,7 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     }
 }
 
-/** Keeps the app and the Wi-Fi awake while a Chromecast lives on this device. */
+/** Keeps the app and the Wi-Fi awake while a TV lives on this device. */
 class CastService : Service() {
     private var cpu: PowerManager.WakeLock? = null
     private var wifi: WifiManager.WifiLock? = null
@@ -202,8 +235,8 @@ class CastService : Service() {
     @SuppressLint("WakelockTimeout")
     override fun onCreate() {
         Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("cast", "Chromecast", NotificationManager.IMPORTANCE_LOW))
-        startForeground(2, Notification.Builder(this, "cast").setSmallIcon(R.drawable.mark).setContentTitle(Said.say("casting_to_chromecast")).build())
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("cast", "TV", NotificationManager.IMPORTANCE_LOW))
+        startForeground(2, Notification.Builder(this, "cast").setSmallIcon(R.drawable.mark).setContentTitle(Said.say("casting_to_tv")).build())
         cpu = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "bullet:cast").apply { acquire() }
         @Suppress("DEPRECATION")
         wifi = applicationContext.getSystemService(WifiManager::class.java).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "bullet:cast").apply { acquire() }
