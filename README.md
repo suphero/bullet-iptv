@@ -55,7 +55,7 @@ The files below contain device and account information, so they are not committe
 |---|---|
 | `phone/devices.env` | `PHONE`, `TABLET`, `SIM`, `EMU`, `BOX`: device identifiers |
 | `box/box.env` | `BOX`: the box's network address and port |
-| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios` and `BUILD=2 appletv/run.sh upload`, which send the apps to TestFlight |
+| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios`, `BUILD=2 phone/run.sh upload mac` and `BUILD=2 appletv/run.sh upload`, which send the apps to App Store Connect. The Mac's also needs a Mac Installer Distribution certificate; `phone/run.sh build macstore` makes the same sandboxed app for trying |
 | `phone/ios/local.xcconfig` | `DEVELOPMENT_TEAM`: Apple developer team |
 
 ```sh
