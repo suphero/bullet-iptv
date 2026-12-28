@@ -5,20 +5,20 @@
 #include "desk.h"
 #include "shell.h"
 
-enum { W = 1920, H = 1080, LEFT = 160, PICTURE_W = 480, PICTURE_H = 720, SMALL_W = 128, SMALL_H = 72, SIGNATURE_W = 360, SIGNATURE_H = 72 };
+enum { W = 1920, H = 1080, PICTURE_W = 800, FADE = 420, LEFT = 120, TEXT_W = 960, SMALL_W = 128, SMALL_H = 72, SIGNATURE_W = 360, SIGNATURE_H = 72 };
 
 static CGContextRef canvas(int w, int h) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space, kCGImageAlphaPremultipliedLast);
+    CGContextRef c = CGBitmapContextCreate(NULL, w, h, 8, 0, space, (CGBitmapInfo)kCGImageAlphaPremultipliedLast);
     CGColorSpaceRelease(space);
     if (c) CGContextSetInterpolationQuality(c, kCGInterpolationHigh);
     return c;
 }
 
-/// Fills `in` from the middle of the picture.
-static CGRect placed(CGImageRef img, CGRect in) {
-    const double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img), a = in.size.width / iw, b = in.size.height / ih, k = MAX(a, b);
-    return CGRectMake(CGRectGetMidX(in) - iw * k / 2, CGRectGetMidY(in) - ih * k / 2, iw * k, ih * k);
+/// Fills `in` with the picture, cutting what is too much: from its middle, or little of it at the top.
+static CGRect placed(CGImageRef img, CGRect in, double above) {
+    const double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img), k = MAX(in.size.width / iw, in.size.height / ih);
+    return CGRectMake(CGRectGetMidX(in) - iw * k / 2, in.origin.y - (ih * k - in.size.height) * (1 - above), iw * k, ih * k);
 }
 
 /// Each value becomes the mean of those up to `r` away along a line of `n`, `step` bytes apart.
@@ -33,98 +33,120 @@ static void soften(uint8_t *p, int n, int step, int r) {
     }
 }
 
-/// The picture over all of it, soft and dark.
+/// The picture's own colours over all of it, soft, a little stronger than they are, and dark.
 static void ground(CGContextRef c, CGImageRef img) {
     CGContextRef s = canvas(SMALL_W, SMALL_H);
     if (!s) return;
-    CGContextDrawImage(s, placed(img, CGRectMake(0, 0, SMALL_W, SMALL_H)), img);
+    CGContextDrawImage(s, CGRectMake(0, 0, SMALL_W, SMALL_H), img);
     uint8_t *p = CGBitmapContextGetData(s);
     const int row = (int)CGBitmapContextGetBytesPerRow(s);
     for (int pass = 0; pass < 3; pass++) for (int k = 0; k < 3; k++) {
-        for (int y = 0; y < SMALL_H; y++) soften(p + y * row + k, SMALL_W, 4, 9);
-        for (int x = 0; x < SMALL_W; x++) soften(p + x * 4 + k, SMALL_H, row, 9);
+        for (int y = 0; y < SMALL_H; y++) soften(p + y * row + k, SMALL_W, 4, 14);
+        for (int x = 0; x < SMALL_W; x++) soften(p + x * 4 + k, SMALL_H, row, 14);
+    }
+    for (int y = 0; y < SMALL_H; y++) for (int x = 0; x < SMALL_W; x++) {
+        uint8_t *q = p + y * row + x * 4;
+        const int grey = (q[0] * 54 + q[1] * 183 + q[2] * 19) / 256;
+        for (int k = 0; k < 3; k++) q[k] = (uint8_t)(MIN(MAX(grey + (q[k] - grey) * 9 / 5, 0), 255) * 2 / 5);
     }
     CGImageRef soft = CGBitmapContextCreateImage(s);
     CGContextRelease(s);
     if (!soft) return;
     CGContextDrawImage(c, CGRectMake(0, 0, W, H), soft);
     CGImageRelease(soft);
-    CGContextSetRGBFillColor(c, 15 / 255.0, 30 / 255.0, 39 / 255.0, 0.62);
-    CGContextFillRect(c, CGRectMake(0, 0, W, H));
 }
 
-/// Up to three lines; `draw` places them with their top at `top`, counted from below. How high they are.
-static double words(CGContextRef c, NSString *text, double x, double top, double w, BOOL draw) {
-    const double size = 88;
-    const int most = 3;
-    CTFontRef f = CTFontCreateWithName(CFSTR("BricolageGrotesque-24ptBold"), size, NULL);
-    const CGFloat ink[4] = { 1, 1, 1, 1 };
+/// The picture at the right edge, as high as the screen, coming out of the ground at its left.
+static void poster(CGContextRef c, CGImageRef img) {
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+    CGContextRef m = CGBitmapContextCreate(NULL, PICTURE_W, 1, 8, 0, space, (CGBitmapInfo)kCGImageAlphaNone);
+    CGColorSpaceRelease(space);
+    if (!m) return;
+    uint8_t *p = CGBitmapContextGetData(m);
+    for (int x = 0; x < PICTURE_W; x++) { const double t = MIN(x / (double)FADE, 1); p[x] = (uint8_t)(255 * t * t * (3 - 2 * t)); }
+    CGImageRef mask = CGBitmapContextCreateImage(m);
+    CGContextRelease(m);
+    const CGRect at = CGRectMake(W - PICTURE_W, 0, PICTURE_W, H);
+    CGContextSaveGState(c);
+    CGContextClipToMask(c, at, mask);
+    CGContextDrawImage(c, placed(img, at, 0.2), img);
+    CGContextRestoreGState(c);
+    CGImageRelease(mask);
+}
+
+/// The lines a text takes, at most `most`; NULL when it takes more.
+static NSArray *lines(NSString *text, CFStringRef font, double size, double alpha, int most, BOOL cut) {
+    CTFontRef f = CTFontCreateWithName(font, size, NULL);
+    const CGFloat ink[4] = { 1, 1, 1, alpha };
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGColorRef color = CGColorCreate(space, ink);
     CGColorSpaceRelease(space);
-    NSAttributedString *a = [[NSAttributedString alloc] initWithString:text attributes:@{ (id)kCTFontAttributeName : (__bridge id)f, (id)kCTForegroundColorAttributeName : (__bridge id)color }];
+    NSDictionary *how = @{ (id)kCTFontAttributeName : (__bridge id)f, (id)kCTForegroundColorAttributeName : (__bridge id)color, (id)kCTKernAttributeName : @(size > 60 ? -size * 0.02 : 0) };
+    CFRelease(f);
+    CGColorRelease(color);
+    NSAttributedString *a = [[NSAttributedString alloc] initWithString:text attributes:how];
     CTTypesetterRef set = CTTypesetterCreateWithAttributedString((__bridge CFAttributedStringRef)a);
-    const double line = size * 1.12;
+    NSMutableArray *out = [NSMutableArray array];
     CFIndex at = 0;
-    int n = 0;
-    while (at < (CFIndex)a.length && n < most) {
-        const CFIndex count = CTTypesetterSuggestLineBreak(set, at, w);
-        if (draw) {
-            const BOOL last = n == most - 1 && at + count < (CFIndex)a.length;
-            CTLineRef l = CTTypesetterCreateLine(set, CFRangeMake(at, last ? (CFIndex)a.length - at : count));
-            if (last) {
-                NSAttributedString *dots = [[NSAttributedString alloc] initWithString:@"…" attributes:[a attributesAtIndex:0 effectiveRange:NULL]];
-                CTLineRef d = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)dots), cut = CTLineCreateTruncatedLine(l, w, kCTLineTruncationEnd, d);
-                CFRelease(d);
-                if (cut) { CFRelease(l); l = cut; }
-            }
-            CGContextSetTextPosition(c, x, top - n * line - size * 0.92);
-            CTLineDraw(l, c);
-            CFRelease(l);
+    const CFIndex n = (CFIndex)a.length;
+    while (at < n) {
+        const CFIndex count = CTTypesetterSuggestLineBreak(set, at, TEXT_W);
+        const BOOL over = (int)out.count == most - 1 && at + count < n;
+        if (over && !cut) { out = nil; break; }
+        CTLineRef l = CTTypesetterCreateLine(set, CFRangeMake(at, over ? n - at : count));
+        if (over) {
+            CTLineRef d = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)[[NSAttributedString alloc] initWithString:@"…" attributes:how]), short_ = CTLineCreateTruncatedLine(l, TEXT_W, kCTLineTruncationEnd, d);
+            CFRelease(d);
+            if (short_) { CFRelease(l); l = short_; }
         }
+        [out addObject:CFBridgingRelease(l)];
         at += count;
-        n++;
+        if (over) break;
     }
     CFRelease(set);
-    CGColorRelease(color);
-    CFRelease(f);
-    return n * line;
+    return out;
 }
 
-NSData *slide_draw(NSData *file, NSString *title) {
+/// Lines one under the other, the last one's foot at `y`; where the next text above them may stand.
+static double put(CGContextRef c, NSArray *all, double y, double step) {
+    for (NSUInteger i = all.count; i-- > 0;) {
+        CGContextSetTextPosition(c, LEFT, y);
+        CTLineDraw((__bridge CTLineRef)all[i], c);
+        y += step;
+    }
+    return y;
+}
+
+NSData *slide_draw(NSData *file, NSString *title, NSString *more) {
     CGContextRef c = canvas(W, H);
     if (!c) return nil;
     CGContextSetRGBFillColor(c, 15 / 255.0, 30 / 255.0, 39 / 255.0, 1);
     CGContextFillRect(c, CGRectMake(0, 0, W, H));
     CGImageRef img = file ? picture_open(file, 1440) : NULL;
-    double x = LEFT;
     if (img) {
         ground(c, img);
-        const CGRect at = CGRectMake(LEFT, (H - PICTURE_H) / 2, PICTURE_W, PICTURE_H);
-        CGPathRef p = CGPathCreateWithRoundedRect(at, 28, 28, NULL);
-        CGContextSaveGState(c);
-        CGContextAddPath(c, p);
-        CGContextClip(c);
-        CGContextDrawImage(c, placed(img, at), img);
-        CGContextRestoreGState(c);
-        CGPathRelease(p);
+        poster(c, img);
         CGImageRelease(img);
-        x += PICTURE_W + 90;
     }
-    const double w = W - LEFT - x;
-    words(c, title, x, H / 2 + words(c, title, x, 0, w, NO) / 2, w, YES);
+    double y = 120;
+    if (more.length) y = put(c, lines(more, CFSTR("HankenGrotesk-Regular"), 42, 0.78, 1, YES), y, 42) + 42;
+    static const int sizes[] = { 136, 112, 92, 76 };
+    for (int i = 0; i < 4; i++) {
+        NSArray *all = lines(title, CFSTR("BricolageGrotesque-24ptBold"), sizes[i], 1, i < 2 ? 2 : 3, i == 3);
+        if (all) { put(c, all, y, sizes[i] * 1.02); break; }
+    }
     static NSData *signature;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ signature = [NSData dataWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"signature" ofType:@"png"]]; });
     CGImageRef name = signature ? picture_open(signature, SIGNATURE_W) : NULL;
-    if (name) CGContextDrawImage(c, CGRectMake(W - 80 - SIGNATURE_W, 60, SIGNATURE_W, SIGNATURE_H), name);
+    if (name) CGContextDrawImage(c, CGRectMake(LEFT - 66, H - 84 - SIGNATURE_H, SIGNATURE_W, SIGNATURE_H), name);
     CGImageRelease(name);
     CGImageRef all = CGBitmapContextCreateImage(c);
     CGContextRelease(c);
     if (!all) return nil;
     NSMutableData *out = [NSMutableData data];
     CGImageDestinationRef to = CGImageDestinationCreateWithData((__bridge CFMutableDataRef)out, CFSTR("public.jpeg"), 1, NULL);
-    CGImageDestinationAddImage(to, all, (__bridge CFDictionaryRef)@{ (id)kCGImageDestinationLossyCompressionQuality : @0.86 });
+    CGImageDestinationAddImage(to, all, (__bridge CFDictionaryRef)@{ (id)kCGImageDestinationLossyCompressionQuality : @0.9 });
     const BOOL ok = CGImageDestinationFinalize(to);
     CFRelease(to);
     CGImageRelease(all);
@@ -137,10 +159,10 @@ void slide_order(uint32_t n, NSData *body) {
     dispatch_once(&once, ^{ line = dispatch_queue_create("slides", DISPATCH_QUEUE_SERIAL); });
     dispatch_async(line, ^{ @autoreleasepool {
         NSArray<NSString *> *f = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
-        if (f.count != 4) return;
+        if (f.count != 5) return;
         char url[2048];
         app_picture_address((uint32_t)f[0].longLongValue, (uint32_t)f[1].longLongValue, (uint32_t)f[2].longLongValue, url, sizeof url);
-        NSData *jpeg = slide_draw(url[0] ? picture_file([NSURL URLWithString:@(url)]) : nil, f[3]);
+        NSData *jpeg = slide_draw(url[0] ? picture_file([NSURL URLWithString:@(url)]) : nil, f[3], f[4]);
         if (jpeg) desk_picture(n, jpeg.bytes, jpeg.length);
     } });
 }

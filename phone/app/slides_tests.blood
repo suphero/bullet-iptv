@@ -23,7 +23,7 @@ priv fn slid_has(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(wh
 priv fn slid_said(mut c: Cast, now: u64, ns: str, body: str) -> Vec<str> { slid_out(c.on(now, .Said { gen: c.gen, ns: ns.clone(), body: body.clone() })) }
 priv fn slid_pics(n: u32) -> Vec<CastPic> {
     let out: Vec<CastPic> = []
-    for i in 0..n { out.push(CastPic { at: "1\n$i\n9", title: "Film $i" }) }
+    for i in 0..n { out.push(CastPic { at: "1\n$i\n9", title: "Film $i", more: "" }) }
     out
 }
 
@@ -47,12 +47,12 @@ priv fn slid_tick(mut c: Cast, now: u64) -> Vec<str> {
 test "pictures_follow_one_another_and_begin_again" {
     let c = sliding(2)
     let o = slid_tick(mut c, 1000)
-    assert slid_has(o, "slide 1 1\n0\n9\nFilm 0")
+    assert slid_has(o, "slide 1 1\n0\n9\nFilm 0\n")
     let o = slid_out(c.on(1200, .Slid { n: 1, url: "http://h/s1.jpg" }))
     assert o.len() == 1 && slid_has(o, "web-1 {\"type\":\"LOAD\"") && slid_has(o, "http://h/s1.jpg") && slid_has(o, "image/jpeg")
     assert !slid_has(slid_tick(mut c, 5000), "slide")
-    assert slid_has(slid_tick(mut c, 9000), "slide 2 1\n1\n9\nFilm 1")
-    assert slid_has(slid_tick(mut c, 17000), "slide 3 1\n0\n9\nFilm 0")
+    assert slid_has(slid_tick(mut c, 9000), "slide 2 1\n1\n9\nFilm 1\n")
+    assert slid_has(slid_tick(mut c, 17000), "slide 3 1\n0\n9\nFilm 0\n")
 }
 
 test "one_picture_alone_stays" {
@@ -172,7 +172,7 @@ test "the_chosen_chromecast_shows_a_picture_and_loads_it" {
     let _ = slide_orders(mut s)
     s.linked(text_event(LINK_TICK, 0, ""))
     let o = slide_orders(mut s)
-    assert slid_has(o, "slide 1 1\n") && slid_has(o, "\nFilm 0")
+    assert slid_has(o, "slide 1 1\n") && slid_has(o, "\nFilm 0\n")
     s.linked(text_event(LINK_SERVE, 1, "slide\nhttp://h/s1.jpg"))
     assert slid_has(slide_orders(mut s), "http://h/s1.jpg")
 }
@@ -238,4 +238,25 @@ test "the_switch_is_remembered_and_on_for_older_files" {
     let same = House.read(h.write())
     assert !same.slides
     assert House.new().slides
+}
+
+priv fn billed(name: str) -> str {
+    let (title, more) = billing(name)
+    "$title|$more"
+}
+
+test "a_name_on_the_tv_is_without_the_lists_additions" {
+    assert billed("Son Bir Atış - One Last Shot (2026) TRSub 2027'de Türkiye'de Sinemalarda") == "Son Bir Atış|One Last Shot (2026)"
+    assert billed("Çatlı (2026) TR") == "Çatlı|2026"
+    assert billed("Merhamet Yok - 2026 TR") == "Merhamet Yok|2026"
+    assert billed("53 Pazar - 2026") == "53 Pazar|2026"
+    assert billed("Arda Turan Yuzlesme TR") == "Arda Turan Yuzlesme|"
+    assert billed("Alles hört auf (2019) MULTI EU") == "Alles hört auf|2019"
+    assert billed("Barda") == "Barda|"
+    assert billed("2012 (2009) TR") == "2012|2009"
+    assert billed("(500) Days of Summer (2009)") == "(500) Days of Summer|2009"
+    assert billed("X-Men - 2") == "X-Men|2"
+    assert billed("TR") == "TR|"
+    assert billed("(2024)") == "(2024)|"
+    assert billed("") == "|"
 }
