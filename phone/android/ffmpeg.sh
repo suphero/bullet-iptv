@@ -30,6 +30,6 @@ if [ $what != cast ]; then
 fi
 [ $what = ffmpeg ] && exit
 N=../native; mkdir -p app/src/main/jniLibs/arm64-v8a
-"$CC" -std=c23 -O2 -Wall -fPIC -shared -Wl,-soname,libcast.so -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -I"$OUT/include" -I$N \
+"$CC" -std=c23 -O2 -Wall -fPIC -shared -Wl,-soname,libcast.so -Wl,-z,defs -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384 -I"$OUT/include" -I$N \
     cast_jni.c $N/desk.c $N/serve.c $N/flow.c $N/repack.c $N/castwire.c -o app/src/main/jniLibs/arm64-v8a/libcast.so -L"$OUT/lib" -lavformat -lavcodec -lswscale -lswresample -lavutil -lmbedtls -lm -llog -lmediandk -landroid
 "$T/llvm-strip" app/src/main/jniLibs/arm64-v8a/libcast.so; ls -la app/src/main/jniLibs/arm64-v8a/libcast.so | awk '{print $5}'
