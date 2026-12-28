@@ -1,22 +1,32 @@
 plugins { id("com.android.application") }
 
+// -Pstore=N makes build N for Google Play. The phone and tablet app and the TV app share one id there, so their numbers never meet.
+val store = providers.gradleProperty("store").isPresent
+
 android {
+    // The key for Google Play comes from the environment (store.env, which Git ignores); without it the bundle stays unsigned.
+    val key = System.getenv("PLAY_KEYSTORE")
+    if (store && key != null) signingConfigs.create("play") {
+        storeFile = file(key); storePassword = System.getenv("PLAY_KEYSTORE_PASSWORD"); keyAlias = "upload"; keyPassword = storePassword
+    }
     sourceSets["main"].assets.srcDir("../../phone/words")
     namespace = "ev.iptv.box"
     compileSdk = 36
     defaultConfig {
-        applicationId = "ev.iptv.box"
+        applicationId = if (store) "com.bulletiptv.app" else "ev.iptv.box"
         minSdk = 28
-        targetSdk = 28 // the box runs Android 9 and nothing newer
-        versionCode = 1
-        versionName = "1"
-        ndk { abiFilters += "armeabi-v7a"; if (providers.gradleProperty("emulator").isPresent) abiFilters += "arm64-v8a" }
+        targetSdk = 34
+        versionCode = if (store) 2000 + providers.gradleProperty("store").get().toInt() else 1
+        versionName = "1.0"
+        ndk { abiFilters += "armeabi-v7a"; if (store || providers.gradleProperty("emulator").isPresent) abiFilters += "arm64-v8a" }
+        // At home the box brings the app up by itself after a power cut. An app from the store must not do that.
+        manifestPlaceholders["boot"] = !store
     }
     buildTypes {
         release {
             isDebuggable = false
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (store) signingConfigs.findByName("play") else signingConfigs.getByName("debug")
         }
     }
     lint { checkReleaseBuilds = false }

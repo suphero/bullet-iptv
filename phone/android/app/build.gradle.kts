@@ -1,14 +1,22 @@
 plugins { id("com.android.application") }
 
+// -Pstore=N makes build N for Google Play. The phone and tablet app and the TV app share one id there, so their numbers never meet.
+val store = providers.gradleProperty("store").isPresent
+
 android {
+    // The key for Google Play comes from the environment (store.env, which Git ignores); without it the bundle stays unsigned.
+    val key = System.getenv("PLAY_KEYSTORE")
+    if (store && key != null) signingConfigs.create("play") {
+        storeFile = file(key); storePassword = System.getenv("PLAY_KEYSTORE_PASSWORD"); keyAlias = "upload"; keyPassword = storePassword
+    }
     namespace = "ev.iptv.app"
     compileSdk = 36
     defaultConfig {
-        applicationId = "ev.iptv.app"
+        applicationId = if (store) "com.bulletiptv.app" else "ev.iptv.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "1"
+        versionCode = if (store) 1000 + providers.gradleProperty("store").get().toInt() else 1
+        versionName = "1.0"
         // Words for measuring in the start intent are heard only in a build made with -Pmeasure=true.
         buildConfigField("boolean", "MEASURE", (findProperty("measure") ?: "false").toString())
         ndk { abiFilters += "arm64-v8a" }
@@ -21,7 +29,7 @@ android {
         release {
             isDebuggable = false
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (store) signingConfigs.findByName("play") else signingConfigs.getByName("debug")
         }
     }
 }
