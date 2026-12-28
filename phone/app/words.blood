@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 397] = [
+const WORD_KEYS: [str; 398] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -19,6 +19,7 @@ const WORD_KEYS: [str; 397] = [
     "atv.no_network",
     "atv.recent_cleared",
     "atv.remove_channel",
+    "atv.saved",
     "atv.type_help",
     "atv.unsupported",
     "back",
@@ -403,7 +404,7 @@ const WORD_KEYS: [str; 397] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 397] = [
+const WORDS: [[str; 2]; 398] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -419,6 +420,7 @@ const WORDS: [[str; 2]; 397] = [
     ["The Apple TV has no internet connection", "Apple TV'nin internet bağlantısı yok"],
     ["Clear recent channels", "Son izlenen kanalları temizle"],
     ["Remove from recent channels", "Son izlenenlerden çıkar"],
+    ["Saved and kept hidden", "Kayıtlı ve gizli tutuluyor"],
     ["Type the .m3u address from your provider. With an iPhone nearby you can paste it there. It is kept encrypted and not shown again.", "Yayıncının verdiği .m3u adresini yaz. Yakındaki iPhone'undan yapıştırabilirsin. Şifreli saklanır ve bir daha gösterilmez."],
     ["The Apple TV cannot play this format", "Apple TV bu biçimi oynatamıyor"],
     ["Back", "Geri"],

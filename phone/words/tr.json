@@ -383,5 +383,6 @@
   "atv.continue_cleared": "Devam et sırasını temizle",
   "atv.recent_cleared": "Son izlenen kanalları temizle",
   "atv.remove_channel": "Son izlenenlerden çıkar",
-  "atv.failed_help": "Yeniden denemek için ortadaki düğmeye bas"
+  "atv.failed_help": "Yeniden denemek için ortadaki düğmeye bas",
+  "atv.saved": "Kayıtlı ve gizli tutuluyor"
 }

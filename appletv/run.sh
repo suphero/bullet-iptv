@@ -12,8 +12,10 @@ install) xcrun simctl install "$SIM" DerivedData/Build/Products/Release-appletvs
 try) mkdir -p "${3:-build/try}"
     TEST_RUNNER_TRY="$2" TEST_RUNNER_TRY_OUT="$(cd "${3:-build/try}" && pwd)" TEST_RUNNER_TRY_ARGS="${ARGS:-}" \
         $X -configuration Release -destination "platform=tvOS Simulator,id=$SIM" -derivedDataPath DerivedData CODE_SIGN_IDENTITY=- test-without-building;;
-upload) set -a; . ../phone/store.env; set +a; lib device aarch64-apple-tvos; xcodegen generate -q
-    K="-allowProvisioningUpdates -authenticationKeyPath $ASC_KEY -authenticationKeyID $ASC_KID -authenticationKeyIssuerID $ASC_ISS"
-    $X -configuration Release -destination 'generic/platform=tvOS' -derivedDataPath DerivedData-store -archivePath build/store.xcarchive CURRENT_PROJECT_VERSION="$BUILD" $K archive
-    xcodebuild -exportArchive -archivePath build/store.xcarchive -exportOptionsPlist store.plist -exportPath build/store $K;;
+upload) . ../phone/store.env; lib device aarch64-apple-tvos; xcodegen generate -q; rm -rf build/store build/store.xcarchive
+    # Without a registered Apple TV there is no development profile: the archive stays unsigned and the export signs it.
+    $X -configuration Release -destination 'generic/platform=tvOS' -derivedDataPath DerivedData-store -archivePath build/store.xcarchive CURRENT_PROJECT_VERSION="${BUILD:?}" CODE_SIGNING_ALLOWED=NO archive
+    T=$(sed -nE 's/^ *DEVELOPMENT_TEAM *= *([A-Z0-9]+).*/\1/p' ../phone/ios/local.xcconfig); cp store.plist build/store.plist; plutil -insert teamID -string "$T" build/store.plist
+    xcodebuild -quiet -exportArchive -archivePath build/store.xcarchive -exportOptionsPlist build/store.plist -exportPath build/store
+    [ -n "${DRY:-}" ] || API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY") xcrun altool --upload-app -f build/store/BulletTV.ipa -t appletvos --apiKey "$ASC_KID" --apiIssuer "$ASC_ISS";;
 esac

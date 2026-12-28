@@ -78,7 +78,7 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
     private func listRows() -> [Row] {
         let h = Home.one, r = h.renewal!; var all: [Row] = []
         if h.list.asked != nil { all.append(Row(name: Said.say("this_list_is_much_shorter")) { h.askShorter() }) }
-        all.append(Row(name: Said.say("list_address"), value: Said.say(r.hasUrl ? "saved_and_kept_hidden_tap_to_change" : "paste_the_address_from_your_provider")) { h.askAddress() })
+        all.append(Row(name: Said.say("list_address"), value: Said.say(r.hasUrl ? "atv.saved" : "paste_the_address_from_your_provider")) { h.askAddress() })
         if r.hasUrl {
             all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
             func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }

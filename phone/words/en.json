@@ -419,5 +419,6 @@
   "atv.continue_cleared": "Clear the Continue row",
   "atv.recent_cleared": "Clear recent channels",
   "atv.remove_channel": "Remove from recent channels",
-  "atv.failed_help": "Press the middle button to try again"
+  "atv.failed_help": "Press the middle button to try again",
+  "atv.saved": "Saved and kept hidden"
 }
