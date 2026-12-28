@@ -49,6 +49,7 @@ class Own(context: Context, private val tell: (turn: Int, json: ByteArray) -> Un
         over.addView(subtitles, MATCH_PARENT, MATCH_PARENT)
         subtitles.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.DEFAULT_BOLD))
         subtitles.setApplyEmbeddedStyles(false)
+        for (v in listOf<View>(box, frame)) v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> subtitles.post(::settle) }
         surface.visibility = View.GONE
         player.onChange = { say(it) }
     }
@@ -107,11 +108,22 @@ class Own(context: Context, private val tell: (turn: Int, json: ByteArray) -> Un
 
     fun release() { main.removeCallbacks(clock); open = false; player.release() }
 
-    private fun size(n: Int) = subtitles.setFractionalTextSize(floatArrayOf(.045f, .058f, .075f)[n.coerceIn(0, 2)])
+    private var chosen = 1
+    private fun size(n: Int) { chosen = n.coerceIn(0, 2); settle() }
+
+    /** The subtitles stand on the picture, not on the black around it. A wide picture is small on an upright screen, so there the letters take more of it, as on the iPhone. */
+    private fun settle() {
+        subtitles.setFractionalTextSize(floatArrayOf(.045f, .058f, .075f)[chosen] * if (box.height > box.width) 1.55f else 1f)
+        val x = maxOf(frame.left, 0); val y = maxOf(frame.top, 0); val w = minOf(frame.right, box.width) - x; val h = minOf(frame.bottom, box.height) - y
+        if (w <= 0 || h <= 0) return
+        val now = subtitles.layoutParams as FrameLayout.LayoutParams
+        if (now.width == w && now.height == h && now.leftMargin == box.left + x && now.topMargin == box.top + y) return
+        subtitles.layoutParams = FrameLayout.LayoutParams(w, h).apply { leftMargin = box.left + x; topMargin = box.top + y }
+    }
 
     private fun place(o: JSONObject) {
         fun px(k: String) = (o.getDouble(k) * density).toInt()
-        for (v in listOf<View>(box, subtitles)) v.layoutParams =
+        box.layoutParams =
             if (o.optInt("full") == 1) FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)
             else FrameLayout.LayoutParams(px("w"), px("h")).apply { leftMargin = px("x"); topMargin = px("y") }
     }
