@@ -6,7 +6,7 @@ APP=ev.iptv.app; SDK=$HOME/Library/Android/sdk; ADB=$SDK/platform-tools/adb
 export ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358
 LIST=${LIST:-$(ls ../*.m3u | head -1)}
 what=$1 on=$2
-case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos;; sim) D=$SIM; T=sim; SDKN=iphonesimulator;; esac
+case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos; APP=com.bulletiptv.app;; sim) D=$SIM; T=sim; SDKN=iphonesimulator; APP=com.bulletiptv.app;; esac
 MAC=macos/DerivedData/Build/Products/Release/BulletIPTV.app
 [ $what = build ] && python3 -I ../tools/words.py
 case $what:$on in
@@ -28,6 +28,13 @@ build:mac)
     python3 -I ../tools/macplatform.py macos/lib/catalyst.a macos/lib/mac.a
     cd macos; xcodegen generate -q
     xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme BulletIPTV -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
+# TestFlight. The key's place, its id and its issuer come from store.env, which Git ignores; BUILD must grow with every upload.
+upload:ios)
+    . ./store.env; KEY=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY" -authenticationKeyID "$ASC_KID" -authenticationKeyIssuerID "$ASC_ISS")
+    mkdir -p ios/lib; blood build phoneapple --emit staticlib --target ios-arm64 -o ios/lib/device.a
+    cd ios; xcodegen generate -q; rm -rf build/store
+    xcodebuild -quiet -project Iptv.xcodeproj -clonedSourcePackagesDirPath vendor/packages -scheme Iptv -configuration Release -destination generic/platform=iOS -derivedDataPath DerivedData-store -archivePath build/store/Iptv.xcarchive CURRENT_PROJECT_VERSION="${BUILD:?}" "${KEY[@]}" archive
+    xcodebuild -quiet -exportArchive -archivePath build/store/Iptv.xcarchive -exportOptionsPlist store.plist -exportPath build/store "${KEY[@]}";;
 install:mac) rm -rf "/Applications/Bullet IPTV.app"; ditto $MAC "/Applications/Bullet IPTV.app";;
 push-list:mac) mkdir -p ~/"Library/Caches/Bullet IPTV"; cp "$LIST" ~/"Library/Caches/Bullet IPTV/list.m3u"; echo pushed;;
 launch:mac) open -n $MAC --args "${@:3}";;
