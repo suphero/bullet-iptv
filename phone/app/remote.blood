@@ -302,11 +302,11 @@ fn State.now_news(mut s: State) -> Option<str> {
         if s.now < since + LOST_MS { return .None }
     }
     // iOS may have started the app for one press: what the box plays is not known before it says so.
-    if s.told_now.is_empty() && !s.link.heard_state { return .None }
+    if s.told_now.is_empty() && !s.link.heard_state && !(s.keys_here && s.casting()) { return .None }
     let back = s.lost_at.is_some()
     s.lost_at = .None
     let x = s.link.state
-    let on = s.on_box() && x.phase != .Idle && x.phase != .Failed
+    let on = (s.on_box() || (s.keys_here && s.casting())) && x.phase != .Idle && x.phase != .Failed
     let phase = if x.phase == .Paused || x.phase == .Ended { "paused" } else { "playing" }
     let live: u32 = if x.live { 1 } else { 0 }
     let text = if on { "$phase\n$live\n${x.pos}\n${x.dur}\n${x.vol}\n${x.title.replace("\n", " ")}\n${x.sub.replace("\n", " ")}\n${x.key}" } else { "none" }

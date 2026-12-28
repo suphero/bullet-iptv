@@ -31,7 +31,7 @@ class RemoteService : Service() {
         super.onCreate()
         Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
         getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "TV'de oynayan", NotificationManager.IMPORTANCE_LOW))
+            .createNotificationChannel(NotificationChannel(CHANNEL, Said.say("the_tv_is_playing"), NotificationManager.IMPORTANCE_LOW))
         session = MediaSession(this, "tv").apply {
             setPlaybackToRemote(volume)
             setCallback(object : MediaSession.Callback() {

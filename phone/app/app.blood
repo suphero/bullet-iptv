@@ -106,6 +106,8 @@ pub struct State {
     mouse_y: f32 = 0.0
     /// In a window of the Mac.
     mac: bool = false
+    /// The buttons outside the app press this app's own keys, so they serve a Chromecast too. On an iPhone they speak to the box itself.
+    keys_here: bool = false
     /// The language of the screens, and the one the shell was last told.
     pub tongue: Tongue = Tongue {}
     told_tongue: str = ""
@@ -288,6 +290,13 @@ pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.Windo
         }
     }
     else if code == SCROLL_TEST && data.len() == 1 { s.drive.start(data[0], mut s.frames) }
+}
+
+/// An app whose buttons on the lock screen come back to it.
+pub fn State.with_keys() -> State {
+    let s = State.new()
+    s.keys_here = true
+    s
 }
 
 /// The Mac's window: how high its title bar is, which lies over the page.

@@ -40,7 +40,7 @@ pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge, Natives } {
 pub fn open(snapshot: [u8]) -> u64 {
     let _ = snapshot
     let surface = ui.android.Surface.new<phoneapp.Msg>(4096, .Dark)
-    std.hot.box_new<Root>(Root { screen: Screen { state: phoneapp.State.new(), entry: ui.android.Editor { action: .Done } }, surface: move surface })
+    std.hot.box_new<Root>(Root { screen: Screen { state: phoneapp.State.with_keys(), entry: ui.android.Editor { action: .Done } }, surface: move surface })
 }
 
 @export("blood_android_close")

@@ -197,3 +197,17 @@ test "a_mac_that_sleeps_ends_the_cast_and_keeps_the_place" {
     t.linked(text_event(LINK_SLEEP, 0, ""))
     assert !some_line(sent_out(mut t), "drop") && t.link.state.phase == .Playing
 }
+
+test "the_buttons_outside_the_app_show_a_film_on_the_chromecast" {
+    let s = film_on_cast(0)
+    assert s.now_news().is_none() || s.told_now == "none" // on an iPhone those buttons speak to the box itself
+    let t = film_on_cast(0)
+    t.keys_here = true
+    assert t.now_news() is .Some(x) && x.starts_with("playing\n0\n") && x.contains("Film 0")
+    assert t.now_news().is_none()
+    t.press("toggle")
+    assert some_line(sent_out(mut t), "\"PAUSE\"")
+    t.press("stop")
+    t.linked(text_event(LINK_SERVE, t.own.turn, "dropped"))
+    assert t.now_news() == .Some("none")
+}
