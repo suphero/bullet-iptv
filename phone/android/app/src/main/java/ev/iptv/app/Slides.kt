@@ -21,6 +21,8 @@ import kotlin.math.min
 /** Draws what a Chromecast shows while nothing plays: a film's poster and its name. */
 class Slides(private val context: Context) {
     private val line = Executors.newSingleThreadExecutor()
+    /** The app's logo and name. */
+    private val signature by lazy { context.assets.open("signature.png").use(BitmapFactory::decodeStream)!! }
     private val font by lazy { Typeface.createFromAsset(context.assets, "fonts/BricolageGrotesque-Bold.ttf") }
 
     /** [body] as in slides.blood. Returns at once. */
@@ -53,6 +55,7 @@ class Slides(private val context: Context) {
         c.translate(x, (H - name.height) / 2f)
         name.draw(c)
         c.restore()
+        c.drawBitmap(signature, W - 80f - signature.width, H - 60f - signature.height, null)
         val out = ByteArrayOutputStream()
         all.compress(Bitmap.CompressFormat.JPEG, 86, out)
         all.recycle()

@@ -5,7 +5,7 @@
 #include "desk.h"
 #include "shell.h"
 
-enum { W = 1920, H = 1080, LEFT = 160, PICTURE_W = 480, PICTURE_H = 720, SMALL_W = 128, SMALL_H = 72 };
+enum { W = 1920, H = 1080, LEFT = 160, PICTURE_W = 480, PICTURE_H = 720, SMALL_W = 128, SMALL_H = 72, SIGNATURE_W = 360, SIGNATURE_H = 72 };
 
 static CGContextRef canvas(int w, int h) {
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -113,6 +113,12 @@ NSData *slide_draw(NSData *file, NSString *title) {
     }
     const double w = W - LEFT - x;
     words(c, title, x, H / 2 + words(c, title, x, 0, w, NO) / 2, w, YES);
+    static NSData *signature;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ signature = [NSData dataWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"signature" ofType:@"png"]]; });
+    CGImageRef name = signature ? picture_open(signature, SIGNATURE_W) : NULL;
+    if (name) CGContextDrawImage(c, CGRectMake(W - 80 - SIGNATURE_W, 60, SIGNATURE_W, SIGNATURE_H), name);
+    CGImageRelease(name);
     CGImageRef all = CGBitmapContextCreateImage(c);
     CGContextRelease(c);
     if (!all) return nil;
