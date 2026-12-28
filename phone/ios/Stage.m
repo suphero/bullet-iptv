@@ -1,6 +1,7 @@
 #import "Stage.h"
 #import <AVFoundation/AVFoundation.h>
 #import "BloodViewController.h"
+#include "shell.h"
 
 @implementation VideoView
 + (Class)layerClass { return VideoLayer.class; }
@@ -73,6 +74,11 @@ void stage_watch(void (^left)(void (^)(void)), void (^back)(void), void (^quiet)
 static AVAudioPlayer *silence;
 static BOOL awake;
 static uint32_t rests;
+
+/// While this phone feeds a TV, what the TV says goes on being heard behind a locked screen: the next picture and the
+/// next episode depend on it. Everything else waits for the screen.
+bool app_behind(int32_t code);
+bool app_behind(int32_t code) { return awake && code == APP_LINK; }
 
 static NSData *second_of_silence(void) {
     const uint32_t rate = 8000, bytes = rate * 2, riff = 36 + bytes, sixteen = 16;
