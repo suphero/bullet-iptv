@@ -34,7 +34,8 @@ upload:ios)
     mkdir -p ios/lib; blood build phoneapple --emit staticlib --target ios-arm64 -o ios/lib/device.a
     cd ios; xcodegen generate -q; rm -rf build/store
     xcodebuild -quiet -project Iptv.xcodeproj -clonedSourcePackagesDirPath vendor/packages -scheme Iptv -configuration Release -destination generic/platform=iOS -derivedDataPath DerivedData-store -archivePath build/store/Iptv.xcarchive CURRENT_PROJECT_VERSION="${BUILD:?}" "${KEY[@]}" archive
-    xcodebuild -quiet -exportArchive -archivePath build/store/Iptv.xcarchive -exportOptionsPlist store.plist -exportPath build/store "${KEY[@]}";;
+    xcodebuild -quiet -exportArchive -archivePath build/store/Iptv.xcarchive -exportOptionsPlist store.plist -exportPath build/store
+    API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY") xcrun altool --upload-app -f build/store/Iptv.ipa -t ios --apiKey "$ASC_KID" --apiIssuer "$ASC_ISS";;
 install:mac) rm -rf "/Applications/Bullet IPTV.app"; ditto $MAC "/Applications/Bullet IPTV.app";;
 push-list:mac) mkdir -p ~/"Library/Caches/Bullet IPTV"; cp "$LIST" ~/"Library/Caches/Bullet IPTV/list.m3u"; echo pushed;;
 launch:mac) open -n $MAC --args "${@:3}";;

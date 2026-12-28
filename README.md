@@ -51,7 +51,7 @@ The files below contain device and account information, so they are not committe
 |---|---|
 | `phone/devices.env` | `PHONE`, `TABLET`, `SIM`, `EMU`, `BOX`: device identifiers |
 | `box/box.env` | `BOX`: the box's network address and port |
-| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios`, which packs the app for TestFlight |
+| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios`, which sends the app to TestFlight |
 | `phone/ios/local.xcconfig` | `DEVELOPMENT_TEAM`: Apple developer team |
 
 ```sh
