@@ -20,6 +20,15 @@ static NSString *own_dir(NSSearchPathDirectory which) {
 }
 NSString *keeper_caches(void) { return own_dir(NSCachesDirectory); }
 NSString *keeper_support(void) { return own_dir(NSApplicationSupportDirectory); }
+NSString *keeper_vault(NSString *what) {
+    NSString *owner = @"ev.iptv.app";
+#if TARGET_OS_OSX
+    // Two apps on one Mac see the same keychain: the store's keeps its secrets apart from those of the one built here.
+    NSString *id = NSBundle.mainBundle.bundleIdentifier;
+    if (![id isEqual:@"ev.iptv.mac"]) owner = id;
+#endif
+    return [NSString stringWithFormat:@"%@.%@", owner, what];
+}
 
 /// Numbers only: never a name or an address.
 void app_note(const uint8_t *line, size_t n) {
@@ -33,6 +42,9 @@ void app_note(const uint8_t *line, size_t n) {
     @synchronized(log) {
         [log writeData:[NSData dataWithBytes:line length:n]];
         [log writeData:[NSData dataWithBytes:"\n" length:1]];
+#if TARGET_OS_OSX && !defined APP_STORE
+        fprintf(stderr, "%.*s\n", (int)n, line); // nobody but the app may read a sandboxed one's folder
+#endif
     }
 }
 void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, strlen(line.UTF8String)); }

@@ -6,6 +6,8 @@
 void note(NSString *line);
 NSString *keeper_caches(void);
 NSString *keeper_support(void);
+/// The name under which a secret lies in the keychain.
+NSString *keeper_vault(NSString *what);
 /// Opens the list in use, takes in one that was put beside it, and hands it to the screen. In the background; both blocks come on the main thread.
 void keeper_open(void (^tell)(int code, NSData *data), void (^done)(void));
 /// Judges a file and uses it when it is good; the file is removed.

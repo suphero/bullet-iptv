@@ -38,7 +38,7 @@ static void start_ticks(void) {
 // The vault
 
 static NSMutableDictionary *vault_query(void) {
-    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: @"ev.iptv.app.box", (__bridge id)kSecAttrAccount: @"box" } mutableCopy];
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(@"box"), (__bridge id)kSecAttrAccount: @"box" } mutableCopy];
 }
 static void vault_put(NSData *box) {
     SecItemDelete((__bridge CFDictionaryRef)vault_query());

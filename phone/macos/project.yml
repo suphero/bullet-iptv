@@ -30,13 +30,15 @@ targets:
       - ../assets/fonts
       - ../assets/signature.png
       - Assets.xcassets
+      - ../ios/PrivacyInfo.xcprivacy
       - texts
     info:
       path: Info.plist
       properties:
         CFBundleDisplayName: Bullet IPTV
         CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "3"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false # only the TLS of the system and of the video library
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, tr]
         ATSApplicationFontsPath: .
@@ -48,7 +50,13 @@ targets:
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: ev.iptv.mac
+        PRODUCT_BUNDLE_IDENTIFIER: "$(MAC_ID)"
+        MAC_ID: ev.iptv.mac # the store's: see run.sh
+        MAC_RIGHTS: ""
+        MAC_DEFS: ""
+        CURRENT_PROJECT_VERSION: "3"
+        CODE_SIGN_ENTITLEMENTS: "$(MAC_RIGHTS)"
+        GCC_PREPROCESSOR_DEFINITIONS: ["$(inherited)", "$(MAC_DEFS)"]
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # For this Mac only: no entry in the Apple account, no store. Signed by the same person each time, or the
         # keychain would ask again after every new version.

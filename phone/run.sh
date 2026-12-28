@@ -8,6 +8,7 @@ LIST=${LIST:-$(ls ../*.m3u | head -1)}
 what=$1 on=$2
 case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos; APP=com.bulletiptv.app;; sim) D=$SIM; T=sim; SDKN=iphonesimulator; APP=com.bulletiptv.app;; esac
 MAC=macos/DerivedData/Build/Products/Release/BulletIPTV.app
+[ $on != macstore ] || MAC=macos/DerivedData-try/Build/Products/Release/BulletIPTV.app
 [ $what = build ] && python3 -I ../tools/words.py
 case $what:$on in
 build:android|build:emu)
@@ -23,12 +24,21 @@ build:ios|build:sim)
     cd ios; xcodegen generate -q
     xcodebuild -quiet -project Iptv.xcodeproj -clonedSourcePackagesDirPath vendor/packages -scheme Iptv -configuration Release -destination "$dest" \
         -derivedDataPath DerivedData-$on -allowProvisioningUpdates build;;
-build:mac)
+build:mac|build:macstore|upload:mac)
     # Blood's own macos target would bring its window shell along; see tools/macplatform.py.
     mkdir -p macos/lib; blood build phoneapple --emit staticlib --target maccatalyst-arm64 -o macos/lib/catalyst.a
     python3 -I ../tools/macplatform.py macos/lib/catalyst.a macos/lib/mac.a
-    cd macos; xcodegen generate -q
-    xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme BulletIPTV -configuration Release -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
+    [ $1 = build ] || . ./store.env; cd macos; xcodegen generate -q
+    X="xcodebuild -quiet -project IptvMac.xcodeproj -clonedSourcePackagesDirPath ../ios/vendor/packages -scheme BulletIPTV -configuration Release"
+    STORE="MAC_ID=com.bulletiptv.app MAC_RIGHTS=Store.entitlements"
+    case $1:$on in
+    build:mac) $X -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
+    build:macstore) $X -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData-try $STORE build;; # as in the store, but it still takes the words for measuring
+    upload:mac) rm -rf build/store
+        $X -destination generic/platform=macOS -derivedDataPath DerivedData-store -archivePath build/store/BulletIPTV.xcarchive $STORE MAC_DEFS=APP_STORE CURRENT_PROJECT_VERSION="${BUILD:?}" archive
+        xcodebuild -quiet -exportArchive -archivePath build/store/BulletIPTV.xcarchive -exportOptionsPlist store.plist -exportPath build/store
+        [ -n "${DRY:-}" ] || API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY") xcrun altool --upload-app -f build/store/BulletIPTV.pkg -t macos --apiKey "$ASC_KID" --apiIssuer "$ASC_ISS";;
+    esac;;
 # TestFlight. The key's place, its id and its issuer come from store.env, which Git ignores; BUILD must grow with every upload.
 upload:ios)
     . ./store.env; KEY=(-allowProvisioningUpdates -authenticationKeyPath "$ASC_KEY" -authenticationKeyID "$ASC_KID" -authenticationKeyIssuerID "$ASC_ISS")
@@ -39,7 +49,7 @@ upload:ios)
     API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY") xcrun altool --upload-app -f build/store/Iptv.ipa -t ios --apiKey "$ASC_KID" --apiIssuer "$ASC_ISS";;
 install:mac) rm -rf "/Applications/Bullet IPTV.app"; ditto $MAC "/Applications/Bullet IPTV.app";;
 push-list:mac) mkdir -p ~/"Library/Caches/Bullet IPTV"; cp "$LIST" ~/"Library/Caches/Bullet IPTV/list.m3u"; echo pushed;;
-launch:mac) open -n $MAC --args "${@:3}";;
+launch:mac|launch:macstore) open -n $MAC --args "${@:3}";;
 log:mac) cat ~/"Library/Caches/Bullet IPTV/app.log";;
 install:android|install:emu) $ADB -s $D install -r android/app/build/outputs/apk/release/app-release.apk | tail -1;;
 install:ios) xcrun devicectl -q device install app --device $D ios/DerivedData-ios/Build/Products/Release-iphoneos/Iptv.app;;

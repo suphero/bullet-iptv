@@ -73,6 +73,8 @@ static NSString *after(NSString *word) {
 
 /// The same words as on the iPhone, for measuring: tab N [type WORDS], scroll 0|1|2.
 static void measure(void) {
+#ifndef APP_STORE
+    if (after(@"address")) link_list([@"address\n" stringByAppendingString:after(@"address")]);
     if (after(@"tab")) {
         NSArray<NSString *> *all = NSProcessInfo.processInfo.arguments;
         const uint8_t n[2] = { (uint8_t)after(@"tab").intValue, [all containsObject:@"first"] ? 1 : [all containsObject:@"devices"] ? 2 : 0 };
@@ -99,6 +101,7 @@ static void measure(void) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 11 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ note([NSString stringWithFormat:@"APP memory kb=%llu", memory()]); });
         });
     }
+#endif
 }
 
 /// Counts from the top, as Blood's page does.

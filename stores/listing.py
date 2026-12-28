@@ -155,15 +155,38 @@ To try it, please use our demo list. It holds open films of the Blender Foundati
 
 The app does not record, save or convert streams into files. Source code: {URL}'''
 
+MAC_EN = dict(
+    keywords='m3u,playlist,player,stream,m3u8,live tv,video,series,films,hls,cast,channels',
+    promo='Opens lists with a hundred thousand entries in about a second, on your Mac.',
+    text=EN['text'].replace('• Smooth scrolling, posters that arrive before you do', '• Smooth scrolling, and everything within reach of the keyboard')
+        .replace('• Send what you watch to a Chromecast; your phone becomes the remote control\n• Pair with Bullet IPTV on your TV by scanning a code: list, favourites and places are shared', '• Send what you watch to a Chromecast; your Mac becomes the remote control\n• Pair with Bullet IPTV on your TV through your phone: list, favourites and places are shared'))
+MAC_TR = dict(
+    keywords='m3u,liste,oynatıcı,yayın,m3u8,canlı tv,video,dizi,film,hls,player,kanal',
+    promo='Yüz bin kayıtlık listeyi Mac\'inde yaklaşık bir saniyede açar.',
+    text=TR['text'].replace('• Akıcı kaydırma, hızla gelen afişler', '• Akıcı kaydırma, klavyeyle tam kullanım')
+        .replace('telefonun kumanda olsun\n• TV\'ndeki Bullet IPTV ile kod okutarak eşleş:', 'Mac\'in kumanda olsun\n• TV\'ndeki Bullet IPTV ile telefonun üzerinden eşleş:'))
+
+MAC_REVIEW = f'''Bullet IPTV is a player for M3U lists that people bring themselves. It contains no channels, films or lists, has no account, and offers no purchases.
+
+To try it, please use our demo list. It holds open films of the Blender Foundation (Creative Commons Attribution, credits: {URL}/tree/main/demo) and two public test streams:
+{DEMO}
+
+1. On the first screen choose "Enter the list address" and enter the address above.
+2. Open any poster and press Play. The films come from archive.org, so the first picture may take some seconds.
+
+Why the sandbox rights are needed. Outgoing connections: the list, the posters and the streams. Incoming connections: while a film is sent to a Chromecast, the Chromecast reads it from the Mac. Files chosen by the user, read only: a list can also be opened from a file.
+
+The app does not record, save or convert streams into files. Source code: {URL}'''
+
 if __name__ == '__main__':
     bad = 0
     for l, d in (('en', EN), ('tr', TR)):
         for k, most in dict(name=30, subtitle=30, short=80, keywords=100, promo=170, text=4000, news=500).items():
             n = len(d[k]); bad += n > most
             print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
-    for l, d in (('atv en', ATV_EN), ('atv tr', ATV_TR)):
+    for l, d in (('atv en', ATV_EN), ('atv tr', ATV_TR), ('mac en', MAC_EN), ('mac tr', MAC_TR)):
         for k, most in dict(keywords=100, promo=170, text=4000).items():
             n = len(d[k]); bad += n > most
             print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
-    for r in REVIEW, ATV_REVIEW: print('review', len(r), 'of 4000'); bad += len(r) > 4000
+    for r in REVIEW, ATV_REVIEW, MAC_REVIEW: print('review', len(r), 'of 4000'); bad += len(r) > 4000
     raise SystemExit(bad)

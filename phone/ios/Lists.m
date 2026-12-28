@@ -3,6 +3,7 @@
 #import <Security/Security.h>
 #import "list_store.h"
 #import "shell.h"
+#import "Keeper.h"
 
 // The address and the list hold the subscription: nothing of them is ever logged, and a reason is one word of ours.
 
@@ -27,7 +28,7 @@ void lists_tell_sha(void) {
 // The address in the keychain
 
 static NSMutableDictionary *address_query(void) {
-    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: @"ev.iptv.app.list", (__bridge id)kSecAttrAccount: @"address" } mutableCopy];
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(@"list"), (__bridge id)kSecAttrAccount: @"address" } mutableCopy];
 }
 static void address_put(NSData *a) {
     SecItemDelete((__bridge CFDictionaryRef)address_query());
