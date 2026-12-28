@@ -32,3 +32,6 @@ phone/macos/Info.plist
 phone/store.env
 tv/native/gen/
 box/app/src/main/jniLibs/
+appletv/lib/
+appletv/*.xcodeproj/
+appletv/Info.plist

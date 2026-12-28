@@ -1,0 +1,49 @@
+name: BulletTV
+options: { bundleIdPrefix: com.bulletiptv, deploymentTarget: { tvOS: "17.4" } }
+configFiles: { Debug: ../phone/ios/local.xcconfig, Release: ../phone/ios/local.xcconfig }
+packages:
+  MPVKit: { url: "https://github.com/mpvkit/MPVKit.git", exactVersion: 1.1.1 }
+settings:
+  base: { MARKETING_VERSION: "1.0", CURRENT_PROJECT_VERSION: "1", SWIFT_VERSION: "5.0", CODE_SIGN_STYLE: Automatic, TARGETED_DEVICE_FAMILY: "3", ARCHS: arm64 }
+targets:
+  BulletTV:
+    type: application
+    platform: tvOS
+    sources: [core, app, Assets.xcassets, ../phone/ios/PrivacyInfo.xcprivacy, ../phone/ios/Own.m, ../phone/ios/Own.h, { path: ../phone/words, type: folder }]
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Bullet IPTV
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        ITSAppUsesNonExemptEncryption: false # only the TLS of the system and of the video library
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: { UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: Main, UISceneDelegateClassName: "$(PRODUCT_MODULE_NAME).SceneDelegate" }] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.bulletiptv.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: Brand
+        SWIFT_OBJC_BRIDGING_HEADER: app/Bridge.h
+        GCC_C_LANGUAGE_STANDARD: c23
+        CLANG_ENABLE_OBJC_ARC: YES
+        ENABLE_DEBUG_DYLIB: NO
+        HEADER_SEARCH_PATHS: ["$(SRCROOT)/core", "$(SRCROOT)/app", "$(SRCROOT)/../phone/ios", "$(SRCROOT)/../phone/native"]
+        "OTHER_LDFLAGS[sdk=appletvos*]": ["$(SRCROOT)/lib/device.a"]
+        "OTHER_LDFLAGS[sdk=appletvsimulator*]": ["$(SRCROOT)/lib/sim.a"]
+    dependencies: [{ package: MPVKit, product: MPVKit }]
+  Remote: # presses the remote's buttons in the simulator, for trying the app: run.sh try
+    type: bundle.ui-testing
+    platform: tvOS
+    sources: [try]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: com.bulletiptv.app.try, GENERATE_INFOPLIST_FILE: YES } }
+    dependencies: [{ target: BulletTV }]
+schemes:
+  BulletTV:
+    build: { targets: { BulletTV: all, Remote: [test] } }
+    test: { config: Release, targets: [Remote] }

@@ -1,0 +1,124 @@
+import UIKit
+
+/// Everything there is, joined together. On the main thread.
+final class Home {
+    static let one = Home()
+    let house = House(Defaults(), now: clock), book = Book(), player = Mpv(), list: ListFile, session: Session
+    private(set) var renewal: Renewal!
+    private let fetch: Fetch
+    private(set) var size = UserDefaults.standard.object(forKey: "size") as? Int ?? 1
+    /// Pages that show the list or what is remembered.
+    var pages: [Weak] = []
+    final class Weak { weak var page: Page?; init(_ p: Page) { page = p } }
+
+    private init() {
+        list = ListFile(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("list"), Defaults())
+        session = Session(player, house, later: after)
+        var arrived: (ListFile.Outcome) -> Void = { _ in }
+        fetch = Fetch(list) { arrived($0) }
+        renewal = Renewal(Defaults(), vault: Vault(), now: clock, playing: { [unowned self] in session.status.item != nil }, missing: { [unowned self] in list.current == nil }, fetch: fetch.start)
+        arrived = { [unowned self] o in if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } }
+        player.news = session.heard
+        house.onChange = { [unowned self] in stir() }
+        book.onNews = { [unowned self] in house.arrivedNow($0) }
+        book.onChange = { [unowned self] in tell($0) }
+        renewal.onChange = { [unowned self] in tell(false, settingsOnly: true) }
+    }
+    func start() { read(); renewal.beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in renewal.beat() } }
+    func read() { book.read(list.current, house: house.json) }
+
+    /// What is remembered changes often while something plays; Blood hears of it once.
+    private var stirred: (() -> Void)?
+    private func stir() { stirred?(); stirred = after(150) { [self] in stirred = nil; book.house(house.json) } }
+    private func tell(_ newList: Bool, settingsOnly: Bool = false) { pages.removeAll { $0.page == nil }; for p in pages { if let p = p.page, !settingsOnly || p.isSettings { p.refresh(newList) } } }
+
+    // What the pages do
+
+    func play(_ rec: UInt32, from: Int? = nil) {
+        book.ask({ c in
+            let all = c.ask(.plays, rec), keys = c.text(.playKeys, rec).split(separator: "\n", omittingEmptySubsequences: false).map(String.init); var names: [UInt32: String] = [:]
+            var items: [Item] = [], at = 0
+            for n in 1..<max(1, all.count) {
+                guard n - 1 < keys.count, let x = c.card(all[n]), let u = c.address(x.url) else { continue }
+                if n - 1 == Int(all[0]) { at = items.count }
+                let g = names[x.group] ?? c.text(.group, x.group); names[x.group] = g
+                items.append(Item(key: keys[n - 1], title: x.title, sub: x.under(g), url: u, live: x.kind == .live))
+            }
+            return (items, at)
+        }) { [self] items, at in if !items.isEmpty { Watching.show(over: top); session.watch(items, at, from: from) } }
+    }
+    func mine(_ rec: UInt32, _ on: Bool) { book.ask({ c in on ? [c.text(.listKey, rec)] : c.text(.keptKeys, rec).split(separator: "\n").map(String.init) }) { [self] in house.mine($0, on) } }
+    func off(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.off($0) } }
+    func unseen(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.unseen($0) } }
+    func resize(_ s: Int) { size = s; UserDefaults.standard.set(s, forKey: "size"); player.size(s) }
+
+    var top: UIViewController { var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController ?? UIViewController(); while let p = v.presentedViewController { v = p }; return v }
+    func askAddress() {
+        let a = UIAlertController(title: Said.say("list_address"), message: Said.say("atv.type_help"), preferredStyle: .alert)
+        func save(_ t: String) { if !t.isEmpty, !renewal.set(t, every: renewal.every) { say(Said.say("the_address_must_begin_with_http_or")) } }
+        a.addTextField { f in
+            f.placeholder = "https://"; f.keyboardType = .URL; f.textContentType = .URL; f.autocorrectionType = .no; f.autocapitalizationType = .none
+            // The keyboard's own key saves as well: with a remote, the way from it to the button is long.
+            f.addAction(UIAction { [weak a, weak f] _ in let t = f?.text ?? ""; a?.presentingViewController?.dismiss(animated: true) { save(t) } }, for: .primaryActionTriggered)
+        }
+        a.addAction(UIAlertAction(title: Said.say("save"), style: .default) { [unowned a] _ in save(a.textFields?.first?.text ?? "") })
+        a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); top.present(a, animated: true)
+    }
+    func say(_ text: String) { let a = UIAlertController(title: text, message: nil, preferredStyle: .alert); a.addAction(UIAlertAction(title: Said.say("close"), style: .cancel)); top.present(a, animated: true) }
+    /// A list that became much shorter may have been cut; a person decides.
+    func askShorter() {
+        guard let n = list.asked, session.status.item == nil else { return }
+        let a = UIAlertController(title: Said.say("this_list_is_much_shorter"), message: Said.say("new_list_is_shorter", "\(n)", "\(list.count)"), preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: Said.say("use_the_new_list"), style: .default) { [self] _ in if list.accept() { read() } })
+        a.addAction(UIAlertAction(title: Said.say("keep_the_old_one"), style: .cancel) { [self] _ in list.discard(); tell(false) }); top.present(a, animated: true)
+    }
+}
+extension Card {
+    var episode: String { number.map { own.isEmpty ? Said.say("episode_n", "\($0)") : "\($0). \(own)" } ?? (own.isEmpty ? title : own) }
+    /// The second line while it plays, in the words of the phones.
+    func under(_ group: String) -> String { kind != .show ? group : season > 0 ? Said.say("season_and", "\(season)", episode) : episode }
+}
+
+/// A page hears when the list or what is remembered is another than before.
+class Page: UIViewController {
+    var isSettings: Bool { false }
+    func refresh(_ newList: Bool) {}
+    func settled() {}
+    override func viewDidLoad() { super.viewDidLoad(); view.backgroundColor = Look.ground; Home.one.pages.append(Home.Weak(self)); refresh(true) }
+}
+
+@main final class AppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool { true }
+}
+final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let s = s as? UIWindowScene else { return }
+        let w = UIWindow(windowScene: s); w.overrideUserInterfaceStyle = .dark; w.tintColor = Look.amber; w.backgroundColor = Look.ground; window = w
+        w.rootViewController = Tabs(); w.makeKeyAndVisible(); Home.one.start()
+    }
+    func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left() }
+    func sceneWillEnterForeground(_ s: UIScene) { Home.one.renewal.beat() }
+}
+
+final class Tabs: UITabBarController {
+    override func viewDidLoad() { super.viewDidLoad(); view.backgroundColor = Look.ground; speak() }
+    /// The app begins on its page, not on the tabs.
+    private var begun = false
+    override var preferredFocusEnvironments: [UIFocusEnvironment] { if !begun, let v = selectedViewController { return [v] }; return super.preferredFocusEnvironments }
+    override func didUpdateFocus(in x: UIFocusUpdateContext, with a: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: x, with: a)
+        guard let v = x.nextFocusedView else { return }
+        if x.previouslyFocusedView != nil || selectedViewController.map({ v.isDescendant(of: $0.view) }) == true { begun = true }
+    }
+    /// A page has something to show now; until then the focus could only be on the tabs.
+    func ready() { if !begun { setNeedsFocusUpdate(); updateFocusIfNeeded() } }
+    /// Makes the pages, again when another language is chosen.
+    func speak(_ at: Int = 0) {
+        let search = UISearchController(searchResultsController: Found()); search.searchResultsUpdater = search.searchResultsController as? Found
+        search.searchBar.placeholder = Said.say("search_films_shows_or_channels")
+        let all: [(String, UIViewController)] = [("home", Front()), ("live", Groups(.live)), ("tab_films", Groups(.film)), ("tab_shows", Groups(.show)), ("search", UINavigationController(rootViewController: UISearchContainerViewController(searchController: search))), ("settings", UINavigationController(rootViewController: Settings()))]
+        for (k, v) in all { v.tabBarItem = UITabBarItem(title: Said.say(k), image: nil, tag: 0); v.tabBarItem.accessibilityIdentifier = k }
+        setViewControllers(all.map(\.1), animated: false); selectedIndex = at
+    }
+}

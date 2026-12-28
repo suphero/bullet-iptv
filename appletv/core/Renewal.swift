@@ -1,0 +1,63 @@
+import Foundation
+
+/// When the list is fetched from its address again. On the main thread. The address holds the subscription: it stays in the
+/// vault, is never shown again, and no reason ever quotes it.
+final class Renewal {
+    private struct State: Codable { var every = 24; var last: Int64 = 0, tried: Int64 = 0; var why = "" }
+    static let choices = [12, 24, 168, 0]
+    private let kept: Kept, vault: Kept, now: () -> Int64, playing: () -> Bool, missing: () -> Bool
+    /// Fetches, then says why it did not work, or nil. Returns what stops it.
+    private let fetch: (String, @escaping (String?) -> Void) -> () -> Void
+    private var s = State(), url: String, stop: (() -> Void)?, wanted = false
+    var onChange: () -> Void = {}
+
+    init(_ kept: Kept, vault: Kept, now: @escaping () -> Int64, playing: @escaping () -> Bool, missing: @escaping () -> Bool, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
+        self.kept = kept; self.vault = vault; self.now = now; self.playing = playing; self.missing = missing; self.fetch = fetch
+        url = vault.read("address")
+        if let o = try? JSONDecoder().decode(State.self, from: Data(kept.read("renewal").utf8)) { s = o }
+    }
+    var hasUrl: Bool { !url.isEmpty }
+    var busy: Bool { stop != nil }
+    var every: Int { s.every }
+    /// When it last worked.
+    var last: Int64 { s.last }
+    var why: String { s.why }
+
+    /// False when it is no address.
+    func set(_ address: String, every: Int) -> Bool {
+        let a = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard Self.good(a) else { return false }
+        url = a; vault.write("address", a); s = State(every: every); wanted = true; save(); beat()
+        return true
+    }
+    func each(_ hours: Int) { s.every = hours; save(); beat() }
+    func forget() { url = ""; vault.write("address", ""); s.why = ""; wanted = false; stop?(); save() }
+    /// False while something plays: the subscription may have one connection only.
+    func refresh() -> Bool { if playing() { return false }; wanted = true; beat(); return true }
+
+    /// Every few minutes, and whenever playing began or ended.
+    func beat() {
+        if playing() { stop?(); return }
+        guard hasUrl, !busy else { return }
+        let hour: Int64 = 3_600_000, t = now()
+        func since(_ then: Int64) -> Int64 { then == 0 || then > t ? .max : t - then } // a clock that jumped back must not put it off for years
+        let due = missing() || s.every > 0 && since(s.last) >= Int64(s.every) * hour
+        guard wanted || due && since(s.tried) >= hour else { return }
+        wanted = false; s.tried = t; let asked = url
+        stop = {}
+        let cancel = fetch(url) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }
+        if stop != nil { stop = cancel }
+        save()
+    }
+    private func ended(_ why: String?, _ asked: String) {
+        if asked != url { wanted = hasUrl } // another address was given meanwhile
+        else if why == nil { s.last = now(); s.why = "" }
+        else if why == "stopped" || playing() { wanted = true } // for the picture's sake
+        else { s.why = why! }
+        save(); if wanted { beat() }
+    }
+    private func save() { if let d = try? JSONEncoder().encode(s) { kept.write("renewal", String(decoding: d, as: UTF8.self)) }; onChange() }
+
+    static func link(_ a: String) -> URL? { URL(string: a) ?? URL(string: a.replacingOccurrences(of: "|", with: "%7C").replacingOccurrences(of: " ", with: "%20")) }
+    private static func good(_ a: String) -> Bool { guard a.count <= 2000, let u = link(a), let s = u.scheme?.lowercased() else { return false }; return (s == "http" || s == "https") && !(u.host ?? "").isEmpty }
+}

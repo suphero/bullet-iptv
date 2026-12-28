@@ -1,0 +1,68 @@
+import Foundation
+
+enum Kind: UInt32 { case live, film, show }
+
+/// An entry as the screens show it. `own` is what an episode's name says besides its number; `number` is nil without one; places are in seconds.
+struct Card {
+    let rec: UInt32, kind: Kind, group: UInt32, title: String, own: String, url: Range<UInt64>, logo: Range<UInt64>
+    let season: Int, number: Int?, episodes, year, pos, dur: Int, done, mine: Bool
+    var begun: Bool { kind != .live && pos >= 60 && dur > 0 && !done }
+}
+
+/// The list part written in Blood. Entries cross as their number in the list; a series is meant by one of its episodes. On one thread only.
+final class Core {
+    /// Numbered as in tv/lib.blood.
+    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase }
+    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing }
+    private let h: UInt64
+    private var file: FileHandle?
+    private var numbers = [UInt32](repeating: 0, count: 4096), bytes = [UInt8](repeating: 0, count: 4096)
+    /// Blood gave up; nothing more can be asked.
+    var broken: Bool { blood_last_trap_code() != 0 }
+
+    init() { _ = blood_thread_enter(); h = tv_open() }
+
+    /// Gives it a whole file, piece by piece. False: it could not be read.
+    func read(_ from: URL, house: String) -> Bool {
+        guard let d = try? Data(contentsOf: from, options: .alwaysMapped), let f = try? FileHandle(forReadingFrom: from) else { return false }
+        let piece = 4 << 20
+        d.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
+            let p = b.bindMemory(to: UInt8.self); var at = 0, size = piece
+            while !broken {
+                let n = min(size, p.count - at), last = at + n == p.count
+                let used = Int(tv_feed(h, p.baseAddress.map { $0 + at }, n, last))
+                if last { break }
+                at += used; size = used == 0 ? size * 2 : piece // a line longer than a piece
+            }
+        }
+        file = f
+        _ = self.house(house) // what is remembered may be damaged; the list is still good
+        return !broken
+    }
+    func house(_ json: String) -> Bool { var j = json; return j.withUTF8 { tv_house(h, $0.baseAddress, $0.count) } && !broken }
+
+    func ask(_ what: Ask, _ a: UInt32 = 0, _ b: UInt32 = 0, _ text: String = "") -> [UInt32] {
+        var t = text
+        return t.withUTF8 { s in
+            var n = Int(tv_ask(h, what.rawValue, a, b, s.baseAddress, s.count, &numbers, numbers.count))
+            if n > numbers.count { numbers = [UInt32](repeating: 0, count: n); n = min(n, Int(tv_ask(h, what.rawValue, a, b, s.baseAddress, s.count, &numbers, numbers.count))) }
+            return Array(numbers[0..<n])
+        }
+    }
+    func text(_ what: Text, _ id: UInt32 = 0) -> String {
+        var n = Int(tv_text(h, what.rawValue, id, &bytes, bytes.count))
+        if n > bytes.count { bytes = [UInt8](repeating: 0, count: n); n = min(n, Int(tv_text(h, what.rawValue, id, &bytes, bytes.count))) }
+        return String(decoding: bytes[0..<n], as: UTF8.self)
+    }
+    func card(_ rec: UInt32) -> Card? {
+        let a = ask(.about, rec); guard a.count >= 14, let kind = Kind(rawValue: a[0]) else { return nil }
+        func range(_ i: Int) -> Range<UInt64> { UInt64(a[i])..<UInt64(a[i]) + UInt64(a[i + 1]) }
+        return Card(rec: rec, kind: kind, group: a[1], title: text(.title, rec), own: kind == .show ? text(.episode, rec) : "", url: range(2), logo: range(4),
+                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1)
+    }
+    /// A piece of the list file. The addresses hold the subscription: they are never logged.
+    func address(_ r: Range<UInt64>) -> String? {
+        guard let file, (1...8000).contains(r.count), (try? file.seek(toOffset: r.lowerBound)) != nil, let d = try? file.read(upToCount: r.count), d.count == r.count else { return nil }
+        return String(decoding: d, as: UTF8.self)
+    }
+}

@@ -375,5 +375,13 @@
   "licences_about": "GPL 3.0 ile özgür yazılım",
   "slides_on_the_tv": "TV'de slayt",
   "slides_are_on": "Açık: Chromecast'te ana sayfadaki filmler görünür",
-  "slides_are_off": "Kapalı: Chromecast kendi ekranını gösterir"
+  "slides_are_off": "Kapalı: Chromecast kendi ekranını gösterir",
+  "atv.no_list": "Bullet IPTV kendi yayıncının kanallarını oynatır. Başlamak için listenin adresini ekle.",
+  "atv.type_help": "Yayıncının verdiği .m3u adresini yaz. Yakındaki iPhone'undan yapıştırabilirsin. Şifreli saklanır ve bir daha gösterilmez.",
+  "atv.no_network": "Apple TV'nin internet bağlantısı yok",
+  "atv.unsupported": "Apple TV bu biçimi oynatamıyor",
+  "atv.continue_cleared": "Devam et sırasını temizle",
+  "atv.recent_cleared": "Son izlenen kanalları temizle",
+  "atv.remove_channel": "Son izlenenlerden çıkar",
+  "atv.failed_help": "Yeniden denemek için ortadaki düğmeye bas"
 }

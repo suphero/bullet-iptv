@@ -65,3 +65,37 @@ png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div
 
 # What a Chromecast's pictures are signed with
 png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:flex-end;gap:0;height:72px;color:{INK};font:700 40px B;white-space:nowrap}}</style><div>{svg(104)}Bullet IPTV</div>', 360, 72, 'phone/assets/signature.png', clear=True)
+
+# The Apple TV: an icon of two layers that move against each other, and the pictures above the row of apps.
+tv = pathlib.Path('appletv/Assets.xcassets'); brand = tv / 'Brand.brandassets'
+
+
+def mark(h, w=None):
+    """The logo alone, h high, in the middle of a see-through picture."""
+    return f'<div style="width:{w or h}px;height:{h}px;display:flex;align-items:center;justify-content:center">{svg(h)}</div>'
+
+
+def contents(d, o): write(d / 'Contents.json', json.dumps({**o, **info}, indent=2) + '\n')
+
+
+def stack(name, w, h, scales):
+    d = brand / f'{name}.imagestack'
+    contents(d, {'layers': [{'filename': 'Front.imagestacklayer'}, {'filename': 'Back.imagestacklayer'}]})
+    for layer in ('Front', 'Back'):
+        contents(d / f'{layer}.imagestacklayer', {}); c = d / f'{layer}.imagestacklayer/Content.imageset'
+        contents(c, {'images': [{'filename': f'{s}.png', 'idiom': 'tv', 'scale': f'{s}x'} for s in scales]})
+        for s in scales:
+            if layer == 'Front': png(mark(h * s, w * s), w * s, h * s, c / f'{s}.png', True)
+            else: png(f'<div style="width:{w * s}px;height:{h * s}px;background:linear-gradient(160deg,#1c3644,{GROUND} 70%)"></div>', w * s, h * s, c / f'{s}.png')
+
+
+def shelf(name, w):
+    d = brand / f'{name}.imageset'; contents(d, {'images': [{'filename': f'{s}.png', 'idiom': 'tv', 'scale': f'{s}x'} for s in (1, 2)]})
+    for s in (1, 2):
+        png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{width:{w * s}px;height:{720 * s}px;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1c3644,{GROUND} 70%);font:700 {120 * s}px B;color:#fff}}svg{{margin-right:{-20 * s}px}}</style><div>{svg(420 * s)}Bullet IPTV</div>', w * s, 720 * s, d / f'{s}.png')
+
+
+stack('Icon', 400, 240, (1, 2)); stack('Store', 1280, 768, (1,)); shelf('Shelf', 1920); shelf('Wide', 2320)
+contents(brand, {'assets': [{'filename': 'Store.imagestack', 'idiom': 'tv', 'role': 'primary-app-icon', 'size': '1280x768'}, {'filename': 'Icon.imagestack', 'idiom': 'tv', 'role': 'primary-app-icon', 'size': '400x240'},
+                            {'filename': 'Wide.imageset', 'idiom': 'tv', 'role': 'top-shelf-image-wide', 'size': '2320x720'}, {'filename': 'Shelf.imageset', 'idiom': 'tv', 'role': 'top-shelf-image', 'size': '1920x720'}]})
+png(mark(400), 400, 400, tv / 'Mark.imageset/mark.png', True); contents(tv / 'Mark.imageset', {'images': [{'filename': 'mark.png', 'idiom': 'tv', 'scale': '1x'}]}); contents(tv, {})

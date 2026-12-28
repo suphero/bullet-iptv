@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 389] = [
+const WORD_KEYS: [str; 397] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -13,6 +13,14 @@ const WORD_KEYS: [str; 389] = [
     "all_episodes",
     "all_groups_are_hidden",
     "app_language",
+    "atv.continue_cleared",
+    "atv.failed_help",
+    "atv.no_list",
+    "atv.no_network",
+    "atv.recent_cleared",
+    "atv.remove_channel",
+    "atv.type_help",
+    "atv.unsupported",
     "back",
     "back_10_seconds",
     "box_refused_the_address",
@@ -395,7 +403,7 @@ const WORD_KEYS: [str; 389] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 389] = [
+const WORDS: [[str; 2]; 397] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -405,6 +413,14 @@ const WORDS: [[str; 2]; 389] = [
     ["Episodes", "Bölümler"],
     ["All groups are hidden", "Bütün gruplar gizli"],
     ["Language", "Dil"],
+    ["Clear the Continue row", "Devam et sırasını temizle"],
+    ["Press the middle button to try again", "Yeniden denemek için ortadaki düğmeye bas"],
+    ["Bullet IPTV plays the channels of your own provider. Add the address of your list to begin.", "Bullet IPTV kendi yayıncının kanallarını oynatır. Başlamak için listenin adresini ekle."],
+    ["The Apple TV has no internet connection", "Apple TV'nin internet bağlantısı yok"],
+    ["Clear recent channels", "Son izlenen kanalları temizle"],
+    ["Remove from recent channels", "Son izlenenlerden çıkar"],
+    ["Type the .m3u address from your provider. With an iPhone nearby you can paste it there. It is kept encrypted and not shown again.", "Yayıncının verdiği .m3u adresini yaz. Yakındaki iPhone'undan yapıştırabilirsin. Şifreli saklanır ve bir daha gösterilmez."],
+    ["The Apple TV cannot play this format", "Apple TV bu biçimi oynatamıyor"],
     ["Back", "Geri"],
     ["Back 10 seconds", "10 saniye geri"],
     ["The Mi Box did not accept this address.", "Mi Box bu adresi kabul etmedi."],

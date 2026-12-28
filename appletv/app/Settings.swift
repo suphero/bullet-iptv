@@ -1,0 +1,101 @@
+import UIKit
+
+struct Row { let name: String; var value = ""; var on = false; var act: () -> Void = {} }
+
+/// How the last download went, in one line.
+func lately() -> String {
+    let r = Home.one.renewal!
+    if r.busy { return Said.say("getting_the_list") }
+    switch r.why {
+    case "": break
+    case "refused": return Said.say("the_provider_refused_check_the_address")
+    case "not_found": return Said.say("there_is_no_list_at_this_address")
+    case "no_network": return Said.say("no_internet_connection")
+    case "unavailable": return Said.say("the_provider_does_not_answer_right_now")
+    case "not_a_list", "empty": return Said.say("the_address_did_not_give_a_channel")
+    case "too_big": return Said.say("the_list_is_larger_than_100_mb")
+    default: return Said.say("the_download_was_cut_off_it_will")
+    }
+    if r.last == 0 { return Said.say("not_refreshed_yet") }
+    let m = Int((clock() - r.last) / 60_000)
+    return Said.say("refreshed", m < 2 ? Said.say("just_now") : m < 60 ? Said.count("minutes_ago", m) : m < 48 * 60 ? Said.count("hours_ago", m / 60) : Said.count("days_ago", m / 1440))
+}
+
+/// Rows, and pages of rows behind them.
+class Settings: Page, UITableViewDataSource, UITableViewDelegate {
+    private let table = UITableView(frame: .zero, style: .grouped); private var rows: [Row] = []; private let head: String, make: (Settings) -> [Row]
+    init(_ head: String = "", _ make: @escaping (Settings) -> [Row] = { $0.root() }) { self.head = head; self.make = make; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isSettings: Bool { true }
+    private var groups: [[(name: String, hidden: Bool)]] = [[], [], []]
+
+    override func viewDidLoad() {
+        table.dataSource = self; table.delegate = self; table.rowHeight = 76; table.remembersLastFocusedIndexPath = true; table.register(UITableViewCell.self, forCellReuseIdentifier: "r"); table.backgroundColor = .clear
+        let t = Look.label(48, .bold); t.text = head; let g = view.safeAreaLayoutGuide
+        view.put(t, [t.topAnchor.constraint(equalTo: g.topAnchor), t.centerXAnchor.constraint(equalTo: view.centerXAnchor)])
+        view.put(table, [table.topAnchor.constraint(equalTo: head.isEmpty ? g.topAnchor : t.bottomAnchor, constant: 10), table.bottomAnchor.constraint(equalTo: view.bottomAnchor), table.centerXAnchor.constraint(equalTo: view.centerXAnchor), table.widthAnchor.constraint(equalToConstant: 1300)])
+        super.viewDidLoad()
+    }
+    override func refresh(_ newList: Bool) {
+        again()
+        Home.one.book.ask({ k in (0..<3).map { kind in k.ask(.allGroups, UInt32(kind)).map { (k.text(.group, $0), k.ask(.group, $0)[2] == 1) } } }) { [weak self] in self?.groups = $0.map { $0.map { (name: $0.0, hidden: $0.1) } }; self?.again() }
+    }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); refresh(false) }
+    /// Rows change in place, so that the focus stays where it is.
+    func again() {
+        let old = rows.count; rows = make(self)
+        if rows.count != old { table.reloadData() } else { for i in table.indexPathsForVisibleRows ?? [] { if let c = table.cellForRow(at: i) { fill(c, rows[i.row]) } } }
+    }
+    private func go(_ head: String, _ rows: @escaping (Settings) -> [Row]) { navigationController?.pushViewController(Settings(head, rows), animated: true) }
+    private func pick(_ name: String, _ on: Bool, _ act: @escaping () -> Void) -> Row { Row(name: name, on: on) { [weak self] in act(); self?.navigationController?.popViewController(animated: true) } }
+
+    private func root() -> [Row] {
+        let h = Home.one, sizes = ["small", "medium", "large"].map { Said.say($0) }
+        var all = [
+            Row(name: Said.say("app_language"), value: Said.all.first { $0.code == Said.lang }?.name ?? "") { [unowned self] in go(Said.say("app_language")) { s in Said.all.map { l in Row(name: l.name, on: l.code == Said.lang) { Said.speak(l.code); (s.tabBarController as? Tabs)?.speak(5) } } } },
+            Row(name: Said.say("subtitle_size"), value: sizes[h.size]) { [unowned self] in go(Said.say("subtitle_size")) { s in sizes.enumerated().map { i, n in s.pick(n, i == h.size) { h.resize(i) } } } },
+        ]
+        for (kind, k) in ["live_groups", "film_groups", "show_groups"].enumerated() where !groups[kind].isEmpty {
+            let hidden = groups[kind].filter(\.hidden).count
+            all.append(Row(name: Said.say(k), value: Said.say("shown_hidden", "\(groups[kind].count - hidden)", "\(hidden)")) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
+        }
+        all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
+        all.append(Row(name: Said.say("atv.continue_cleared")) { [unowned self] in sure { h.house.offAll() } })
+        all.append(Row(name: Said.say("atv.recent_cleared")) { [unowned self] in sure { h.house.unseen(nil) } })
+        all.append(Row(name: Said.say("privacy"), value: "github.com/suphero/bullet-iptv/PRIVACY.md")) // the Apple TV has no browser
+        all.append(Row(name: Said.say("licences"), value: "github.com/suphero/bullet-iptv"))
+        return all
+    }
+    private func sure(_ act: @escaping () -> Void) {
+        let a = UIAlertController(title: Said.say("clear_them_all"), message: nil, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: Said.say("clear_all"), style: .destructive) { _ in act() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
+    }
+    private func toggles(_ kind: Int) -> [Row] {
+        let g = groups[kind], any = g.contains { !$0.hidden }
+        func set(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
+        return g.isEmpty ? [] : [Row(name: Said.say(any ? "hide_all" : "show_all")) { set(Set(g.map(\.name)), any) }] + g.map { x in Row(name: x.name, on: !x.hidden) { set([x.name], !x.hidden) } }
+    }
+    private func listRows() -> [Row] {
+        let h = Home.one, r = h.renewal!; var all: [Row] = []
+        if h.list.asked != nil { all.append(Row(name: Said.say("this_list_is_much_shorter")) { h.askShorter() }) }
+        all.append(Row(name: Said.say("list_address"), value: Said.say(r.hasUrl ? "saved_and_kept_hidden_tap_to_change" : "paste_the_address_from_your_provider")) { h.askAddress() })
+        if r.hasUrl {
+            all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
+            func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }
+            all.append(Row(name: Said.say("how_often_to_refresh"), value: often(r.every)) { [unowned self] in go(Said.say("how_often_to_refresh")) { s in Renewal.choices.map { x in s.pick(often(x), x == r.every) { r.each(x) } } } })
+            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in
+                let a = UIAlertController(title: Said.say("forget_the_address"), message: Said.say("the_current_list_stays_and_is_not"), preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: Said.say("forget_the_address"), style: .destructive) { _ in r.forget() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
+            })
+        }
+        return all
+    }
+
+    func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { rows.count }
+    func tableView(_ t: UITableView, cellForRowAt i: IndexPath) -> UITableViewCell { let c = t.dequeueReusableCell(withIdentifier: "r", for: i); fill(c, rows[i.row]); return c }
+    private func fill(_ c: UITableViewCell, _ r: Row) {
+        var x = UIListContentConfiguration.valueCell(); x.text = r.name; x.secondaryText = r.value; x.textProperties.font = .systemFont(ofSize: 32); x.secondaryTextProperties.font = .systemFont(ofSize: 28); x.textProperties.numberOfLines = 1; x.secondaryTextProperties.numberOfLines = 1
+        c.contentConfiguration = x; c.accessoryType = r.on ? .checkmark : .none
+    }
+    func tableView(_ t: UITableView, didSelectRowAt i: IndexPath) { rows[i.row].act(); if view.window != nil { again() } }
+}

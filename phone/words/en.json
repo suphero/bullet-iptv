@@ -411,5 +411,13 @@
   "licences_about": "Free software under the GPL 3.0",
   "slides_on_the_tv": "Slides on the TV",
   "slides_are_on": "On: the Chromecast shows films from the home page",
-  "slides_are_off": "Off: the Chromecast shows its own screen"
+  "slides_are_off": "Off: the Chromecast shows its own screen",
+  "atv.no_list": "Bullet IPTV plays the channels of your own provider. Add the address of your list to begin.",
+  "atv.type_help": "Type the .m3u address from your provider. With an iPhone nearby you can paste it there. It is kept encrypted and not shown again.",
+  "atv.no_network": "The Apple TV has no internet connection",
+  "atv.unsupported": "The Apple TV cannot play this format",
+  "atv.continue_cleared": "Clear the Continue row",
+  "atv.recent_cleared": "Clear recent channels",
+  "atv.remove_channel": "Remove from recent channels",
+  "atv.failed_help": "Press the middle button to try again"
 }
