@@ -187,4 +187,18 @@ class RemoteTest {
         } while (m.optBoolean("more"))
         assertEquals(3, pages); assertEquals(2500, keys.size)
     }
+
+    @Test fun theTvsOwnKeysWalkTheListAndStopAtItsEnds() {
+        play("a", "b", live = true); fake.did.clear()
+        r.surf(-1); assertEquals(emptyList<String>(), fake.did)
+        r.surf(1); assertEquals("play b 0", fake.did.last()); r.surf(1); assertEquals("play b 0", fake.did.last())
+        assertEquals(1, r.at); assertEquals(listOf("Ta", "Tb"), r.watching.map { it.title })
+    }
+    @Test fun theTvPicksAnEpisode() { play("a", "b", "c"); r.jump(2); assertEquals("play c 0", fake.did.last()); r.jump(9); assertEquals("play c 0", fake.did.last()) }
+    @Test fun thePhonesHearWhatTheTvsKeysDid() {
+        play("a"); fake.set(fake.now.copy(phase = Phase.PLAYING)); sent.clear()
+        r.seek(50_000); assertEquals("seek 50000", fake.did.last()); assertEquals(1, sent.size)
+        r.choose(true, 4); assertEquals("audio 4", fake.did.last()); r.choose(false, -1); assertEquals("subtitle -1", fake.did.last()); assertEquals(3, sent.size)
+    }
+    @Test fun theTvsKeysDoNothingWithoutAFilm() { r.seek(5); r.surf(1); r.jump(0); r.choose(true, 1); assertEquals(emptyList<String>(), fake.did) }
 }

@@ -23,4 +23,9 @@ class WordsTest {
     @Test fun everyReasonHasItsOwnWords() = assertEquals(Why.entries.size, Why.entries.map { Words.trouble(Status(film, Phase.FAILED, it)) }.toSet().size)
     @Test fun aBreakSaysThatItTriesAgain() = assertTrue(Words.trouble(Status(film, Phase.WAITING, Why.NO_NETWORK))!!.contains("yeniden"))
     @Test fun playingNeedsNoWords() = assertNull(Words.trouble(Status(film, Phase.PLAYING)))
+    @Test fun tracksAreCalledAsOnThePhones() {
+        assertEquals("Türkçe", Words.track(Track(1, "tur", "", true))); assertEquals("İngilizce, Yorumlu", Words.track(Track(1, "en-US", "Yorumlu", false)))
+        assertEquals("Stereo", Words.track(Track(1, "und", "Stereo", false))); assertEquals("Dil belirtilmemiş", Words.track(Track(1, "", "", false)))
+        assertEquals("İzlandaca", Words.track(Track(1, "isl", "", false)))
+    }
 }

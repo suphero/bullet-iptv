@@ -98,7 +98,14 @@ class Remote(
     fun toggle() { if (player.status().item != null) { if (player.status().phase == Phase.PLAYING) player.pause() else go(); done {} } }
     /** During the countdown it means the next episode. */
     private fun go() { if (countdown != null) return step(1); front(); player.resume() }
-    fun skip(delta: Long) { val s = player.status(); if (s.item != null && !s.item.live) { wind(s.pos + delta); done {} } }
+    fun status() = player.status()
+    val watching: List<Item> get() = items
+    val at get() = index
+    fun seek(ms: Long) { if (player.status().item?.live == false) { wind(ms); done {} } }
+    /** The next or the previous of the list; at its end only the title shows. */
+    fun surf(by: Int) { if (index + by in items.indices) step(by) else if (items.isNotEmpty()) onAct() }
+    fun jump(i: Int) { if (i in items.indices && i != index) step(i - index) }
+    fun choose(sound: Boolean, id: Int) { if (player.status().item != null) { if (sound) player.audio(id) else player.subtitle(id); done {} } }
     fun stop(done: () -> Unit = {}) { calm(); keep(); items = emptyList(); player.stop(done); changed(player.status()) }
 
     /** Another app came over ours. A paused film still holds the subscription's only connection, so not for long. */

@@ -19,6 +19,7 @@ class PlayerView(context: Context) : FrameLayout(context) {
     val surface = SurfaceView(context)
     val subtitles = SubtitleView(context)
     val bar = InfoBar(context)
+    val panel = Panel(context)
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -26,6 +27,8 @@ class PlayerView(context: Context) : FrameLayout(context) {
         addView(frame, LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER))
         addView(subtitles, MATCH_PARENT, MATCH_PARENT)
         addView(bar, MATCH_PARENT, MATCH_PARENT)
+        addView(panel, MATCH_PARENT, MATCH_PARENT)
+        panel.visibility = GONE
         subtitles.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
         subtitles.setApplyEmbeddedStyles(false)
         bar.onShown = { subtitles.setBottomPaddingFraction(if (it) .24f else .07f) }
