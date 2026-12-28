@@ -1,0 +1,154 @@
+namespace tvlist
+
+fn entry(name: str, group: str, path: str, logo: str) -> str {
+    "#EXTINF:-1 tvg-name=\"$name\" tvg-logo=\"$logo\" group-title=\"$group\",$name\nhttp://h/$path\n"
+}
+
+fn text_list() -> str {
+    let s = "#EXTM3U\n"
+    s.push(entry("Bir", "TR | A", "u/p/1", "http://l/1"))
+    s.push(entry("İki", "TR | A", "u/p/2", ""))
+    s.push(entry("Üç", "TR | A", "u/p/3", ""))
+    s.push(entry("Film Bir (2020)", "TR | FILM", "movie/u/p/11.mkv", "http://l/11"))
+    s.push(entry("Film İki (2021)", "TR | FILM", "movie/u/p/12.mkv", ""))
+    s.push(entry("Gizli", "XXX | F", "movie/u/p/13.mkv", ""))
+    s.push(entry("Dizi (2021) S01 E01", "TR | DIZI", "series/u/p/21.mkv", ""))
+    s.push(entry("Dizi (2021) S01 E02", "TR | DIZI", "series/u/p/22.mkv", "http://l/22"))
+    s.push(entry("Dizi (2021) S02 E01 Son", "TR | DIZI", "series/u/p/23.mkv", ""))
+    s
+}
+
+fn made(text: str) -> Tv {
+    let t = Tv.new()
+    let _ = t.feed(std.bytes.of_str(text), true)
+    t
+}
+
+fn place(t: Tv, rec: u32, pos: u64, at: u64) -> Spot { Spot { key: t.text(KEY, rec), pos, dur: 1000000, at } }
+
+fn with(mut t: Tv, fav: Vec<str>, places: Vec<Spot>, hidden: Vec<Wish>) {
+    let h = House { fav: fav.clone(), recent: [], arrived: [], hidden: hidden.clone(), places: places.clone() }
+    assert(t.set_house(std.json.encode<House>(h)))
+}
+
+test "groups_and_what_is_in_them" {
+    let t = made(text_list())
+    let live = t.ask(GROUPS, 0, 0, "")
+    assert(live.len() == 1 && t.text(GROUP_NAME, live[0]) == "TR | A" && t.ask(GROUP, live[0], 0, "")[1] == 3)
+    assert(t.ask(ITEMS, live[0], 0, "") == [0, 1, 2])
+    // Groups for adults are hidden from the start, but can be shown.
+    let films = t.ask(GROUPS, 1, 0, "")
+    assert(films.len() == 1 && t.ask(ALL_GROUPS, 1, 0, "").len() == 2)
+    assert(t.ask(ITEMS, films[0], 0, "").len() == 2)
+    // A series is one thing, meant by the episode that has a picture.
+    let shows = t.ask(GROUPS, 2, 0, "")
+    assert(t.ask(ITEMS, shows[0], 0, "") == [7])
+    assert(t.text(TITLE, 7) == "Dizi" && t.text(TITLE, 3) == "Film Bir (2020)")
+}
+
+test "a_list_in_pieces_is_the_same_list" {
+    let d = std.bytes.of_str(text_list())
+    let t = Tv.new()
+    let at: u64 = 0
+    let had: u64 = 0
+    while at < d.len() {
+        let end = std.num.min<u64>(at + 200 + had, d.len())
+        let used = t.feed(d[at..end], end == d.len())
+        had = end - at - used
+        if end == d.len() { break }
+        at += used
+    }
+    let whole = made(text_list())
+    assert(t.cat.count() == whole.cat.count())
+    for i in 0..9u32 {
+        assert(t.text(KEY, i) == whole.text(KEY, i))
+        assert(t.ask(ABOUT, i, 0, "") == whole.ask(ABOUT, i, 0, ""))
+    }
+}
+
+test "about_an_entry" {
+    let t = made(text_list())
+    let a = t.ask(ABOUT, 8, 0, "")
+    assert(a[0] == 2 && a[6] == 2 && a[7] == 1 && a[8] == 3 && a[9] == 2021)
+    let d = std.bytes.of_str(text_list())
+    assert(std.text.from_utf8_slice(d[a[2].to_u64()..(a[2] + a[3]).to_u64()])? == "http://h/series/u/p/23.mkv")
+    assert(t.text(EPISODE, 8) == "Son")
+    assert(t.ask(ABOUT, 99, 0, "").is_empty() && t.text(KEY, 99) == "" && t.ask(ITEMS, 99, 0, "").is_empty() && t.text(GROUP_NAME, 99) == "")
+}
+
+test "seasons_and_episodes" {
+    let t = made(text_list())
+    assert(t.ask(SEASONS, 7, 0, "") == [1, 2])
+    assert(t.ask(EPISODES, 7, 1, "") == [6, 7])
+    assert(t.ask(EPISODES, 7, 2, "") == [8])
+    assert(t.ask(SEASONS, 0, 0, "").is_empty())
+}
+
+test "what_plays_along" {
+    let t = made(text_list())
+    assert(t.ask(PLAYS, 1, 0, "") == [1, 0, 1, 2])
+    assert(t.ask(PLAYS, 3, 0, "") == [0, 3])
+    assert(t.ask(PLAYS, 7, 0, "") == [0, 7, 8])
+}
+
+test "the_households_list_and_what_was_begun" {
+    let t = made(text_list())
+    with(mut t, [t.text(LIST_KEY, 6), t.text(KEY, 3), "nonsense"], [place(t, 3, 300000, 5), place(t, 4, 990000, 9), place(t, 6, 990000, 7), place(t, 0, 10000, 8)], [])
+    assert(t.ask(MINE, 0, 0, "") == [7, 3])
+    // The finished film is not there; the finished episode gives way to the next one.
+    assert(t.ask(CONTINUE, 0, 0, "") == [7, 3])
+    assert(t.ask(NEXT_UP, 8, 0, "") == [7] && t.ask(NEXT_UP, 3, 0, "") == [3])
+    assert(t.ask(ABOUT, 8, 0, "")[13] == 1 && t.ask(ABOUT, 4, 0, "")[13] == 0 && t.ask(ABOUT, 3, 0, "")[10] == 300)
+    assert(t.text(KEPT_KEYS, 8) == "${t.text(LIST_KEY, 6)}\n" && t.text(KEPT_KEYS, 4) == "")
+}
+
+test "taken_off_the_row" {
+    let t = made(text_list())
+    let off = Spot { key: "-${t.text(KEY, 3)}", pos: 0, dur: 0, at: 6 }
+    with(mut t, [], [place(t, 3, 300000, 5), off.clone()], [])
+    assert(t.ask(CONTINUE, 0, 0, "").is_empty())
+    with(mut t, [], [place(t, 3, 300000, 7), off.clone()], [])
+    assert(t.ask(CONTINUE, 0, 0, "") == [3])
+    with(mut t, [], [place(t, 3, 300000, 7), Spot { key: "-", pos: 0, dur: 0, at: 8 }], [])
+    assert(t.ask(CONTINUE, 0, 0, "").is_empty())
+}
+
+test "hidden_groups_are_nowhere" {
+    let t = made(text_list())
+    with(mut t, [t.text(KEY, 3)], [place(t, 3, 300000, 5)], [Wish { kind: 1, name: "TR | FILM", on: true }, Wish { kind: 1, name: "XXX | F", on: false }, Wish { kind: 9, name: "x", on: true }])
+    assert(t.ask(MINE, 0, 0, "").is_empty() && t.ask(CONTINUE, 0, 0, "").is_empty())
+    assert(t.ask(SEARCH, 1, 0, "film").is_empty())
+    assert(t.ask(GROUPS, 1, 0, "").len() == 1)
+}
+
+test "searching" {
+    let t = made(text_list())
+    assert(t.ask(SEARCH, 0, 0, "iki") == [1] && t.ask(SEARCH, 1, 0, "FILM iki") == [4] && t.ask(SEARCH, 2, 0, "dizi") == [7])
+}
+
+test "a_new_list_keeps_the_household_and_tells_what_is_new" {
+    let t = made(text_list())
+    assert(t.text(NEWS, 0) == "")
+    with(mut t, [t.text(KEY, 3)], [], [])
+    let newer = "#EXTM3U\n"
+    newer.push(entry("Yeni", "TR | FILM", "movie/u/p/30.mkv", ""))
+    newer.push(text_list()["#EXTM3U\n".len()..text_list().len()])
+    let _ = t.feed(std.bytes.of_str(newer), true)
+    assert(t.ask(MINE, 0, 0, "") == [4])
+    assert(t.text(NEWS, 0) == "${t.text(KEY, 0)}\n")
+    // Only what has been told again is on the row.
+    assert(t.ask(ARRIVED, 0, 0, "").is_empty())
+}
+
+test "the_keys_of_what_plays_along" {
+    let t = made(text_list())
+    assert(t.text(PLAY_KEYS, 1) == "${t.text(KEY, 0)}\n${t.text(KEY, 1)}\n${t.text(KEY, 2)}\n")
+    assert(t.text(PLAY_KEYS, 99) == "")
+}
+
+test "a_broken_house_changes_nothing" {
+    let t = made(text_list())
+    with(mut t, [t.text(KEY, 3)], [], [])
+    assert(!t.set_house("{\"fav\":"))
+    assert(t.ask(MINE, 0, 0, "") == [3])
+}

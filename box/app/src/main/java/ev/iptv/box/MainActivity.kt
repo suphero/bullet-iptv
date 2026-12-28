@@ -27,7 +27,8 @@ class MainActivity : Activity() {
         BoxService.start(this)
         idle = IdleView(this, { BoxService.now?.trouble == true }) { BoxService.now?.invite() }
         player = PlayerView(this)
-        setContentView(FrameLayout(this).apply { addView(player); addView(idle) })
+        root = FrameLayout(this).apply { addView(player); addView(idle) }
+        setContentView(root)
         player.visibility = View.INVISIBLE
     }
 
@@ -36,17 +37,44 @@ class MainActivity : Activity() {
 
     fun view() = player
 
+    private lateinit var root: FrameLayout
+    /** The TV's own pages; there once the service runs. */
+    private var browser: Browser? = null
+    /** Nobody pressed a key for a while, or the code to pair is wanted: the waiting screen, whose picture does not burn in. */
+    private var resting = false
+    private val tire = Runnable { rest() }
+    private fun rest() { resting = true; idle.wake(); lay() }
+    private fun awake() { resting = false; idle.removeCallbacks(tire); idle.postDelayed(tire, 5 * 60_000); lay() }
+    private var playing = false
+    private fun lay() {
+        val pages = !playing && !resting && browser != null
+        player.visibility = if (playing) View.VISIBLE else View.INVISIBLE
+        browser?.visibility = if (pages) View.VISIBLE else View.GONE
+        idle.visibility = if (playing || pages) View.GONE else View.VISIBLE
+    }
+    /** The language or something about the list changed. */
+    fun settled() { player.invalidate(); idle.invalidate(); browser?.settled() }
+
+    fun serve(s: BoxService) {
+        if (browser == null) {
+            browser = Browser(this, s, ::rest) { finish() }.also { root.addView(it, 1) }
+            // A new box shows its code first: a phone is the easiest way to give it a list.
+            if (s.fresh()) rest() else awake()
+        }
+        s.book.onChange = { new -> browser?.refresh(new) }; s.book.onTiles = { browser?.tiles() }
+        browser?.refresh(true)
+    }
+
     /** A line on the waiting screen for a few seconds. */
-    fun tell(text: String) = idle.tell(text)
+    fun tell(text: String) { idle.tell(text); browser?.toast(text) }
 
     fun show(s: Status, next: Item?, countdown: Int?) {
         val on = s.item != null
         player.bar.set(s, next, countdown)
         fill?.let { if (!on || s.item?.key != of) close() else player.panel.menu = Menu(it(s), player.panel.menu) }
-        if (on == (idle.visibility == View.GONE)) return
-        if (!on) idle.wake()
-        idle.visibility = if (on) View.GONE else View.VISIBLE
-        player.visibility = if (on) View.VISIBLE else View.INVISIBLE
+        if (on == playing) return
+        playing = on
+        if (on) { idle.removeCallbacks(tire); lay() } else awake()
     }
 
     private val hands = object : Keys.Hands {
@@ -80,9 +108,20 @@ class MainActivity : Activity() {
     private fun close() { fill = null; player.panel.menu = null; player.removeCallbacks(tired) }
     private fun stay() { player.removeCallbacks(tired); player.postDelayed(tired, 15_000) }
 
-    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
-        if (idle.visibility != View.GONE) return super.onKeyDown(code, e)
-        val k = KEYS[code] ?: return super.onKeyDown(code, e)
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val k = KEYS[e.keyCode]
+        if (!playing) {
+            val b = browser ?: return super.dispatchKeyEvent(e)
+            if (resting) {
+                if (k == null) return super.dispatchKeyEvent(e)
+                if (e.action == KeyEvent.ACTION_UP) awake() // the key that wakes does nothing else
+                return true
+            }
+            idle.removeCallbacks(tire); idle.postDelayed(tire, 5 * 60_000)
+            return b.key(e, k) || super.dispatchKeyEvent(e)
+        }
+        if (k == null) return super.dispatchKeyEvent(e)
+        if (e.action != KeyEvent.ACTION_DOWN) return true
         val m = player.panel.menu ?: run { keys.press(k, e.repeatCount); return true }
         stay()
         if (k == Key.BACK) close() else if (k != Key.OK || e.repeatCount == 0) { m.press(k); player.panel.invalidate() }

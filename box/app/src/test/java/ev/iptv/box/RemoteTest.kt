@@ -201,4 +201,14 @@ class RemoteTest {
         r.choose(true, 4); assertEquals("audio 4", fake.did.last()); r.choose(false, -1); assertEquals("subtitle -1", fake.did.last()); assertEquals(3, sent.size)
     }
     @Test fun theTvsKeysDoNothingWithoutAFilm() { r.seek(5); r.surf(1); r.jump(0); r.choose(true, 1); assertEquals(emptyList<String>(), fake.did) }
+    @Test fun theTvsOwnPagesPlayAndKeep() {
+        var asked = 0; r.onHouse = { asked++ }
+        val a = Item("a", "A", "", "http://x/a", false); val b = Item("b", "B", "", "http://x/b", false)
+        r.watch(listOf(a, b), 1, null); assertEquals("play b 0", fake.did.last()); assertEquals("front", fake.did[fake.did.size - 2])
+        r.watch(listOf(a), 0, 9000); assertEquals("play a 9000", fake.did.last())
+        sent.clear(); r.mine(listOf("a", "b"), true); assertEquals(1, sent.size); assertEquals("shared", sent[0].getString("t")); assertEquals(2, shared.json().getJSONArray("fav").length())
+        r.mine(listOf("a", "b"), false); r.mine(listOf("a"), false); assertEquals(2, sent.size); assertEquals(0, shared.json().getJSONArray("fav").length())
+        val was = asked; r.off("a"); assertEquals(was + 1, asked)
+        val e = positions.since(0).single { it.key == "-a" }; assertTrue(e.at >= (positions.since(0).find { it.key == "a" }?.at ?: 0))
+    }
 }

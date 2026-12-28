@@ -26,6 +26,8 @@ class Positions(private val shelf: Shelf, private val clock: () -> Long) {
         put(Entry(key, pos, dur, t, newest))
         return true
     }
+    /** Says that the entry is off the row of what was begun, the way the phones do: a place under "-" and its key, later than any other. */
+    fun off(key: String) { newest = maxOf(newest + 1, clock()); put(Entry("-$key", 0, 0, maxOf(clock(), (all[key]?.at ?: 0) + 1), newest)) }
     private fun put(e: Entry) { all[e.key] = e; shelf.put(e) }
 
     /** Where to start: the beginning after a mere glance or when it was watched to the end. */

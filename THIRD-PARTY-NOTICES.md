@@ -21,7 +21,10 @@ These are not in the repository. They end up in the apps you build, so their ter
 | [FFmpeg](https://ffmpeg.org) 8.1.1, built by `phone/android/ffmpeg.sh` | Android tablet and phone | LGPL 2.1 or later |
 | [Jellyfin's FFmpeg decoder for Media3](https://github.com/jellyfin/jellyfin-androidx-media) | Android, Mi Box | GPL 3.0 |
 | AndroidX, Media3, CameraX, OkHttp, ZXing, Kotlin | Android, Mi Box | Apache License 2.0 |
-| Blood's standard library and UI packages | all but the Mi Box app | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) |
+| [WABT](https://github.com/WebAssembly/wabt)'s wasm2c runtime | Mi Box | Apache License 2.0 |
+| [SIMDe](https://github.com/simd-everywhere/simde) | Mi Box | MIT |
+| Blood's standard library | all | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) |
+| Blood's UI packages | all but the Mi Box app | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) |
 
 ## Blood
 

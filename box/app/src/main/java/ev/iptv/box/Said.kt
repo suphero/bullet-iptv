@@ -28,6 +28,12 @@ object Said {
         chosen = if (lang == "en") english else JSONObject(read("$lang.json") ?: "{}")
     }
 
+    /** "1 episode", "3 episodes": the text for this many. */
+    fun count(key: String, n: Int): String {
+        val o = chosen.optJSONObject(key) ?: english.optJSONObject(key) ?: return "$n"
+        return (if (n == 1 && o.has("one")) o.getString("one") else o.optString("other")).replace("{0}", "$n")
+    }
+
     fun say(key: String, vararg with: String): String {
         var text = chosen.optString(key).ifEmpty { english.optString(key).ifEmpty { key } }
         with.forEachIndexed { i, it -> text = text.replace("{$i}", it) }

@@ -29,3 +29,5 @@ phone/android/app/src/main/jniLibs/arm64-v8a/libcast.so
 phone/macos/*.xcodeproj/
 phone/macos/Info.plist
 phone/store.env
+tv/native/gen/
+box/app/src/main/jniLibs/

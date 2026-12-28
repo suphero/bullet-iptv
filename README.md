@@ -12,6 +12,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 
 - Live, Movie and Series sections; episodes are grouped by series and season
 - Search that is not tripped up by Turkish letter differences and returns results on every letter
+- The TV app also works with the Mi Box's own remote alone: home, live, films, shows, search and settings. Hold OK on a film or channel to add it to your list; while something plays, up opens sound and subtitles, down the episodes, and on a live channel both change the channel
 - TV remote control from the phone: seeking, volume, subtitles, next episode, iPhone lock screen buttons
 - Shared favorites, continue watching and hidden groups across devices paired with the Mi Box
 - Refreshing the list from its address at set intervals
@@ -36,6 +37,7 @@ Times measured with a list of 97,794 entries:
 | `phone/ios/`, `phone/android/` | The iPhone and Android shells that run the screens; the players are mpv and Media3 |
 | `phone/macos/` | The Mac's window, keys and menu; it shares the player and the connection with `phone/ios/` |
 | `box/` | Mi Box app (Kotlin, Media3) |
+| `tv/` | The list core for the Mi Box: Blood, turned into C through WebAssembly because the box is 32-bit |
 | `phone/words/` | The texts of all apps, one file for each language |
 | `phone/native/` | C shared by both phones: conversation with a Chromecast, converting (FFmpeg) and the small server it reads from |
 | `tools/` | Test server, a stand-in Chromecast, tool for controlling the box from the Mac, icon generator |
@@ -43,7 +45,7 @@ Times measured with a list of 97,794 entries:
 
 ## Building
 
-Requirements: an Apple silicon Mac, Blood 0.0.23, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358.
+Requirements: an Apple silicon Mac, Blood 0.0.23, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358. The Mi Box app also needs `brew install wabt simde`.
 
 The files below contain device and account information, so they are not committed to Git and are created by hand:
 
@@ -74,6 +76,7 @@ The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/
 ```sh
 blood test phoneapp --timeout 5   # screens and behavior
 blood test liste                  # list core
+blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files
 (cd box && ./utest.sh)            # Mi Box app
 ```

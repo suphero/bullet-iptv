@@ -1,0 +1,95 @@
+package ev.iptv.box
+
+import android.content.Context
+import ev.iptv.box.data.ListFile
+import ev.iptv.box.data.Renewal
+import ev.iptv.box.link.Phones
+import ev.iptv.box.list.Ask
+import ev.iptv.box.list.Book
+import ev.iptv.box.list.Text
+import ev.iptv.box.ui.Menu
+import org.json.JSONObject
+
+/** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
+class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val list: ListFile, private val phones: Phones, private val book: Book) {
+    /** What only the screen can do. */
+    interface Screen { fun pair(); fun askAddress(); fun toast(text: String); fun again() }
+    lateinit var screen: Screen
+
+    private val open = ArrayList<() -> List<Menu.Row>>()
+    val depth get() = open.size
+    private class Group(val name: String, val hidden: Boolean)
+    private val groups = arrayOfNulls<List<Group>>(3)
+    private var sure: String? = null
+    private val languages by lazy { (context.assets.list("") ?: emptyArray()).filter { it.endsWith(".json") }.map { it.removeSuffix(".json") }.sortedBy { if (it == "en") "" else it }.map { it to name(it) } }
+    private fun name(code: String) = context.assets.open("$code.json").bufferedReader().use { JSONObject(it.readText()).optString("language", code) }
+
+    fun rows(): List<Menu.Row> = (open.lastOrNull() ?: ::root)()
+    fun back(): Boolean { sure = null; if (open.isEmpty()) return false; open.removeAt(open.size - 1); return true }
+    fun close() { open.clear(); sure = null }
+    private fun go(rows: () -> List<Menu.Row>) { open += rows }
+    private fun row(name: String, value: String = "", on: Boolean = false, act: () -> Unit) = Menu.Row(if (value.isEmpty()) name else "$name\t$value", on, act)
+    private fun pick(name: String, on: Boolean, act: () -> Unit) = Menu.Row(name + if (on) "\t✓" else "", on) { act(); back() }
+
+    /** The groups may have changed; the answer comes a moment later. */
+    fun learn() = book.ask({ k -> List(3) { kind -> k.ask(Ask.ALL_GROUPS, kind).map { Group(k.text(Text.GROUP, it), k.ask(Ask.GROUP, it)[2] == 1) } } }) { all -> all.forEachIndexed { i, g -> groups[i] = g }; screen.again() }
+
+    private fun root(): List<Menu.Row> {
+        val kinds = listOf("live_groups", "film_groups", "show_groups")
+        return listOf(
+            row(Said.say("app_language"), languages.find { it.first == Said.lang }?.second ?: Said.lang) { go { languages.map { (code, name) -> pick(name, code == Said.lang) { remote.speak(code) } } } },
+            row(Said.say("subtitle_size"), sizes()[remote.size]) { go { sizes().mapIndexed { i, s -> pick(s, i == remote.size) { remote.resize(i) } } } },
+        ) + kinds.mapIndexedNotNull { kind, name -> groups[kind]?.takeIf { it.isNotEmpty() }?.let { g ->
+            row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } + listOf(
+            row(Said.say("list"), if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
+            row(Said.say("tv.pair")) { screen.pair() },
+            row(Said.say("tv.paired_devices"), "${phones.all().size}") { if (phones.all().isNotEmpty()) go(::devices) },
+        )
+    }
+    private fun sizes() = listOf(Said.say("small"), Said.say("medium"), Said.say("large"))
+
+    private fun toggles(kind: Int): List<Menu.Row> {
+        val g = groups[kind].orEmpty(); val any = g.any { !it.hidden }
+        fun set(names: List<String>, hide: Boolean) { groups[kind] = g.map { if (it.name in names) Group(it.name, hide) else it }; remote.hide(kind, names, hide) }
+        return listOf(Menu.Row(Said.say(if (any) "hide_all" else "show_all")) { set(g.map { it.name }, any) }) + g.map { x -> Menu.Row(x.name + "\t" + if (x.hidden) "" else "✓") { set(listOf(x.name), !x.hidden) } }
+    }
+
+    private fun listRows(): List<Menu.Row> {
+        val out = ArrayList<Menu.Row>()
+        list.asked?.let { n ->
+            out += row(Said.say("use_the_new_list"), Said.say("new_list_is_shorter", "$n", "${list.meta.count}")) { remote.desk("list_accept") }
+            out += row(Said.say("keep_the_old_one")) { remote.desk("list_discard") }
+        }
+        out += row(Said.say("list_address"), Said.say(if (renewal.hasUrl) "saved_and_kept_hidden_tap_to_change" else "paste_the_address_from_your_provider")) { screen.askAddress() }
+        if (renewal.hasUrl) {
+            out += row(Said.say("refresh_now"), lately()) { if (renewal.refresh() != null) screen.toast(Said.say("close_the_stream_first_your_subscription_plays")) }
+            out += row(Said.say("how_often_to_refresh"), often(renewal.every)) { go { listOf(12, 24, 168, 0).map { h -> pick(often(h), h == renewal.every) { renewal.set(null, h) } } } }
+            out += row(if (sure == "forget") Said.say("tap_again_to_remove") else Said.say("forget_the_address"), Said.say("the_current_list_stays_and_is_not")) { twice("forget") { renewal.forget() } }
+        }
+        return out
+    }
+    fun address(text: String) { if (renewal.set(text, renewal.every) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
+
+    private fun devices() = phones.all().map { p -> row(p.name, if (sure == p.id) Said.say("tap_again_to_remove") else "") { twice(p.id) { remote.unpair(p.id); if (phones.all().isEmpty()) back() } } }
+    /** The first press asks, the second does it. */
+    private fun twice(what: String, act: () -> Unit) { if (sure == what) { sure = null; act() } else sure = what }
+
+    private fun often(h: Int) = when (h) { 12 -> Said.say("every_12_hours"); 24 -> Said.say("every_day"); 168 -> Said.say("every_week"); else -> Said.say("only_by_hand") }
+    private fun lately(): String {
+        if (renewal.busy) return Said.say("getting_the_list")
+        when (renewal.why) {
+            "" -> {}
+            "refused" -> return Said.say("the_provider_refused_check_the_address")
+            "not_found" -> return Said.say("there_is_no_list_at_this_address")
+            "no_network" -> return Said.say("no_internet_connection")
+            "unavailable" -> return Said.say("the_provider_does_not_answer_right_now")
+            "not_a_list", "empty" -> return Said.say("the_address_did_not_give_a_channel")
+            "too_big" -> return Said.say("the_list_is_larger_than_100_mb")
+            "asks" -> return Said.say("this_list_is_much_shorter")
+            else -> return Said.say("the_download_was_cut_off_it_will")
+        }
+        if (renewal.last == 0L) return Said.say("not_refreshed_yet")
+        val m = ((System.currentTimeMillis() - renewal.last) / 60_000).toInt()
+        return Said.say("refreshed", if (m < 2) Said.say("just_now") else if (m < 60) Said.count("minutes_ago", m) else if (m < 48 * 60) Said.count("hours_ago", m / 60) else Said.count("days_ago", m / 1440))
+    }
+}

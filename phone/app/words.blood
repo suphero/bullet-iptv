@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 373] = [
+const WORD_KEYS: [str; 379] = [
     "add_a_mac",
     "add_to_my_list",
     "add_your_channel_list",
@@ -346,14 +346,20 @@ const WORD_KEYS: [str; 373] = [
     "thousands",
     "to_connect_again_you_need_to_scan",
     "try_again",
+    "tv.entries",
+    "tv.list_broken",
     "tv.lost",
     "tv.next_in",
     "tv.no_link",
+    "tv.no_list",
     "tv.no_network",
     "tv.not_found",
+    "tv.nothing_here",
     "tv.off_network",
     "tv.opening",
+    "tv.pair",
     "tv.paired",
+    "tv.paired_devices",
     "tv.paused",
     "tv.ready",
     "tv.refused",
@@ -379,7 +385,7 @@ const WORD_KEYS: [str; 373] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 373] = [
+const WORDS: [[str; 2]; 379] = [
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
     ["Add your channel list", "Kanal listeni ekle"],
@@ -722,16 +728,22 @@ const WORDS: [[str; 2]; 373] = [
     [",", "."],
     ["To connect again you need to scan the code on the TV", "Yeniden bağlanmak için TV'deki kodu okutman gerekir"],
     ["Try again", "Yeniden dene"],
+    ["{0} entries", "{0} kayıt"],
+    ["The list could not be read. Refresh it in Settings", "Liste okunamadı. Ayarlar'dan yenile"],
     ["Connection lost, trying again…", "Bağlantı koptu, yeniden deneniyor…"],
     ["Next: {0} · {1} s", "Sıradaki: {0} · {1} sn"],
     ["The connection did not open, trying again", "Bağlantı açılamadı, yeniden deneniyor"],
+    ["There is no list yet. Add its address in Settings, or pair your phone", "Henüz liste yok. Adresini Ayarlar'dan ekle ya da telefonunu eşleştir"],
     ["The box has no internet connection", "Kutunun internet bağlantısı yok"],
     ["This stream no longer exists. Try refreshing the list", "Bu yayın artık yok. Listeyi yenilemeyi dene"],
+    ["There is nothing here yet", "Burada henüz bir şey yok"],
     ["The box is not on the network", "Kutu ağa bağlı değil"],
     ["Opening…", "Açılıyor…"],
+    ["Pair a phone or a Mac", "Telefon ya da Mac eşleştir"],
     ["{0} is paired", "{0} eşleşti"],
+    ["Paired devices", "Eşleşmiş cihazlar"],
     ["Paused · ", "Duraklatıldı · "],
-    ["Ready. Choose something on your phone", "Hazır, telefondan bir şey seç"],
+    ["Ready. Press OK on the remote, or choose on your phone", "Hazır. Kumandada OK'e bas ya da telefondan seç"],
     ["The stream did not open. It may be in use on another device", "Yayın açılamadı. Başka bir cihazda açık olabilir"],
     ["Scan to pair", "Eşleştirmek için okut"],
     ["The stream does not answer right now", "Yayın şu an yanıt vermiyor"],

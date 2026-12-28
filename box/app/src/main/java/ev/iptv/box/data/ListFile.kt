@@ -25,6 +25,8 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
     private val arriving = java.util.concurrent.atomic.AtomicBoolean()
     /** Whether the list can be given: its file may be lost while what is known of it is not. */
     val there get() = meta.let { it.size > 0 && file(it).length() == it.size }
+    /** The list itself, null without one. */
+    val current: File? get() = meta.let { if (there) file(it) else null }
     /** How many entries the list has that waits for a person's word. */
     val asked get() = synchronized(this) { next?.count }
 

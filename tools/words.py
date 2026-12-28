@@ -32,7 +32,7 @@ for code, words in others.items():
     missing = [k for k in english if k not in words and not k.endswith('.one')]
     if missing: print(f'{code}.json lacks {len(missing)} texts, shown in English: {", ".join(missing[:5])}', file=sys.stderr)
 
-ASKS = {'.blood': r'\.(?:say|say_with|count|toast)\((?:if [^{}]*\{ )?"([\w.]+)"(?: \} else \{ "([\w.]+)")?', '.m': r'\bwords\(@"([\w.]+)"', '.swift': r'\bwords\("([\w.]+)"', '.kt': r'\bSaid\.say\("([\w.]+)"'}
+ASKS = {'.blood': r'\.(?:say|say_with|count|toast)\((?:if [^{}]*\{ )?"([\w.]+)"(?: \} else \{ "([\w.]+)")?', '.m': r'\bwords\(@"([\w.]+)"', '.swift': r'\bwords\("([\w.]+)"', '.kt': r'\bSaid\.(?:say|count)\("([\w.]+)"'}
 for path in [p for d in ('phone/app', 'phone/ios', 'phone/macos', 'phone/android/app/src', 'box/app/src/main') for p in (ROOT / d).rglob('*')]:
     if path.suffix not in ASKS or any(x in path.parts for x in ('vendor', 'build', 'host')) or 'DerivedData' in str(path): continue
     for n, line in enumerate(path.read_text(encoding='utf8').splitlines(), 1):

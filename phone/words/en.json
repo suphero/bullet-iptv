@@ -388,12 +388,18 @@
   "tv.unavailable": "The stream does not answer right now",
   "tv.next_in": "Next: {0} · {1} s",
   "tv.paused": "Paused · ",
-  "tv.ready": "Ready. Choose something on your phone",
+  "tv.ready": "Ready. Press OK on the remote, or choose on your phone",
   "tv.no_link": "The connection did not open, trying again",
   "tv.off_network": "The box is not on the network",
   "tv.scan": "Scan to pair",
   "tv.paired": "{0} is paired",
   "first_page_help": "Paste the address from your provider, get the list from your Mi Box, or choose an .m3u file.",
   "enter_the_list_address": "Enter the list address",
-  "pair_with_the_box": "Pair with the Mi Box"
+  "pair_with_the_box": "Pair with the Mi Box",
+  "tv.no_list": "There is no list yet. Add its address in Settings, or pair your phone",
+  "tv.list_broken": "The list could not be read. Refresh it in Settings",
+  "tv.nothing_here": "There is nothing here yet",
+  "tv.pair": "Pair a phone or a Mac",
+  "tv.paired_devices": "Paired devices",
+  "tv.entries": "{0} entries"
 }

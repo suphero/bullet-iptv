@@ -27,6 +27,9 @@ import ev.iptv.box.data.Vault
 import ev.iptv.box.link.Phones
 import ev.iptv.box.link.Server
 import ev.iptv.box.link.Store
+import ev.iptv.box.list.BloodCore
+import ev.iptv.box.list.Book
+import ev.iptv.box.list.household
 import ev.iptv.box.play.Last
 import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Player
@@ -38,11 +41,13 @@ import java.io.File
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import javax.net.ssl.SSLServerSocket
 import kotlin.concurrent.thread
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Keeps the link alive while another app, or nothing, is on the screen. */
@@ -66,7 +71,25 @@ class BoxService : Service() {
             playing = { player.status().phase !in setOf(Phase.IDLE, Phase.ENDED, Phase.FAILED) },
             fetch = { url, done -> download.start(url) { why -> main.post { done(why) } } }) { desk.tell() }
     }
-    private val desk: ListDesk by lazy { ListDesk(list, renewal) { server?.broadcast(it) } }
+    private val desk: ListDesk by lazy { ListDesk(list, renewal) { server?.broadcast(it); MainActivity.shown?.let { a -> readList(); a.settled() } } }
+    private lateinit var shared: Shared
+    private lateinit var positions: Positions
+    private val setup by lazy { Setup(this, remote, renewal, list, phones, book) }
+    fun setup() = setup
+    /** No list and nobody paired: as it came. */
+    fun fresh() = !list.there && phones.all().isEmpty()
+
+    /** The list for the TV's own pages. Read when they are first shown, and again when another list came. */
+    val book by lazy { Book(::BloodCore, Executors.newSingleThreadExecutor()) { f -> main.post(f) }.also { b -> b.onNews = { arrived = it; news.write(JSONArray(it).toString()); b.house(house()) } } }
+    private var read = -1
+    private val news by lazy { kept("arrived.json") }
+    private var arrived: List<String>? = null
+    private fun house(): String {
+        val a = arrived ?: (try { JSONArray(news.read().ifEmpty { "[]" }).let { a -> List(a.length()) { a.getString(it) } } } catch (_: org.json.JSONException) { emptyList() }).also { arrived = it }
+        return household(shared.json(), positions.since(0), a)
+    }
+    private val tellHouse = Runnable { book.house(house()) }
+    private fun readList() { if (list.meta.version != read) { read = list.meta.version; book.read(list.current, house()) } }
     /** What is asked for and is not about playing. */
     private fun answer(m: JSONObject): JSONObject? {
         if (m.optString("t") != "invite") return desk.answer(m)
@@ -91,6 +114,8 @@ class BoxService : Service() {
     fun attach(a: MainActivity) {
         a.view().let { player.show(it.frame, it.surface, it.subtitles); it.size(remote.size) }
         remote.uncovered()
+        a.serve(this)
+        readList()
         a.show(player.status(), null, null)
     }
     fun detach(v: PlayerView) { player.hide(v.surface); remote.covered() }
@@ -98,16 +123,18 @@ class BoxService : Service() {
     private fun makeRemote() {
         val prefs = getSharedPreferences("box", MODE_PRIVATE)
         player = Player(this)
+        shared = Shared(kept("shared.json")); positions = Positions(PositionDb(this), System::currentTimeMillis)
         player.last = prefs.getString("audio", null)?.let { Last(it, prefs.getString("sub", null)) }
         player.onPick = { prefs.edit().putString("audio", it.audio).putString("sub", it.sub).apply() }
-        remote = Remote(player, Volume(this, player::gain), phones, Positions(PositionDb(this), System::currentTimeMillis), Shared(kept("shared.json")), ::answer,
+        remote = Remote(player, Volume(this, player::gain), phones, positions, shared, ::answer,
             cast = { server?.broadcast(it) }, drop = { pairing.withdraw(); server?.drop(it) }, front = { if (MainActivity.shown == null) Awake.toFront(this) },
             later = { ms, f -> val r = Runnable(f); main.postDelayed(r, ms); { main.removeCallbacks(r) } })
         player.onChange = remote::changed
         remote.onState = { s, next, left -> MainActivity.shown?.show(s, next, left); renewal.beat() }
+        remote.onHouse = { main.removeCallbacks(tellHouse); main.postDelayed(tellHouse, 300) }
         remote.onAct = { MainActivity.shown?.view()?.bar?.poke() }
         remote.size = prefs.getInt("size", 1)
-        remote.onSpeak = { Said.speak(it); prefs.edit().putString("lang", it).apply(); MainActivity.shown?.view()?.invalidate() }
+        remote.onSpeak = { Said.speak(it); prefs.edit().putString("lang", it).apply(); MainActivity.shown?.settled() }
         remote.onSize = { MainActivity.shown?.view()?.size(it); prefs.edit().putInt("size", it).apply() }
         remote.numbers = {
             val (seen, lost, db) = player.numbers()

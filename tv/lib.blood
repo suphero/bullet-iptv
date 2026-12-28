@@ -1,0 +1,444 @@
+/// The list for the TV app: which groups there are, what is in them, and what the household's data means in it.
+/// The rules are those of the phones (phone/app/house.blood, remote.blood, detail.blood). Entries cross as their number;
+/// a series is always meant by one of its episodes.
+namespace tvlist
+
+const ROW: u64 = 30
+const QUEUE: u64 = 200
+/// A film left after a mere glance is not worth going on with.
+const GLANCE_MS: u64 = 60000
+const OFF: str = "-"
+
+@derive(std.Json)
+pub struct Wish { pub kind: u32, pub name: str, pub on: bool }
+@derive(std.Json)
+pub struct Spot { pub key: str, pub pos: u64, pub dur: u64, pub at: u64 }
+/// What the box keeps for all devices, and the keys of what the last new list brought.
+@derive(std.Json)
+pub struct House { pub fav: Vec<str>, pub recent: Vec<str>, pub arrived: Vec<str>, pub hidden: Vec<Wish>, pub places: Vec<Spot> }
+
+@derive(Copy)
+pub struct Seen { pub pos: u64, pub dur: u64, pub at: u64, pub done: bool }
+@derive(Copy)
+struct Going { rec: u32, at: u64 }
+
+pub struct Tv {
+    pub cat: liste.Catalog
+    pub hidden: liste.Hidden
+    building: liste.Builder
+    house: House
+    seen: Map<u32, Seen>
+    off: Map<u32, u64>
+    off_all: u64
+    mine: Vec<u32>
+    recent: Vec<u32>
+    arrived: Vec<u32>
+    news: str
+}
+
+pub fn Tv.new() -> Tv {
+    Tv {
+        cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
+        house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
+        seen: Map.new(), off: Map.new(), off_all: 0, mine: [], recent: [], arrived: [], news: "",
+    }
+}
+
+/// Takes the next piece of the file and returns how many bytes it used; the rest comes again. The last piece changes the list.
+pub fn Tv.feed(mut t: Tv, d: [u8], last: bool) -> u64 {
+    let used = liste.feed(mut t.building, d, last)
+    if last {
+        let b = std.mem.replace(mut t.building, liste.Builder.new())
+        let old = std.mem.replace(mut t.cat, liste.finish(move b))
+        t.news = if old.count() > 0 { t.arrivals(old) } else { "" }
+        t.resolve()
+    }
+    used
+}
+
+fn kind_at(n: u32) -> liste.Kind { if n == 0 { .Live } else if n == 1 { .Film } else { .Episode } }
+fn kind_no(k: liste.Kind) -> u32 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
+
+pub fn key_text(k: liste.Key) -> str {
+    let only: u32 = if k.only { 1 } else { 0 }
+    "${kind_no(k.kind)}:${k.id}:$only:${k.group.len()}:${k.group}${k.name}"
+}
+
+pub fn read_key(text: str) -> Option<liste.Key> {
+    let n: Vec<u64> = []
+    let at: u64 = 0
+    while n.len() < 4 {
+        let end = text.find_from(":", at) catch { _ => return .None }
+        n.push(std.num.parse_u64(text[at..end]) catch { _ => return .None })
+        at = end + 1
+    }
+    if n[0] > 2 || n[1] > 4294967295 || n[3] > text.len() - at || !text.is_char_boundary(at + n[3]) { return .None }
+    let cut = at + n[3]
+    .Some(liste.Key { kind: kind_at(n[0].to_u32()), id: n[1].to_u32(), name: text[cut..text.len()].clone(), group: text[at..cut].clone(), only: n[2] == 1 })
+}
+
+/// A series is remembered by its title and year; "3" stands where entries have their kind.
+fn show_key(c: liste.Catalog, show: u32) -> str {
+    let x = c.show(show)
+    "3:${x.year}:0:0:${x.title}"
+}
+
+fn Tv.show_of_key(t: Tv, key: str) -> Option<u32> {
+    if !key.starts_with("3:") { return .None }
+    let f = key.split(":")
+    if f.len() < 5 { return .None }
+    let year = std.num.parse_u64(f[1]) catch { _ => return .None }
+    let at = 2 + f[1].len() + 1 + 4
+    if at > key.len() || !key.is_char_boundary(at) || year > 4294967295 { return .None }
+    t.cat.find_show(key[at..key.len()], year.to_u32())
+}
+
+/// The episode whose picture stands for a series: never one of a hidden group.
+fn Tv.stand_in(t: Tv, show: u32) -> u32 {
+    let p = t.cat.show(show).poster
+    if p != liste.NONE && !t.hidden.has(t.cat.rec(p).group) { return p }
+    let any = liste.NONE
+    for season in t.cat.seasons(show, t.hidden) {
+        for e in t.cat.episodes(show, season, t.hidden) {
+            if t.cat.rec(e).logo_len > 0 { return e }
+            if any == liste.NONE { any = e }
+        }
+    }
+    any
+}
+
+pub fn Tv.set_house(mut t: Tv, text: str) -> bool {
+    t.house = std.json.decode<House>(text) catch { _ => return false }
+    t.resolve()
+    true
+}
+
+/// Finds what the household remembers in this list. What is not in it stays remembered and is not shown.
+fn Tv.resolve(mut t: Tv) {
+    t.hidden = liste.Hidden.defaults(t.cat)
+    for w in t.house.hidden {
+        if w.kind > 2 { continue }
+        if t.cat.find_group(kind_at(w.kind), w.name) is .Some(g) { t.hidden.set(g, w.on) }
+    }
+    let mine = t.stand(t.house.fav)
+    let arrived = t.stand(t.house.arrived)
+    let recent = t.stand(t.house.recent)
+    t.mine = move mine
+    t.arrived = move arrived
+    t.recent = move recent
+    let keys: Vec<liste.Key> = []
+    let from: Vec<u64> = []
+    let gone: Vec<liste.Key> = []
+    let gone_at: Vec<u64> = []
+    let off_all: u64 = 0
+    for i in 0..t.house.places.len() {
+        let name = t.house.places[i].key.clone()
+        if name == OFF { off_all = t.house.places[i].at } else if name.starts_with(OFF) {
+            if read_key(name[1..name.len()]) is .Some(k) {
+                gone.push(k.clone())
+                gone_at.push(t.house.places[i].at)
+            }
+        } else if read_key(name) is .Some(k) {
+            keys.push(k.clone())
+            from.push(i)
+        }
+    }
+    t.off_all = off_all
+    let seen: Map<u32, Seen> = Map.new()
+    let all = t.cat.find_all(keys)
+    for i in 0..all.len() {
+        let .Some(r) = all[i] else { continue }
+        let p = t.house.places[from[i]].clone()
+        let pos = std.num.min<u64>(p.pos, 4294967295)
+        let dur = std.num.min<u64>(p.dur, 4294967295)
+        seen.insert(r, Seen { pos, dur, at: p.at, done: dur > 0 && pos * 100 >= dur * 95 })
+    }
+    t.seen = move seen
+    let off: Map<u32, u64> = Map.new()
+    let which = t.cat.find_all(gone)
+    for i in 0..which.len() { if which[i] is .Some(r) { off.insert(r, gone_at[i]) } }
+    t.off = move off
+}
+
+/// The entries some keys mean, in their order: films and channels themselves, series by the episode that stands for them.
+fn Tv.stand(t: Tv, texts: [str]) -> Vec<u32> {
+    let keys: Vec<liste.Key> = []
+    let of: Vec<u64> = []
+    for i in 0..texts.len() {
+        if read_key(texts[i]) is .Some(k) {
+            keys.push(k.clone())
+            of.push(i)
+        }
+    }
+    let all = t.cat.find_all(keys)
+    let out: Vec<u32> = []
+    let n: u64 = 0
+    for i in 0..texts.len() {
+        let r = liste.NONE
+        if n < of.len() && of[n] == i {
+            if all[n] is .Some(x) { if !t.hidden.has(t.cat.rec(x).group) { r = x } }
+            n += 1
+        } else if t.show_of_key(texts[i]) is .Some(w) { r = t.stand_in(w) }
+        if r != liste.NONE { out.push(r) }
+    }
+    out
+}
+
+/// Films and series that were begun and not finished, the last one first. A series goes on with its next episode.
+pub fn Tv.going_on(t: Tv) -> Vec<u32> {
+    let all: Vec<Going> = []
+    let shows: Map<u32, Going> = Map.new()
+    let off: Map<u32, u64> = Map.new()
+    for i in 0..t.off.keys_view().len() {
+        let at = t.off.values_view()[i]
+        if t.cat.show_of(t.off.keys_view()[i]) is .Some(show) { if at > (off.lookup(show) ?? 0) { off.insert(show, at) } }
+    }
+    let recs = t.seen.keys_view()
+    for i in 0..recs.len() {
+        let r = recs[i]
+        let w = t.seen.values_view()[i]
+        if t.hidden.has(t.cat.rec(r).group) || w.pos < GLANCE_MS || w.at <= t.off_all { continue }
+        if t.cat.show_of(r) is .Some(show) {
+            if off.lookup(show) is .Some(x) { if w.at <= x { continue } }
+            let newer = if shows.lookup(show) is .Some(g) { w.at > g.at } else { true }
+            if newer { shows.insert(show, Going { rec: r, at: w.at }) }
+        } else if !w.done && w.at > (t.off.lookup(r) ?? 0) { all.push(Going { rec: r, at: w.at }) }
+    }
+    for g in shows.values_view() {
+        let done = if t.seen.lookup(g.rec) is .Some(w) { w.done } else { false }
+        if !done { all.push(g.clone()) }
+        else if t.cat.after(g.rec, t.hidden) is .Some(next) { all.push(Going { rec: next, at: g.at }) }
+    }
+    all.sort_by { a, b => if a.at > b.at { Ordering.Less } else if a.at < b.at { Ordering.Greater } else { Ordering.Equal } }
+    let out: Vec<u32> = []
+    for g in all { if out.len() < ROW { out.push(g.rec) } }
+    out
+}
+
+/// The episode to go on with: the last one watched if it was left in the middle, else the one after it;
+/// the first one when nothing was watched yet, or everything.
+pub fn Tv.next_up(t: Tv, show: u32) -> u32 {
+    let first = liste.NONE
+    let last = liste.NONE
+    let half = liste.NONE
+    let last_at: u64 = 0
+    let half_at: u64 = 0
+    for season in t.cat.seasons(show, t.hidden) {
+        for e in t.cat.episodes(show, season, t.hidden) {
+            if first == liste.NONE { first = e }
+            let .Some(w) = t.seen.lookup(e) else { continue }
+            if !w.done && w.at >= half_at {
+                half = e
+                half_at = w.at
+            }
+            if w.at >= last_at {
+                last = e
+                last_at = w.at
+            }
+        }
+    }
+    if half != liste.NONE { return half }
+    if last == liste.NONE { return first }
+    if t.cat.after(last, t.hidden) is .Some(e) { e } else { first }
+}
+
+/// What plays with an entry, after the place of the entry in it: a film alone, an episode with those after it, a channel with its group.
+fn Tv.queue(t: Tv, rec: u32) -> Vec<u32> {
+    match t.cat.rec(rec).kind {
+        .Film => [0, rec]
+        .Episode => {
+            let items: Vec<u32> = [0, rec]
+            let last = rec
+            while items.len() <= QUEUE {
+                let .Some(e) = t.cat.after(last, t.hidden) else { break }
+                items.push(e)
+                last = e
+            }
+            items
+        }
+        .Live => {
+            let all = t.cat.items(t.cat.rec(rec).group)
+            let at: u64 = 0
+            while at < all.len() && all[at] != rec { at += 1 }
+            if at == all.len() { return [0, rec] }
+            let first = if at > QUEUE / 2 { at - QUEUE / 2 } else { 0 }
+            let end = std.num.min<u64>(all.len(), first + QUEUE)
+            let items: Vec<u32> = [(at - first).to_u32()]
+            for i in first..end { items.push(all[i]) }
+            items
+        }
+    }
+}
+
+fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
+    let r = t.cat.rec(rec)
+    let show = t.cat.show_of(rec)
+    let parts = liste.split(t.cat.name(rec))
+    let w = t.seen.lookup(rec) ?? Seen { pos: 0, dur: 0, at: 0, done: false }
+    let mine = if show is .Some(x) {
+        let any = false
+        for m in t.mine { if t.cat.show_of(m) == .Some(x) { any = true } }
+        any
+    } else { t.mine.contains(rec) }
+    let episodes: u32 = if show is .Some(x) { t.cat.show(x).episodes } else { 0 }
+    let year: u32 = if show is .Some(x) { t.cat.show(x).year } else { 0 }
+    [kind_no(r.kind), r.group, r.url_at, r.url_len, r.logo_at, r.logo_len, parts.season, parts.number ?? liste.NONE, episodes, year,
+        (w.pos / 1000).to_u32(), (w.dur / 1000).to_u32(), if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }]
+}
+
+pub const GROUPS: u32 = 0
+pub const ITEMS: u32 = 1
+pub const CONTINUE: u32 = 2
+pub const MINE: u32 = 3
+pub const RECENT: u32 = 4
+pub const ARRIVED: u32 = 5
+pub const SEASONS: u32 = 6
+pub const EPISODES: u32 = 7
+pub const SEARCH: u32 = 8
+pub const PLAYS: u32 = 9
+pub const ABOUT: u32 = 10
+pub const ALL_GROUPS: u32 = 11
+pub const NEXT_UP: u32 = 12
+pub const GROUP: u32 = 13
+pub const COUNT: u32 = 14
+
+/// Numbers out of range give an empty answer: the asker may still hold those of an older list.
+pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
+    let is_rec = a.to_u64() < t.cat.count()
+    if what == GROUPS { return t.cat.groups(kind_at(a)).filter { g => !t.hidden.has(g) } }
+    if what == ALL_GROUPS { return t.cat.groups(kind_at(a)) }
+    if what == ITEMS || what == GROUP {
+        if a.to_u64() >= t.cat.group_count() { return [] }
+        let g = t.cat.group(a)
+        if what == GROUP { return [kind_no(g.kind), g.count, if t.hidden.has(a) { 1 } else { 0 }] }
+        if g.kind != .Episode { return t.cat.items(a).to_vec() }
+        let out: Vec<u32> = []
+        for w in t.cat.items(a) {
+            let r = t.stand_in(w)
+            if r != liste.NONE { out.push(r) }
+        }
+        return out
+    }
+    if what == CONTINUE { return t.going_on() }
+    if what == MINE { return t.mine.clone() }
+    if what == RECENT { return t.recent.clone() }
+    if what == ARRIVED { return t.arrived.clone() }
+    if what == COUNT { return [t.cat.count().to_u32(), t.cat.group_count().to_u32()] }
+    if what == SEARCH {
+        let f = liste.Found.new()
+        t.cat.search(text, t.hidden, mut f)
+        if a == 0 { return f.live.clone() }
+        if a == 1 { return f.films.clone() }
+        let out: Vec<u32> = []
+        for w in f.shows {
+            let r = t.stand_in(w)
+            if r != liste.NONE { out.push(r) }
+        }
+        return out
+    }
+    if !is_rec { return [] }
+    if what == PLAYS { return t.queue(a) }
+    if what == ABOUT { return t.about(a) }
+    let .Some(show) = t.cat.show_of(a) else { return if what == NEXT_UP { [a] } else { [] } }
+    if what == SEASONS { return t.cat.seasons(show, t.hidden) }
+    if what == EPISODES { return t.cat.episodes(show, b, t.hidden) }
+    if what == NEXT_UP { return [t.next_up(show)] }
+    []
+}
+
+pub const TITLE: u32 = 0
+pub const KEY: u32 = 1
+pub const LIST_KEY: u32 = 2
+pub const GROUP_NAME: u32 = 3
+pub const EPISODE: u32 = 4
+pub const KEPT_KEYS: u32 = 5
+pub const PLAY_KEYS: u32 = 6
+pub const NEWS: u32 = 7
+
+/// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
+/// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
+/// PLAY_KEYS the keys of what plays along with it; NEWS those of what the last list brought.
+pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
+    if what == GROUP_NAME { return if id.to_u64() < t.cat.group_count() { t.cat.group(id).name.clone() } else { "" } }
+    if what == NEWS { return t.news.clone() }
+    if id.to_u64() >= t.cat.count() { return "" }
+    if what == PLAY_KEYS {
+        let q = t.queue(id)
+        let out = ""
+        for k in t.cat.keys(q[1..q.len()]) {
+            out.push(key_text(k))
+            out.push("\n")
+        }
+        return out
+    }
+    let show = t.cat.show_of(id)
+    if what == KEY { return key_text(t.cat.key(id)) }
+    if what == TITLE { return if show is .Some(w) { t.cat.show(w).title.clone() } else { t.cat.name(id).to_owned() } }
+    if what == LIST_KEY { return if show is .Some(w) { show_key(t.cat, w) } else { key_text(t.cat.key(id)) } }
+    if what == EPISODE { return liste.split(t.cat.name(id)).rest.trim().clone() }
+    let out = ""
+    for x in t.house.fav {
+        let one: Vec<str> = [x.clone()]
+        let same = false
+        for r in t.stand(one) { if r == id || (show.is_some() && t.cat.show_of(r) == show) { same = true } }
+        if same {
+            out.push(x)
+            out.push("\n")
+        }
+    }
+    out
+}
+
+/// What a new list has that the one at hand has not, as keys by line; at most a row of each.
+fn Tv.arrivals(t: Tv, old: liste.Catalog) -> str {
+    let a = t.cat.arrivals(old)
+    let out = ""
+    for i in 0..std.num.min<u64>(a.films.len(), ROW) {
+        out.push(key_text(t.cat.key(a.films[i])))
+        out.push("\n")
+    }
+    for i in 0..std.num.min<u64>(a.shows.len(), ROW) {
+        out.push(show_key(t.cat, a.shows[i]))
+        out.push("\n")
+    }
+    out
+}
+
+@export("tv_open")
+pub fn c_open() -> u64 { std.hot.box_new<Tv>(Tv.new()) }
+
+@export("tv_feed")
+pub fn c_feed(h: u64, d: [u8], last: bool) -> u32 {
+    let t = std.hot.box_take<Tv>(h)
+    let n = t.feed(d, last)
+    std.hot.box_put<Tv>(h, move t)
+    n.to_u32()
+}
+
+@export("tv_house")
+pub fn c_house(h: u64, text: [u8]) -> bool {
+    let t = std.hot.box_take<Tv>(h)
+    let ok = t.set_house(std.text.from_utf8_slice(text) catch { _ => "" })
+    std.hot.box_put<Tv>(h, move t)
+    ok
+}
+
+/// Returns how many numbers the answer has; what does not fit is left out.
+@export("tv_ask")
+pub fn c_ask(h: u64, what: u32, a: u32, b: u32, text: [u8], mut out: [u32]) -> u32 {
+    let t = std.hot.box_take<Tv>(h)
+    let v = t.ask(what, a, b, std.text.from_utf8_slice(text) catch { _ => "" })
+    std.hot.box_put<Tv>(h, move t)
+    for i in 0..std.num.min<u64>(v.len(), out.len()) { out[i] = v[i] }
+    v.len().to_u32()
+}
+
+@export("tv_text")
+pub fn c_text(h: u64, what: u32, id: u32, mut out: [u8]) -> u32 {
+    let t = std.hot.box_take<Tv>(h)
+    let s = t.text(what, id)
+    std.hot.box_put<Tv>(h, move t)
+    let d = std.bytes.of_str(s)
+    for i in 0..std.num.min<u64>(d.len(), out.len()) { out[i] = d[i] }
+    d.len().to_u32()
+}

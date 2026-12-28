@@ -352,12 +352,18 @@
   "tv.unavailable": "Yayın şu an yanıt vermiyor",
   "tv.next_in": "Sıradaki: {0} · {1} sn",
   "tv.paused": "Duraklatıldı · ",
-  "tv.ready": "Hazır, telefondan bir şey seç",
+  "tv.ready": "Hazır. Kumandada OK'e bas ya da telefondan seç",
   "tv.no_link": "Bağlantı açılamadı, yeniden deneniyor",
   "tv.off_network": "Kutu ağa bağlı değil",
   "tv.scan": "Eşleştirmek için okut",
   "tv.paired": "{0} eşleşti",
   "first_page_help": "Sağlayıcının verdiği adresi yapıştır, listeyi Mi Box'ından al ya da bir .m3u dosyası seç.",
   "enter_the_list_address": "Liste adresini gir",
-  "pair_with_the_box": "Mi Box ile eşleş"
+  "pair_with_the_box": "Mi Box ile eşleş",
+  "tv.no_list": "Henüz liste yok. Adresini Ayarlar'dan ekle ya da telefonunu eşleştir",
+  "tv.list_broken": "Liste okunamadı. Ayarlar'dan yenile",
+  "tv.nothing_here": "Burada henüz bir şey yok",
+  "tv.pair": "Telefon ya da Mac eşleştir",
+  "tv.paired_devices": "Eşleşmiş cihazlar",
+  "tv.entries": "{0} kayıt"
 }

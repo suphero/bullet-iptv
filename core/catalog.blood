@@ -117,6 +117,8 @@ pub fn Catalog.groups(c: Catalog, kind: Kind) -> Vec<u32> {
     out
 }
 
+pub fn Catalog.group_count(c: Catalog) -> u64 { c.groups_.len() }
+
 pub fn Catalog.group(c: Catalog, g: u32) -> view Group { c.groups_[g.to_u64()] }
 
 /// Records of a group of channels or films, shows of a group of series.

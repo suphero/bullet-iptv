@@ -72,11 +72,11 @@ class Remote(
                     JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at).put("rev", it.rev).put("watched", it.watched)
                 })))
                 "shared" -> reply(shared.json().put("n", n))
-                "fav" -> { val new = shared.fav(m.getString("key"), m.getBoolean("on")); ok(); if (new) cast(shared.json()) }
-                "hide" -> { val new = shared.hide(m.getInt("kind"), m.getJSONArray("names").run { List(length()) { getString(it) } }, m.getBoolean("on")); ok(); if (new) cast(shared.json()) }
-                "seen" -> { val new = shared.seen(m.getString("key")); ok(); if (new) cast(shared.json()) }
-                "unseen" -> { val new = shared.unseen(m.getString("key")); ok(); if (new) cast(shared.json()) }
-                "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok() }
+                "fav" -> { val new = shared.fav(m.getString("key"), m.getBoolean("on")); ok(); if (new) told() }
+                "hide" -> { val new = shared.hide(m.getInt("kind"), m.getJSONArray("names").run { List(length()) { getString(it) } }, m.getBoolean("on")); ok(); if (new) told() }
+                "seen" -> { val new = shared.seen(m.getString("key")); ok(); if (new) told() }
+                "unseen" -> { val new = shared.unseen(m.getString("key")); ok(); if (new) told() }
+                "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok(); onHouse() }
                 "phones" -> reply(JSONObject().put("t", "phones").put("n", n).put("phones", JSONArray(phones.all().map {
                     JSONObject().put("id", it.id).put("name", it.name).put("me", it.id == phone.id)
                 })))
@@ -99,6 +99,20 @@ class Remote(
     /** During the countdown it means the next episode. */
     private fun go() { if (countdown != null) return step(1); front(); player.resume() }
     fun status() = player.status()
+
+    /** What the TV's own pages show may be out of date: favourites, places, hidden groups. */
+    var onHouse: () -> Unit = {}
+    /** From the TV's own pages. A series may be on the list under several keys. */
+    fun mine(keys: List<String>, on: Boolean) { var new = false; for (k in keys) new = shared.fav(k, on) || new; if (new) told() }
+    fun hide(kind: Int, names: List<String>, on: Boolean) { if (shared.hide(kind, names, on)) told() }
+    /** Takes a film or a series off the row of what was begun; the place itself stays. */
+    fun off(key: String) { positions.off(key); onHouse() }
+    fun speak(to: String) { onSpeak(to); tell() }
+    fun resize(to: Int) { size = to; onSize(to); tell() }
+    fun unpair(id: String) { if (phones.remove(id)) drop(id) }
+    /** A command about the list, as a phone would give it. */
+    fun desk(what: String) { desk(JSONObject().put("t", what)) }
+    private fun told() { cast(shared.json()); onHouse() }
     val watching: List<Item> get() = items
     val at get() = index
     fun seek(ms: Long) { if (player.status().item?.live == false) { wind(ms); done {} } }
@@ -127,7 +141,7 @@ class Remote(
             if (s.phase == Phase.PAUSED) { keep(); rest = later(PARK_MS) { player.park(); rest = later(LEAVE_MS - PARK_MS) { stop() } } }
             if (s.phase == Phase.ENDED || s.phase == Phase.FAILED) rest = later(LEAVE_MS) { stop() }
         }
-        if (s.phase == Phase.PLAYING && s.item?.live == true && shared.seen(s.item.key)) cast(shared.json())
+        if (s.phase == Phase.PLAYING && s.item?.live == true && shared.seen(s.item.key)) told()
         if (s.phase == Phase.PLAYING) { if (beat == null) beat() } else { beat?.invoke(); beat = null }
         tell()
     }
@@ -154,7 +168,11 @@ class Remote(
             Item(getString("key").ifEmpty { throw No("bad") }, getString("title"), optString("sub"), getString("url").also { u -> if (!u.startsWith("http://") && !u.startsWith("https://")) throw No("bad") }, optBoolean("live"))
         } }
         if (i !in all.indices) throw No("bad")
-        val from = if (m.has("from")) m.getLong("from").coerceAtLeast(0) else null
+        watch(all, i, if (m.has("from")) m.getLong("from").coerceAtLeast(0) else null)
+    }
+
+    /** Plays one of [all]; without [from] a film goes on where it was left. */
+    fun watch(all: List<Item>, i: Int, from: Long?) {
         calm(); keep()
         items = all; index = i
         front()
@@ -192,6 +210,7 @@ class Remote(
         val s = player.status(); val i = s.item ?: return
         if (i.live || s.phase == Phase.OPENING || s.phase == Phase.FAILED || s.phase == Phase.IDLE) return
         positions.save(i.key, if (s.phase == Phase.ENDED && s.dur > 0) s.dur else s.pos, s.dur)
+        onHouse()
     }
 
     private companion object {
