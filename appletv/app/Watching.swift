@@ -43,7 +43,7 @@ final class Watching: UIViewController, Keys.Hands {
         for (d, k) in [(UISwipeGestureRecognizer.Direction.up, Keys.Key.up), (.down, .down)] { let g = Swipe(k) { [weak self] in if self?.presentedViewController == nil { self?.keys.press($0, 0) } }; g.direction = d; view.addGestureRecognizer(g) }
     }
     private func changed() {
-        if session.status.item == nil { if presentingViewController != nil, !isBeingDismissed { presentingViewController?.dismiss(animated: true) }; aimed = nil; Home.one.renewal.beat(); return }
+        if session.status.item == nil { if presentingViewController != nil, !isBeingDismissed { presentingViewController?.dismiss(animated: true) }; aimed = nil; Home.one.rested(); return }
         bar.show(session, aimed)
     }
     override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); if session.status.item == nil { presentingViewController?.dismiss(animated: false) } } // it ended before it was there

@@ -41,8 +41,9 @@ final class Renewal {
         guard hasUrl, !busy else { return }
         let hour: Int64 = 3_600_000, t = now()
         func since(_ then: Int64) -> Int64 { then == 0 || then > t ? .max : t - then } // a clock that jumped back must not put it off for years
-        let due = missing() || s.every > 0 && since(s.last) >= Int64(s.every) * hour
-        guard wanted || due && since(s.tried) >= hour else { return }
+        let gone = missing() // without a list there is nothing to look at
+        let due = gone || s.every > 0 && since(s.last) >= Int64(s.every) * hour
+        guard wanted || due && since(s.tried) >= (!gone ? hour : s.why.isEmpty ? 0 : 60_000) else { return }
         wanted = false; s.tried = t; let asked = url
         stop = {}
         let cancel = fetch(url) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }

@@ -27,9 +27,10 @@ final class Home {
     func start() { read(); renewal.beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in renewal.beat() } }
     func read() { book.read(list.current, house: house.json) }
 
-    /// What is remembered changes often while something plays; Blood hears of it once.
-    private var stirred: (() -> Void)?
-    private func stir() { stirred?(); stirred = after(150) { [self] in stirred = nil; book.house(house.json) } }
+    /// What is remembered changes often while something plays; the pages behind it hear of it once, afterwards.
+    private var stirred: (() -> Void)?, late = false
+    func rested() { if late { late = false; stir() }; renewal.beat() }
+    private func stir() { if session.status.item != nil { late = true; return }; stirred?(); stirred = after(150) { [self] in stirred = nil; book.house(house.json) } }
     private func tell(_ newList: Bool, settingsOnly: Bool = false) { pages.removeAll { $0.page == nil }; for p in pages { if let p = p.page, !settingsOnly || p.isSettings { p.refresh(newList) } } }
 
     // What the pages do

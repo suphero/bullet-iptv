@@ -30,6 +30,10 @@ class Shelves: Page, UICollectionViewDelegate {
     func put(_ all: [Shelf], empty: String? = nil) {
         let old = shelves; shelves = all.compactMap { s in var had = Set<UInt32>(); let r = s.recs.filter { had.insert($0).inserted }; return r.isEmpty ? nil : Shelf(key: s.key, title: s.title, recs: r, wide: s.wide) }
         nothing.show(shelves.isEmpty ? empty : nil); grid.isHidden = shelves.isEmpty
+        if old.count == shelves.count, zip(old, shelves).allSatisfy({ $0.key == $1.key && $0.recs == $1.recs && $0.title == $1.title }) { // only a mark, or how far it was watched
+            for case let c as Cell in grid.visibleCells { if let i = grid.indexPath(for: c) { c.show(c.rec, shelves[i.section].wide ? Look.logo : Look.poster) } }
+            return
+        }
         var s = NSDiffableDataSourceSnapshot<String, Id>()
         s.appendSections(shelves.map(\.key)); for x in shelves { s.appendItems(x.recs.map { Id(shelf: x.key, rec: $0) }, toSection: x.key) }
         let same = Set(data.snapshot().itemIdentifiers)
@@ -53,7 +57,7 @@ final class Nothing: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         text.textAlignment = .center; mark.contentMode = .scaleAspectFit
-        button.addAction(UIAction { _ in Home.one.askAddress() }, for: .primaryActionTriggered); button.accessibilityIdentifier = "add"; button.configuration?.baseForegroundColor = Look.ground
+        button.addAction(UIAction { _ in if Home.one.renewal.hasUrl { _ = Home.one.renewal.refresh() } else { Home.one.askAddress() } }, for: .primaryActionTriggered); button.accessibilityIdentifier = "add"; button.configuration?.baseForegroundColor = Look.ground
         let s = UIStackView(arrangedSubviews: [mark, text, button]); s.axis = .vertical; s.alignment = .center; s.spacing = 48
         put(s, [s.centerXAnchor.constraint(equalTo: centerXAnchor), s.centerYAnchor.constraint(equalTo: centerYAnchor), text.widthAnchor.constraint(lessThanOrEqualToConstant: 1100), mark.heightAnchor.constraint(equalToConstant: 200)])
     }
@@ -63,7 +67,7 @@ final class Nothing: UIView {
     func show(_ t: String?) {
         let b = Home.one.book.state, first = b == .none && !Home.one.renewal.busy
         isHidden = t == nil; text.text = b == .ready ? t : b == .reading ? Said.say("preparing_the_list") : Home.one.renewal.busy ? Said.say("getting_the_list") : b == .broken ? Said.say("tv.list_broken") : Home.one.renewal.hasUrl && !Home.one.renewal.why.isEmpty ? lately() : Said.say("atv.no_list")
-        button.isHidden = !first; button.configuration?.title = Said.say("add_your_channel_list"); mark.isHidden = b == .ready
+        button.isHidden = !first; button.configuration?.title = Said.say(Home.one.renewal.hasUrl ? "refresh_now" : "add_your_channel_list"); mark.isHidden = b == .ready
     }
 }
 

@@ -151,6 +151,8 @@ test("nothing is fetched while something plays; it is made up for") { let (r, n,
     b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 2) }
 test("a failure says why and is tried again after an hour") { let (r, n, c, _) = renewal(); _ = r.set("http://x", every: 24); n.done!("refused"); same(r.why, "refused"); r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
 test("a list that tvOS threw away is fetched again, also when it is refreshed only by hand") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 0); n.done!(nil); c.pass(100 * 3_600_000); r.beat(); same(n.asked.count, 1); b.missing = true; r.beat(); same(n.asked.count, 2) }
+test("a list that tvOS threw away right after it came is fetched at once; a failure is tried again after a minute") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 24); n.done!(nil)
+    c.pass(60_000); b.missing = true; r.beat(); same(n.asked.count, 2); n.done!("refused"); r.beat(); same(n.asked.count, 2); c.pass(61_000); r.beat(); same(n.asked.count, 3) }
 test("the address is only in the vault") { let m = Memory(), v = Memory(); let (r, n, _, _) = renewal(m, v); _ = r.set("http://secret.example/x", every: 12); n.done!("io"); same(m.all.values.contains { $0.contains("secret") }, false); same(v.all.values.contains { $0.contains("secret") }, true)
     r.forget(); same(r.hasUrl, false); same(v.all.values.contains { $0.contains("secret") }, false) }
 
