@@ -34,9 +34,11 @@ build:mac|build:macstore|upload:mac)
     case $1:$on in
     build:mac) $X -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData build;;
     build:macstore) $X -destination 'platform=macOS,arch=arm64' -derivedDataPath DerivedData-try $STORE build;; # as in the store, but it still takes the words for measuring
-    upload:mac) rm -rf build/store
+    upload:mac) rm -rf build/store; umask 022 # Apple refuses a package with files that only their owner may read
         $X -destination generic/platform=macOS -derivedDataPath DerivedData-store -archivePath build/store/BulletIPTV.xcarchive $STORE MAC_DEFS=APP_STORE CURRENT_PROJECT_VERSION="${BUILD:?}" archive
         xcodebuild -quiet -exportArchive -archivePath build/store/BulletIPTV.xcarchive -exportOptionsPlist store.plist -exportPath build/store
+        rm -rf build/bom; pkgutil --expand build/store/BulletIPTV.pkg build/bom
+        CLOSED=$(lsbom -p Mf $(find build/bom -name Bom) | awk '$1 !~ /^[l?]/ && substr($1,8,1) != "r"'); [ -z "$CLOSED" ] || { echo "closed to other users: $CLOSED"; exit 1; }
         [ -n "${DRY:-}" ] || API_PRIVATE_KEYS_DIR=$(dirname "$ASC_KEY") xcrun altool --upload-app -f build/store/BulletIPTV.pkg -t macos --apiKey "$ASC_KID" --apiIssuer "$ASC_ISS";;
     esac;;
 # TestFlight. The key's place, its id and its issuer come from store.env, which Git ignores; BUILD must grow with every upload.
