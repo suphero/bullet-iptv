@@ -17,7 +17,7 @@ fn missing() -> State {
 
 test "without_a_list_one_can_be_chosen" {
     let s = missing()
-    assert s.notice() is .Some(n) && n.choose && !n.close
+    assert s.notice() is .Some(n) && n.choose && n.first && !n.close
     apply(mut s, .ChooseList)
     assert s.wishes == [ASK_CHOOSE]
 }
@@ -65,4 +65,38 @@ test "news_of_a_wrong_size_is_ignored" {
     let s = missing()
     s.hear([1, 2, 3])
     assert s.news == .Nothing
+}
+
+test "the_first_page_takes_an_address_and_tells_how_it_goes" {
+    let s = missing()
+    s.linked(text_event(LINK_LIST, 0, "address\nhttp://h/list"))
+    s.renew()
+    assert jobs(s).contains(LIST_FETCH)
+    assert s.notice() is .Some(n) && n.title == s.say("getting_the_list") && !n.first
+    s.linked(text_event(LINK_LIST, 0, "done\n3\nrefused"))
+    assert s.notice() is .Some(m) && m.first && m.text == s.say("the_provider_refused_check_the_address")
+}
+
+test "from_the_first_page_to_the_devices_and_back" {
+    let s = missing()
+    apply(mut s, .Devices)
+    assert s.notice().is_none() && s.nav.page() == .Device
+    apply(mut s, .Back)
+    assert s.notice() is .Some(n) && n.first
+}
+
+test "after_a_refused_file_the_first_page_comes_back" {
+    let s = missing()
+    s.hear(news(3, 0, 0))
+    assert s.notice() is .Some(n) && n.close
+    apply(mut s, .KeepList)
+    assert s.notice() is .Some(m) && m.first
+}
+
+test "the_devices_have_a_way_back_without_a_list" {
+    let s = missing()
+    s.glass = true
+    assert s.bars_order() is .Some(a) && a.contains("\"shown\":false")
+    apply(mut s, .Devices)
+    assert s.bars_order() is .Some(b) && b.contains("\"shown\":true") && b.contains("\"back\":true") && b.contains("\"tabs\":false")
 }

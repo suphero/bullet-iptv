@@ -114,7 +114,9 @@ fn State.renew(mut s: State) {
     let what: u32 = if s.on_box() {
         let .Some(b) = r.from_box else { return }
         // A list on its way must not make the picture stutter.
-        if s.link.phase != .Up || moving || r.sha.is_empty() || s.now < r.not_before { 0 }
+        if s.link.phase != .Up || moving || s.now < r.not_before { 0 }
+        else if s.status == .Missing { if b.version > 0 && b.sha != r.useless { LIST_GET } else { 0 } }
+        else if r.sha.is_empty() { 0 }
         else if b.sha == r.sha { 0 }
         else if r.fresh || b.version == 0 { if r.sha == r.refused { 0 } else { LIST_PUT } }
         else if b.sha != r.useless { LIST_GET }

@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 370] = [
+const WORD_KEYS: [str; 373] = [
     "add_a_mac",
     "add_to_my_list",
     "add_your_channel_list",
@@ -99,6 +99,7 @@ const WORD_KEYS: [str; 370] = [
     "done",
     "edit",
     "edit_groups",
+    "enter_the_list_address",
     "episode_n",
     "episodes",
     "episodes.one",
@@ -112,6 +113,7 @@ const WORD_KEYS: [str; 370] = [
     "films_n",
     "films_n.one",
     "finished",
+    "first_page_help",
     "first_results",
     "forget_the_address",
     "forward_10_seconds",
@@ -226,6 +228,7 @@ const WORD_KEYS: [str; 370] = [
     "outside_request_link",
     "pair",
     "pair_another_box",
+    "pair_with_the_box",
     "pair_with_the_mi_box",
     "pairing",
     "pairing_gone",
@@ -376,7 +379,7 @@ const WORD_KEYS: [str; 370] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 370] = [
+const WORDS: [[str; 2]; 373] = [
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
     ["Add your channel list", "Kanal listeni ekle"],
@@ -472,6 +475,7 @@ const WORDS: [[str; 2]; 370] = [
     ["Done", "Bitti"],
     ["Edit", "Düzenle"],
     ["Edit groups", "Grupları düzenle"],
+    ["Enter the list address", "Liste adresini gir"],
     ["Episode {0}", "{0}. bölüm"],
     ["{0} episodes", "{0} bölüm"],
     ["{0} episode", "{0} bölüm"],
@@ -485,6 +489,7 @@ const WORDS: [[str; 2]; 370] = [
     ["{0} films", "{0} film"],
     ["{0} film", "{0} film"],
     ["Finished", "Bitti"],
+    ["Paste the address from your provider, get the list from your Mi Box, or choose an .m3u file.", "Sağlayıcının verdiği adresi yapıştır, listeyi Mi Box'ından al ya da bir .m3u dosyası seç."],
     ["First {0} of {1} results", "{1} sonuçtan ilk {0}"],
     ["Forget the address", "Adresi unut"],
     ["Forward 10 seconds", "10 saniye ileri"],
@@ -599,6 +604,7 @@ const WORDS: [[str; 2]; 370] = [
     ["This request came from outside the app. Address: {0}. Cancel if you did not send the link from your phone yourself.", "Bu istek uygulamanın dışından geldi. Adres: {0}. Bağlantıyı telefonundan sen göndermediysen vazgeç."],
     ["Pair", "Eşleş"],
     ["Pair another box", "Başka bir kutu eşleştir"],
+    ["Pair with the Mi Box", "Mi Box ile eşleş"],
     ["Pair with the Mi Box?", "Mi Box ile eşleşilsin mi?"],
     ["Pairing", "Eşleşiyor"],
     ["The Mi Box no longer knows this device. Scan the code on the TV to pair again.", "Mi Box bu cihazı artık tanımıyor. TV'deki kodu okutup yeniden eşleştir."],

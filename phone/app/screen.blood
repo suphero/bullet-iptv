@@ -7,7 +7,7 @@ pub fn screen(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
         v.col("root", ui.Box { h: .Fill, style: root }) { mut v => notice_page(s, n, mut v) }
         return
     }
-    if s.status != .Ready {
+    if s.status == .Loading {
         v.col("root", ui.Box { h: .Fill, align: .Center, justify: .Center, style: root }) { mut v =>
             let quiet = v.style(words(17.0, REGULAR, muted()))
             v.text("say", s.say("opening_the_list"), quiet)

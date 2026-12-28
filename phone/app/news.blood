@@ -12,8 +12,8 @@ pub const TAKING: u32 = 7
 @derive(Copy, Eq)
 pub enum News { Nothing, Taking, Ask { before: u64, now: u64 }, Refused { why: u32 } }
 
-/// A page of its own with at most two buttons.
-pub struct Notice { title: str, text: str, choose: bool, take: bool, close: bool, pair: bool = false, here: bool = false }
+/// A page of its own. `first` is that of a new installation: every way to get a list.
+pub struct Notice { title: str, text: str, choose: bool, take: bool, close: bool, pair: bool = false, here: bool = false, first: bool = false }
 
 /// LIST_NEWS: the verdict as u32, then how many entries there were and are, as u64.
 fn State.hear(mut s: State, data: [u8]) {
@@ -52,10 +52,15 @@ fn State.notice(s: State) -> Option<Notice> {
                 else if why == 5 { s.say("this_list_is_already_in_use_if") }
                 else if why == 6 { s.say("the_file_is_larger_than_100_mb") }
                 else { s.say("the_file_could_not_be_read_check") }
-            .Some(Notice { title: s.say("the_list_was_not_added"), text, choose: true, take: false, close: ready })
+            .Some(Notice { title: s.say("the_list_was_not_added"), text, choose: true, take: false, close: true })
         }
-        .Nothing => if s.status == .Missing {
-            .Some(Notice { title: s.say("add_your_channel_list"), text: s.say("choose_the_m3u_file_from_your_provider"), choose: true, take: false, close: false })
+        .Nothing => if s.status == .Missing && s.nav.page() != .Device {
+            let r = s.house.list.clone()
+            if r.wanted || r.job == LIST_FETCH || r.job == LIST_GET {
+                return .Some(Notice { title: s.say("getting_the_list"), text: s.say("this_may_take_a_few_seconds"), choose: false, take: false, close: false })
+            }
+            let text = if r.why.is_empty() { s.say("first_page_help") } else { list_trouble(r.why, s.tongue) }
+            .Some(Notice { title: s.say("add_your_channel_list"), text, choose: true, take: false, close: false, first: true })
         } else { .None }
     }
 }
@@ -77,7 +82,12 @@ fn notice_page(s: State, n: Notice, mut v: ui.View<Msg>) {
                 button(mut v, "here", s.say("play_here"), true, .StopTv { yes: true })
                 button(mut v, "there", s.say("keep_it_on_the_tv"), false, .StopTv { yes: false })
             }
-            if n.choose { button(mut v, "choose", s.say("choose_a_list_file"), true, .ChooseList) }
+            if n.first {
+                button(mut v, "address", s.say("enter_the_list_address"), true, .ListAddress)
+                button(mut v, "box", s.say("pair_with_the_box"), false, .Devices)
+                button(mut v, "file", s.say("choose_a_list_file"), false, .ChooseList)
+            }
+            else if n.choose { button(mut v, "choose", s.say("choose_a_list_file"), true, .ChooseList) }
             if n.take { button(mut v, "take", s.say("use_the_new_list"), true, .TakeList) }
             if n.close { button(mut v, "close", if n.take { s.say("keep_the_old_one") } else { s.say("close") }, false, .KeepList) }
         }

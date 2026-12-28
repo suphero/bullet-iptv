@@ -230,3 +230,15 @@ test "the_file_may_be_read_after_the_list" {
     s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
     assert s.house.list.sha == "aaa"
 }
+
+test "a_phone_without_any_list_gets_the_boxs" {
+    let s = paired()
+    s.status = .Missing
+    from_box(mut s, info("bbb", ""))
+    assert jobs(s) == [LIST_GET]
+    // Nothing is given to a box while there is nothing to give.
+    let t = paired()
+    t.status = .Missing
+    from_box(mut t, "{\"t\":\"list_info\",\"version\":0,\"size\":0,\"sha\":\"\",\"count\":0,\"every\":24,\"last\":0}")
+    assert jobs(t).is_empty()
+}

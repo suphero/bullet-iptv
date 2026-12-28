@@ -19,13 +19,13 @@ fn State.under(s: State) -> f32 {
 fn State.bars_order(mut s: State) -> Option<str> {
     if !s.glass { return .None }
     let page = s.nav.page()
-    let shown = s.floats() && page != .Watch && s.status == .Ready && s.notice().is_none()
+    let shown = s.floats() && page != .Watch && s.status != .Loading && s.notice().is_none()
     let tab: u32 = 0
     for i in 0..5u32 { if s.nav.tab == TABS[i.to_u64()] { tab = i } }
     let x = s.link.state
     let strip = if shown && s.strip_shown() { "{\"title\":${std.json.encode<str>(x.title)},\"sub\":${std.json.encode<str>(x.sub)},\"on\":${x.phase != .Paused && x.phase != .Ended}}" } else { "null" }
     let where_ = if page == .Device || page == .Find { "" } else { s.where_now() }
-    let text = "{\"shown\":$shown,\"tab\":$tab,\"tabs\":${page != .Remote},\"back\":${!s.nav.over.is_empty()},\"gear\":${s.nav.over.is_empty() && page != .Find},\"device\":${std.json.encode<str>(where_)},\"tv\":${s.far()},\"up\":${s.casting() || (s.on_box() && s.link.phase == .Up)},\"strip\":$strip}"
+    let text = "{\"shown\":$shown,\"tab\":$tab,\"tabs\":${page != .Remote && s.status == .Ready},\"back\":${!s.nav.over.is_empty()},\"gear\":${s.nav.over.is_empty() && page != .Find},\"device\":${std.json.encode<str>(where_)},\"tv\":${s.far()},\"up\":${s.casting() || (s.on_box() && s.link.phase == .Up)},\"strip\":$strip}"
     if text == s.told_bars { return .None }
     s.told_bars = text.clone()
     .Some(text)
