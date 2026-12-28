@@ -178,6 +178,15 @@ Why the sandbox rights are needed. Outgoing connections: the list, the posters a
 
 The app does not record, save or convert streams into files. Source code: {URL}'''
 
+# What is new in the iPhone's 1.0.1
+IOS_NEWS = dict(
+    en="""• A film that arrives slowly is no longer closed with the message that its format is unknown.
+• When this device cannot show a film's picture, the app says so at once instead of staying black.
+• The picture of the previous film disappears as soon as you open another one.""",
+    tr="""• Yavaş gelen bir film artık "biçim tanınmıyor" denerek kapatılmıyor.
+• Cihaz bir filmin görüntüsünü gösteremiyorsa ekran siyah kalmıyor, uygulama bunu hemen söylüyor.
+• Başka bir film açtığında öncekinin görüntüsü hemen kayboluyor.""")
+
 if __name__ == '__main__':
     bad = 0
     for l, d in (('en', EN), ('tr', TR)):
@@ -188,5 +197,6 @@ if __name__ == '__main__':
         for k, most in dict(keywords=100, promo=170, text=4000).items():
             n = len(d[k]); bad += n > most
             print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
+    for l, t in IOS_NEWS.items(): print('ios news', l, len(t), 'of 4000'); bad += len(t) > 4000
     for r in REVIEW, ATV_REVIEW, MAC_REVIEW: print('review', len(r), 'of 4000'); bad += len(r) > 4000
     raise SystemExit(bad)
