@@ -262,7 +262,7 @@ test "the_switch_is_remembered_and_on_for_older_files" {
 }
 
 priv fn billed(name: str) -> str {
-    let (title, more) = billing(name)
+    let (title, more) = liste.billing(name)
     "$title|$more"
 }
 

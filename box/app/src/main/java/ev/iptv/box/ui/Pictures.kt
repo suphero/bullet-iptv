@@ -16,7 +16,7 @@ import okhttp3.Request
 
 /** Posters and logos. The newest wish comes first, and what went out of sight meanwhile is not fetched. */
 class Pictures(context: Context, private val arrived: () -> Unit) {
-    private val web = OkHttpClient.Builder().cache(Cache(File(context.cacheDir, "pictures"), 150L shl 20)).callTimeout(20, TimeUnit.SECONDS).build()
+    private val at = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private val kept = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 4).toInt().coerceAtMost(64 shl 20)) { override fun sizeOf(k: String, v: Bitmap) = v.byteCount }
     /** What could not be had, and when: the network may only have been late. */
@@ -51,11 +51,7 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
     }
 
     private fun load(url: String, w: Int): Bitmap? {
-        val data = web.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            val body = r.body ?: return null
-            if (!r.isSuccessful || body.contentLength() > 8 shl 20) return null
-            body.source().let { s -> s.request(8L shl 20); s.buffer.readByteArray() }
-        }
+        val data = file(at, url) ?: return null
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, o)
         if (o.outWidth <= 0 || o.outHeight <= 0 || o.outWidth.toLong() * o.outHeight > 40_000_000) return null
@@ -63,5 +59,17 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
         o.inJustDecodeBounds = false; o.inSampleSize = by
         o.inPreferredConfig = if (o.outMimeType == "image/jpeg") Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
         return BitmapFactory.decodeByteArray(data, 0, data.size, o)?.also { it.prepareToDraw() }
+    }
+
+    companion object {
+        @Volatile private var web: OkHttpClient? = null
+        /** One for all: two caches must not share a folder. */
+        private fun web(c: Context) = web ?: synchronized(this) { web ?: OkHttpClient.Builder().cache(Cache(File(c.applicationContext.cacheDir, "pictures"), 150L shl 20)).callTimeout(20, TimeUnit.SECONDS).build().also { web = it } }
+        /** The picture as it came; at once when it was fetched before. Not on the screen's own thread. */
+        fun file(c: Context, url: String): ByteArray? = web(c).newCall(Request.Builder().url(url).build()).execute().use { r ->
+            val body = r.body ?: return null
+            if (!r.isSuccessful || body.contentLength() > 8 shl 20) return null
+            body.source().let { s -> s.request(8L shl 20); s.buffer.readByteArray() }
+        }
     }
 }

@@ -9,7 +9,7 @@ android {
     if (store && key != null) signingConfigs.create("play") {
         storeFile = file(key); storePassword = System.getenv("PLAY_KEYSTORE_PASSWORD"); keyAlias = "upload"; keyPassword = storePassword
     }
-    sourceSets["main"].assets.srcDir("../../phone/words")
+    sourceSets["main"].assets.srcDirs("../../phone/words", "../../phone/assets")
     namespace = "ev.iptv.box"
     compileSdk = 36
     defaultConfig {

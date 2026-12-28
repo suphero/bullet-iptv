@@ -152,3 +152,19 @@ test "a_broken_house_changes_nothing" {
     assert(!t.set_house("{\"fav\":"))
     assert(t.ask(MINE, 0, 0, "") == [3])
 }
+
+test "films_for_the_waiting_screen" {
+    let l = text_list()
+    l.push(entry("Film Üç - Film Three (2022) TRSub", "EN | FILM", "movie/u/p/14.mkv", "http://l/14"))
+    l.push(entry("Film Dört", "TR | FILM", "movie/u/p/15.mkv", "http://l/15"))
+    l.push(entry("Gizli İki", "XXX | F", "movie/u/p/16.mkv", "http://l/16"))
+    let t = made(l)
+    // One of each group in turn; only films with a picture, and never those of adult groups.
+    let names: Vec<str> = []
+    for r in t.ask(SHOWCASE, 0, 0, "") { names.push(t.text(TITLE, r)) }
+    assert names == ["Film Bir (2020)", "Film Üç - Film Three (2022) TRSub", "Film Dört"]
+    assert t.text(BILLING, t.ask(SHOWCASE, 0, 0, "")[1]) == "Film Üç\nFilm Three (2022)"
+    with(mut t, [], [], [Wish { kind: 1, name: "XXX | F", on: false }, Wish { kind: 1, name: "TR | FILM", on: true }])
+    let left = t.ask(SHOWCASE, 0, 0, "")
+    assert left.len() == 1 && t.text(TITLE, left[0]).starts_with("Film Üç")
+}

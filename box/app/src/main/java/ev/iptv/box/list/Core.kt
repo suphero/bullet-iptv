@@ -18,8 +18,8 @@ interface Core {
 
 /** What can be asked, numbered as in tv/lib.blood. */
 object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; const val MINE = 3; const val RECENT = 4; const val ARRIVED = 5; const val SEASONS = 6
-    const val EPISODES = 7; const val SEARCH = 8; const val PLAYS = 9; const val ABOUT = 10; const val ALL_GROUPS = 11; const val NEXT_UP = 12; const val GROUP = 13; const val COUNT = 14 }
-object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7 }
+    const val EPISODES = 7; const val SEARCH = 8; const val PLAYS = 9; const val ABOUT = 10; const val ALL_GROUPS = 11; const val NEXT_UP = 12; const val GROUP = 13; const val COUNT = 14; const val SHOWCASE = 15 }
+object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8 }
 
 /** Its functions are in tv/native/bridge.c. They throw when Blood gave up; nothing more can be asked then. */
 object Native {

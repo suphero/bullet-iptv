@@ -70,51 +70,12 @@ fn State.slides(s: State) -> Vec<CastPic> {
             let x = s.cat.rec(rec)
             let g = s.cat.group(x.group)
             if g.kind != .Film || g.hidden_by_default || x.logo_len == 0 || !had.insert(rec) { continue }
-            let (title, more) = billing(s.cat.name(rec))
+            let (title, more) = liste.billing(s.cat.name(rec))
             out.push(CastPic { at: "${s.version}\n${x.logo_at}\n${x.logo_len}", title, more })
             if out.len() == SLIDES_FILMS { return out }
         }
     }
     if out.len() < 2 { [] } else { out } // one alone would only stand there
-}
-
-/// What lists add behind a film's name for its language and quality.
-const ADDED: [str; 8] = [" TR", " TRSub", " MULTI", " EU", " EN", " DE", " 4K", " HD"]
-
-/// A film's name as a cinema would write it, and what goes under it: the other name and the year.
-/// "Son Bir Atış - One Last Shot (2026) TRSub" gives "Son Bir Atış" and "One Last Shot (2026)".
-fn billing(name: str) -> (str, str) {
-    let b = std.bytes.of_str(name)
-    let end: u64 = name.len()
-    let year = ""
-    // The last year in brackets, or after a dash, ends the name.
-    for i in 1..b.len() {
-        let open = b[i] == '(' && i + 5 < b.len() && b[i + 5] == ')'
-        let dash = b[i] == '-' && b[i - 1] == ' ' && i + 5 < b.len() && b[i + 1] == ' ' && (i + 6 == b.len() || b[i + 6] == ' ')
-        let from = if open { i + 1 } else { i + 2 }
-        if !open && !dash { continue }
-        let digits = true
-        for k in from..from + 4 { if b[k] < '0' || b[k] > '9' { digits = false } }
-        if !digits { continue }
-        year = name[from..from + 4].clone()
-        end = i
-    }
-    let title = name[0..end].trim().clone()
-    if year.is_empty() {
-        loop {
-            let cut = false
-            for a in ADDED { if title.len() > a.len() && title.ends_with(a) { title = title[0..title.len() - a.len()].trim().clone(); cut = true } }
-            if !cut { break }
-        }
-    }
-    let other = ""
-    let at = title.find(" - ") catch { std.NotFound { .. } => 0 }
-    if at > 0 {
-        other = title[at + 3..title.len()].trim().clone()
-        title = title[0..at].trim().clone()
-    }
-    let more = if other.is_empty() { year } else if year.is_empty() { other } else { "$other ($year)" }
-    (title, more)
 }
 
 fn State.slides_switched(mut s: State) {

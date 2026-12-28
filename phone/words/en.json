@@ -392,6 +392,8 @@
   "tv.no_link": "The connection did not open, trying again",
   "tv.off_network": "The box is not on the network",
   "tv.scan": "Scan to pair",
+  "tv.scan_help": "In the Bullet IPTV app on your phone, open the devices and scan this code",
+  "tv.alone_help": "Without a phone: press OK on the remote and enter the list address in Settings",
   "tv.paired": "{0} is paired",
   "first_page_help": "Paste the address from your provider, get the list from your Mi Box, or choose an .m3u file.",
   "enter_the_list_address": "Enter the list address",

@@ -4,6 +4,13 @@
 #include <jni.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+
+// ffmpeg's TLS wants these two for its DTLS part, which nothing here can open: UDP is left out of the build.
+struct URLContext; struct sockaddr_storage;
+void ff_udp_get_last_recv_addr(struct URLContext *h, struct sockaddr_storage *a, socklen_t *n); int ff_udp_set_remote_addr(struct URLContext *h, const struct sockaddr *a, socklen_t n, int connect);
+void ff_udp_get_last_recv_addr(struct URLContext *h, struct sockaddr_storage *a, socklen_t *n) { (void)h; (void)a; *n = 0; }
+int ff_udp_set_remote_addr(struct URLContext *h, const struct sockaddr *a, socklen_t n, int connect) { (void)h; (void)a; (void)n; (void)connect; return -1; }
 
 static JavaVM *vm; static jclass wire; static jmethodID told;
 

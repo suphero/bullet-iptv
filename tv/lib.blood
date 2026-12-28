@@ -5,6 +5,7 @@ namespace tvlist
 
 const ROW: u64 = 30
 const QUEUE: u64 = 200
+const SHOWN: u64 = 60
 /// A film left after a mere glance is not worth going on with.
 const GLANCE_MS: u64 = 60000
 const OFF: str = "-"
@@ -301,6 +302,27 @@ pub const ALL_GROUPS: u32 = 11
 pub const NEXT_UP: u32 = 12
 pub const GROUP: u32 = 13
 pub const COUNT: u32 = 14
+pub const SHOWCASE: u32 = 15
+
+/// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
+/// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
+fn Tv.showcase(t: Tv) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let had: Set<u32> = Set.new()
+    let groups = t.cat.groups(.Film).filter { g => !t.hidden.has(g) && !t.cat.group(g).hidden_by_default }
+    for i in 0..ROW {
+        for k in 0..groups.len() + 1 {
+            if i >= (if k == 0 { t.arrived.len() } else { t.cat.items(groups[k - 1]).len() }) { continue }
+            let rec = if k == 0 { t.arrived[i] } else { t.cat.items(groups[k - 1])[i] }
+            let x = t.cat.rec(rec)
+            let g = t.cat.group(x.group)
+            if g.kind != .Film || g.hidden_by_default || t.hidden.has(x.group) || x.logo_len == 0 || !had.insert(rec) { continue }
+            out.push(rec)
+            if out.len() == SHOWN { return out }
+        }
+    }
+    out
+}
 
 /// Numbers out of range give an empty answer: the asker may still hold those of an older list.
 pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
@@ -323,6 +345,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
     if what == MINE { return t.mine.clone() }
     if what == RECENT { return t.recent.clone() }
     if what == ARRIVED { return t.arrived.clone() }
+    if what == SHOWCASE { return t.showcase() }
     if what == COUNT { return [t.cat.count().to_u32(), t.cat.group_count().to_u32()] }
     if what == SEARCH {
         let f = liste.Found.new()
@@ -354,9 +377,11 @@ pub const EPISODE: u32 = 4
 pub const KEPT_KEYS: u32 = 5
 pub const PLAY_KEYS: u32 = 6
 pub const NEWS: u32 = 7
+pub const BILLING: u32 = 8
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
+/// BILLING a film's name and, on the next line, what goes under it;
 /// PLAY_KEYS the keys of what plays along with it; NEWS those of what the last list brought.
 pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == GROUP_NAME { return if id.to_u64() < t.cat.group_count() { t.cat.group(id).name.clone() } else { "" } }
@@ -370,6 +395,10 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
             out.push("\n")
         }
         return out
+    }
+    if what == BILLING {
+        let (title, more) = liste.billing(t.cat.name(id))
+        return "$title\n$more"
     }
     let show = t.cat.show_of(id)
     if what == KEY { return key_text(t.cat.key(id)) }
