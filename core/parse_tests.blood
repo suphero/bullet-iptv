@@ -52,6 +52,32 @@ test "kinds" {
     assert b.skipped == 0
 }
 
+/// Lists of files, without the words in the address that most providers use.
+test "kinds_from_the_ending_of_the_file" {
+    let kinds = kinds_of([
+        ("Sintel (2010)", "http://h/a/sintel.mp4"),
+        ("Yol", "https://h/yol.MKV?token=a.ts"),
+        ("Caminandes S01 E02", "http://h/02_gran.mp4"),
+        ("Haber", "http://h/live/haber.m3u8"),
+        ("Spor", "http://h/12.ts"),
+        ("Belgesel S01 E01", "http://h/live"),
+        ("Mp4 Radyo", "http://h.mp4/live"),
+    ])
+    assert kinds == "FFELLLL"
+}
+
+priv fn kinds_of(all: [(str, str)]) -> str {
+    let src = "#EXTM3U\n"
+    for i in 0..all.len() {
+        let (name, url) = all[i]
+        src.push(entry(name, "G", url))
+    }
+    let b = read(src)
+    let out = ""
+    for i in 0..b.recs.len() { out.push(match b.recs[i].kind { .Live => "L", .Film => "F", .Episode => "E" }) }
+    out
+}
+
 test "addresses_point_into_the_file" {
     let s = three()
     let b = read(s)

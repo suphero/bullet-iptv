@@ -180,6 +180,26 @@ fn group_of(mut b: Builder, kind: Kind, name: [u8]) -> u32 {
     g
 }
 
+const FILES: [[u8]; 8] = [b"mp4", b"mkv", b"avi", b"mov", b"m4v", b"webm", b"wmv", b"mpg"]
+
+/// Whether an address leads to a film's file and not to a stream.
+fn is_file(d: [u8], url: Piece) -> bool {
+    let end = std.bytes.find_byte(d, url.from, url.to, '?')
+    let dot = end
+    while dot > url.from && end - dot < 6 && d[dot - 1] != '.' { dot -= 1 }
+    if dot == url.from || d[dot - 1] != '.' { return false }
+    // The host may end like a file; a file comes after its own slash.
+    let slash = std.bytes.find_byte(d, std.num.min<u64>(url.from + 8, end), end, '/')
+    if slash >= dot { return false }
+    for e in FILES {
+        if end - dot != e.len() { continue }
+        let same = true
+        for i in 0..e.len() { if (d[dot + i] | 32) != e[i] { same = false } }
+        if same { return true }
+    }
+    false
+}
+
 fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
     let x = info(d, ext.from, ext.to)
     let kind: Kind = .Live
@@ -187,6 +207,8 @@ fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
     else if std.bytes.find(d, url.from, url.to, b"/movie/") < url.to { kind = .Film }
     let raw = if x.name.to > x.name.from { x.name } else { x.spare }
     let name = if raw.to > raw.from { text_of(d[raw.from..raw.to]) } else { "Adsız" }
+    // Lists that are not made by the usual servers say it only by the file's ending.
+    if kind == .Live && is_file(d, url) { kind = if split(name).season > 0 { .Episode } else { .Film } }
     let group = group_of(mut b, kind, d[x.group.from..x.group.to])
     let id = number_id(d, url) ?? fnv(fnv(fnv(2166136261, d[x.group.from..x.group.to]), b"\0"), name)
     b.last_form = kind_number(kind) * 3 + form(d, url)
