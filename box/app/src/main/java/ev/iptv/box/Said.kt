@@ -30,8 +30,9 @@ object Said {
 
     /** "1 episode", "3 episodes": the text for this many. */
     fun count(key: String, n: Int): String {
-        val o = chosen.optJSONObject(key) ?: english.optJSONObject(key) ?: return "$n"
-        return (if (n == 1 && o.has("one")) o.getString("one") else o.optString("other")).replace("{0}", "$n")
+        val found = chosen.opt(key) ?: english.opt(key) // a language without such forms has one plain text
+        val text = if (found is JSONObject) found.optString(if (n == 1 && found.has("one")) "one" else "other") else found as? String ?: "{0}"
+        return text.replace("{0}", "$n")
     }
 
     fun say(key: String, vararg with: String): String {

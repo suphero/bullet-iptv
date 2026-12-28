@@ -1,0 +1,92 @@
+"""What the stores say about the app, in one place. `python3 -I stores/listing.py` checks the lengths they allow."""
+
+URL = 'https://github.com/suphero/bullet-iptv'
+DEMO = 'https://raw.githubusercontent.com/suphero/bullet-iptv/main/demo/demo.m3u'
+
+EN = dict(
+    name='Bullet IPTV', subtitle='Fast player for your own lists',
+    short='A fast, calm player for your own M3U lists, on your phone, tablet and TV.',
+    keywords='m3u,playlist,player,tv,stream,m3u8,live tv,video,cast,remote,series,films,hls',
+    promo='Opens lists with a hundred thousand entries in about a second, and plays them here or on your TV.',
+    text='''Bullet IPTV plays the list you already have. Enter the address of your M3U list or choose its file, and your channels, films and series are laid out like a video shop: with posters, in rows, ready to browse.
+
+IMPORTANT: Bullet IPTV is only a player. It contains no channels, films or lists, sells none, and does not help to find any. You need a list you have the right to use.
+
+FAST
+• Built for very large lists: a hundred thousand entries open in about a second
+• Search finds channels, films and series while you type
+• Smooth scrolling, posters that arrive before you do
+
+COMFORTABLE
+• Live channels, films and series each have their own place
+• Goes on where you stopped, and offers the next episode
+• Your own list of favourites, and groups you can hide
+• Choose sound and subtitles, and how large the subtitles are
+
+ON YOUR TV
+• Send what you watch to a Chromecast; your phone becomes the remote control
+• Pair with Bullet IPTV on your TV by scanning a code: list, favourites and places are shared
+• While nothing plays, the TV shows films from your list
+
+PRIVATE
+• No account, no advertising, no tracking
+• Your list and what you watch stay on your own devices
+• Open source, under the GPL
+
+English and Turkish.''',
+    news='First version.')
+
+TR = dict(
+    name='Bullet IPTV', subtitle='Listelerin için hızlı oynatıcı',
+    short='Kendi M3U listelerin için hızlı ve sade oynatıcı: telefon, tablet ve TV.',
+    keywords='m3u,liste,oynatıcı,tv,yayın,m3u8,canlı tv,video,kumanda,dizi,film,hls,player',
+    promo='Yüz bin kayıtlık listeyi yaklaşık bir saniyede açar, burada ya da televizyonunda oynatır.',
+    text='''Bullet IPTV, elindeki listeyi oynatır. M3U listenin adresini yaz ya da dosyasını seç; kanalların, filmlerin ve dizilerin afişleriyle, sıra sıra karşına gelsin.
+
+ÖNEMLİ: Bullet IPTV yalnızca bir oynatıcıdır. İçinde kanal, film ya da liste yoktur, bunları satmaz ve bulmana yardım etmez. Kullanma hakkın olan bir listen olmalı.
+
+HIZLI
+• Çok büyük listeler için yapıldı: yüz bin kayıt yaklaşık bir saniyede açılır
+• Sen yazarken kanalları, filmleri ve dizileri bulur
+• Akıcı kaydırma, hızla gelen afişler
+
+RAHAT
+• Canlı kanallar, filmler ve diziler ayrı yerlerde
+• Kaldığın yerden devam eder, sonraki bölümü önerir
+• Kendi favori listen ve gizleyebildiğin gruplar
+• Ses, altyazı ve altyazı boyutu seçimi
+
+TELEVİZYONUNDA
+• İzlediğini Chromecast'e gönder, telefonun kumanda olsun
+• TV'ndeki Bullet IPTV ile kod okutarak eşleş: liste, favoriler ve kaldığın yerler ortak olur
+• Bir şey oynamıyorken TV'de listendeki filmler görünür
+
+GİZLİ
+• Hesap yok, reklam yok, takip yok
+• Listen ve izlediklerin kendi cihazlarında kalır
+• Açık kaynak, GPL lisanslı
+
+Türkçe ve İngilizce.''',
+    news='İlk sürüm.')
+
+REVIEW = f'''Bullet IPTV is a player for M3U lists that people bring themselves. It contains no channels, films or lists, has no account, and offers no purchases.
+
+To try it, please use our demo list. It holds open films of the Blender Foundation (Creative Commons Attribution, credits: {URL}/tree/main/demo) and two public test streams:
+{DEMO}
+
+1. On the first screen choose "Enter the list address" and enter the address above.
+2. Open any poster and press Play.
+
+Optional, only with the devices at hand: the device button at the upper right sends films to a Chromecast on the same network, or pairs with our app for TV boxes by scanning the code on the TV. Nothing else needs them.
+
+Local network: used to find those devices. Camera: used only to scan that code. Background audio: while a film is sent from the phone to the TV, the phone goes on feeding the TV when its screen is locked.
+
+The app does not record, save or convert streams into files. Source code: {URL}'''
+
+if __name__ == '__main__':
+    bad = 0
+    for l, d in (('en', EN), ('tr', TR)):
+        for k, most in dict(name=30, subtitle=30, short=80, keywords=100, promo=170, text=4000, news=500).items():
+            n = len(d[k]); bad += n > most
+            print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
+    print('review', len(REVIEW), 'of 4000'); raise SystemExit(bad + (len(REVIEW) > 4000))

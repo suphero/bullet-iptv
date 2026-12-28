@@ -27,7 +27,7 @@ android {
     sourceSets["main"].assets.srcDirs("../../assets", "../../words")
     buildTypes {
         release {
-            isDebuggable = false
+            isDebuggable = providers.gradleProperty("open").isPresent // -Popen: an emulator may look into its files
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "shrink.pro")
