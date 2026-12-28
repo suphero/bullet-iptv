@@ -28,7 +28,9 @@ android {
     buildTypes {
         release {
             isDebuggable = false
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "shrink.pro")
             signingConfig = if (store) signingConfigs.findByName("play") else signingConfigs.getByName("debug")
         }
     }
