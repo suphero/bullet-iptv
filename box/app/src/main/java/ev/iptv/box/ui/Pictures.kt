@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.LruCache
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -18,7 +19,8 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
     private val web = OkHttpClient.Builder().cache(Cache(File(context.cacheDir, "pictures"), 150L shl 20)).callTimeout(20, TimeUnit.SECONDS).build()
     private val main = Handler(Looper.getMainLooper())
     private val kept = object : LruCache<String, Bitmap>((Runtime.getRuntime().maxMemory() / 4).toInt().coerceAtMost(64 shl 20)) { override fun sizeOf(k: String, v: Bitmap) = v.byteCount }
-    private val lost = HashSet<String>()
+    /** What could not be had, and when: the network may only have been late. */
+    private val lost = HashMap<String, Long>()
     private val lock = Object()
     private val wishes = LinkedHashMap<String, Int>() // guarded by lock; the last one is the newest
     private val busy = HashSet<String>() // guarded by lock
@@ -28,7 +30,7 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
     /** Null until it is there. [w] is how wide it is shown. */
     fun get(url: String, w: Int): Bitmap? {
         kept[url]?.let { return it }
-        if (url in lost) return null
+        lost[url]?.let { if (SystemClock.uptimeMillis() - it < 60_000) return null }
         synchronized(lock) {
             if (url in busy) return null
             wishes.remove(url); wishes[url] = w
@@ -45,7 +47,7 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
         }
         val b = try { load(url, w) } catch (_: Exception) { null }
         synchronized(lock) { busy -= url }
-        main.post { if (b != null) kept.put(url, b) else { if (lost.size > 5000) lost.clear(); lost += url }; arrived() }
+        main.post { if (b != null) kept.put(url, b) else { if (lost.size > 5000) lost.clear(); lost[url] = SystemClock.uptimeMillis() }; arrived() }
     }
 
     private fun load(url: String, w: Int): Bitmap? {
