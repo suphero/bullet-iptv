@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 387] = [
+const WORD_KEYS: [str; 389] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -354,6 +354,7 @@ const WORD_KEYS: [str; 387] = [
     "thousands",
     "to_connect_again_you_need_to_scan",
     "try_again",
+    "tv.alone_help",
     "tv.entries",
     "tv.list_broken",
     "tv.lost",
@@ -372,6 +373,7 @@ const WORD_KEYS: [str; 387] = [
     "tv.ready",
     "tv.refused",
     "tv.scan",
+    "tv.scan_help",
     "tv.unavailable",
     "tv.unsupported",
     "tv.waiting",
@@ -393,7 +395,7 @@ const WORD_KEYS: [str; 387] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 387] = [
+const WORDS: [[str; 2]; 389] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -744,6 +746,7 @@ const WORDS: [[str; 2]; 387] = [
     [",", "."],
     ["To connect again you need to scan the code on the TV", "Yeniden bağlanmak için TV'deki kodu okutman gerekir"],
     ["Try again", "Yeniden dene"],
+    ["Without a phone: press OK on the remote and enter the list address in Settings", "Telefonsuz da olur: kumandada OK'e bas ve liste adresini ayarlardan gir"],
     ["{0} entries", "{0} kayıt"],
     ["The list could not be read. Refresh it in Settings", "Liste okunamadı. Ayarlar'dan yenile"],
     ["Connection lost, trying again…", "Bağlantı koptu, yeniden deneniyor…"],
@@ -762,6 +765,7 @@ const WORDS: [[str; 2]; 387] = [
     ["Ready. Press OK on the remote, or choose on your phone", "Hazır. Kumandada OK'e bas ya da telefondan seç"],
     ["The stream did not open. It may be in use on another device", "Yayın açılamadı. Başka bir cihazda açık olabilir"],
     ["Scan to pair", "Eşleştirmek için okut"],
+    ["In the Bullet IPTV app on your phone, open the devices and scan this code", "Telefonundaki Bullet IPTV uygulamasında cihazları aç ve bu kodu okut"],
     ["The stream does not answer right now", "Yayın şu an yanıt vermiyor"],
     ["The box cannot play this format", "Kutu bu yayının biçimini oynatamıyor"],
     ["Waiting…", "Bekleniyor…"],

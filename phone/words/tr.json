@@ -356,6 +356,8 @@
   "tv.no_link": "Bağlantı açılamadı, yeniden deneniyor",
   "tv.off_network": "Kutu ağa bağlı değil",
   "tv.scan": "Eşleştirmek için okut",
+  "tv.scan_help": "Telefonundaki Bullet IPTV uygulamasında cihazları aç ve bu kodu okut",
+  "tv.alone_help": "Telefonsuz da olur: kumandada OK'e bas ve liste adresini ayarlardan gir",
   "tv.paired": "{0} eşleşti",
   "first_page_help": "Sağlayıcının verdiği adresi yapıştır, listeyi Mi Box'ından al ya da bir .m3u dosyası seç.",
   "enter_the_list_address": "Liste adresini gir",

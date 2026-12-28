@@ -8,6 +8,10 @@ import android.view.WindowManager
 import android.widget.FrameLayout
 import ev.iptv.box.play.Item
 import ev.iptv.box.play.Status
+import ev.iptv.box.list.Ask
+import ev.iptv.box.list.Card
+import ev.iptv.box.list.Text
+import ev.iptv.box.ui.Film
 import ev.iptv.box.ui.IdleView
 import ev.iptv.box.ui.Menu
 import ev.iptv.box.ui.PlayerView
@@ -25,7 +29,7 @@ class MainActivity : Activity() {
         // Asleep, the box leaves the network and nothing but its plug wakes it.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         BoxService.start(this)
-        idle = IdleView(this, { BoxService.now?.trouble == true }) { BoxService.now?.invite() }
+        idle = IdleView(this, { BoxService.now?.trouble == true }, { BoxService.now?.fresh() != false }) { BoxService.now?.invite() }
         player = PlayerView(this)
         root = FrameLayout(this).apply { addView(player); addView(idle) }
         setContentView(root)
@@ -43,7 +47,7 @@ class MainActivity : Activity() {
     /** Nobody pressed a key for a while, or the code to pair is wanted: the waiting screen, whose picture does not burn in. */
     private var resting = false
     private val tire = Runnable { rest() }
-    private fun rest() { resting = true; idle.wake(); lay() }
+    private fun rest(pair: Boolean = false) { resting = true; idle.pairing = pair; lay() }
     private fun awake() { resting = false; idle.removeCallbacks(tire); idle.postDelayed(tire, 5 * 60_000); lay() }
     private var playing = false
     private fun lay() {
@@ -57,13 +61,20 @@ class MainActivity : Activity() {
 
     fun serve(s: BoxService) {
         if (browser == null) {
-            browser = Browser(this, s, ::rest) { finish() }.also { root.addView(it, 1) }
+            browser = Browser(this, s, { rest(pair = true) }) { finish() }.also { root.addView(it, 1) }
             // A new box shows its code first: a phone is the easiest way to give it a list.
             if (s.fresh()) rest() else awake()
         }
-        s.book.onChange = { new -> browser?.refresh(new) }; s.book.onTiles = { browser?.tiles() }
-        browser?.refresh(true)
+        s.book.onChange = { new -> browser?.refresh(new); if (new) films(s) }; s.book.onTiles = { browser?.tiles() }
+        browser?.refresh(true); films(s)
     }
+    /** What the waiting screen shows, from the list at hand. */
+    private fun films(s: BoxService) = s.book.ask({ k ->
+        k.ask(Ask.SHOWCASE).toList().mapNotNull { r ->
+            val x = Card.of(k, r) ?: return@mapNotNull null; val b = k.text(Text.BILLING, r)
+            Film(s.book.address(x.logoAt, x.logoLen) ?: return@mapNotNull null, b.substringBefore('\n'), b.substringAfter('\n'))
+        }
+    }) { idle.films = it }
 
     /** A line on the waiting screen for a few seconds. */
     fun tell(text: String) { idle.tell(text); browser?.toast(text) }
