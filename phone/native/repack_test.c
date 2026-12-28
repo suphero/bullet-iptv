@@ -74,13 +74,18 @@ static bool words_are(struct repack *r, int i, const char *want) { struct repack
 static void foreign_sound_brings_turkish_words(void) { // words.mkv: English sound; SubRip in English, SubRip in Turkish, ASS in Turkish, pictures of words
     struct repack *r = open_ok("words.mkv"); assert(repack_has_words(r));
     assert(tracks_are(r, "a\t1\teng\t\t1\ns\t2\teng\t\t0\ns\t3\ttur\tTam\t1\ns\t4\ttur\t\t0\n"));
-    pieces(r, 0, 2); assert(words_are(r, 0, "WEBVTT\n\n00:00:01.250 --> 00:00:02.250\nŞu &lt;çok&gt; iyi\niki satır &amp; bir\n\n"));
+    pieces(r, 0, 2); assert(words_are(r, 0, "WEBVTT\n\n00:00:01.250 --> 00:00:02.250 line:0\nŞu &lt;çok&gt; iyi\niki satır &amp; bir\n\n"));
     assert(words_are(r, 1, "WEBVTT\n\n00:00:05.250 --> 00:00:09.250\nğüöı\n\n")); repack_close(r);
 }
 static void words_can_be_changed_and_refused(void) {
     struct repack *r = open_with("words.mkv", REPACK_BEST, REPACK_NONE); assert(!repack_has_words(r)); repack_close(r);
     r = open_with("words.mkv", REPACK_BEST, 4); pieces(r, 0, 1); assert(words_are(r, 0, "WEBVTT\n\n00:00:01.250 --> 00:00:03.250\nBir\niki\n\n")); repack_close(r);
     r = open_with("words.mkv", REPACK_BEST, 77); assert(repack_has_words(r)); repack_close(r); // a number that is not there: as if nothing was chosen
+}
+static void words_stand_where_they_should(void) {
+    struct repack *r = open_ok("places.mkv"); pieces(r, 0, 3); struct repack_buf t = {0}; for (int i = 0; i < 3; i++) repack_words(r, i, &t); char *w = strndup((char *)t.p, t.n);
+    assert(strstr(w, "00:00:01.250 --> 00:00:01.750\nalt\n") && strstr(w, "00:00:02.250 --> 00:00:02.750 line:0\nüst\n") && strstr(w, "00:00:03.250 --> 00:00:03.750 line:50%\norta\n"));
+    assert(strstr(w, "00:00:04.250 --> 00:00:04.750 line:0 position:5% align:start\nsol üst\n") && strstr(w, "00:00:05.250 --> 00:00:05.750 position:95% align:end\nsağ alt\n")); free(w); free(t.p); repack_close(r);
 }
 static void words_come_after_a_jump(void) { struct repack *r = open_ok("words.mkv"); pieces(r, 3, 4); assert(words_are(r, 3, "WEBVTT\n\n00:00:13.250 --> 00:00:14.250\nson\n\n")); repack_close(r); }
 static void turkish_sound_needs_no_words(void) {
@@ -147,7 +152,7 @@ static void words_are_cleaned_in_any_portions(void) {
 int main(int c, char **v) {
     dir = v[1]; av_log_set_level(c > 2 ? AV_LOG_WARNING : AV_LOG_QUIET);
     mkv_h264_aac_copies_the_picture(); sound_becomes_aac("ac3.mkv"); sound_becomes_aac("eac3.mkv"); sound_becomes_aac("mp2.mkv"); sound_becomes_aac("ac351.mkv"); sound_becomes_aac("ac3.mp4");
-    words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
+    words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_stand_where_they_should(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
     a_channel_comes_piece_by_piece(); stop_ends_a_wait();
-    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 28 ok, at most %ld MB\n", u.ru_maxrss >> 20);
+    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 29 ok, at most %ld MB\n", u.ru_maxrss >> 20);
 }

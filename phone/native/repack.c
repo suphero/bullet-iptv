@@ -25,7 +25,7 @@ struct list { AVPacket **p; int n, cap; };
 struct sound { AVCodecContext *dec, *enc; SwrContext *swr; AVAudioFifo *fifo; AVFrame *in, *out; int64_t next; bool on; };
 /// A picture the Chromecast cannot show is made anew by the device's own encoder. What comes out waits in `made`.
 struct picture { AVCodecContext *dec, *enc; struct SwsContext *sws; AVFrame *in, *out; struct list made; int taken; double key_at, last, step; bool drained, fed; };
-struct cue { double from, to; char *text; bool own; }; // own: its own piece has it // on the source's own clock, ready for WebVTT
+struct cue { double from, to; char *text; bool own; char place; /* 1 to 9 as on a number pad; 0 or 2: below in the middle */ }; // own: its own piece has it // on the source's own clock, ready for WebVTT
 struct repack {
     char *url, *agent, lang[8]; double shift, shift_before, latest; bool timed, live; AVCodecParameters *first[3]; int sound, words, w; /* the chosen subtitle's stream, or -1 */ struct cue *cues; int cue_n, cue_cap; const atomic_bool *stop;
     struct source *src; AVIOContext *io; bool list; /* a list of other addresses: libav opens those */ bool tv, able, whole; struct { int64_t at; uint8_t is; } marks[64]; int mark_n; uint8_t words_track; /* its number in the file, with the length bit */
@@ -414,13 +414,18 @@ static char *bare(enum AVCodecID c, const uint8_t *b, size_t n) {
     o[k] = 0; if (!k) { free(o); return NULL; }
     return o;
 }
+/// Where the words want to stand: {\an8} is above in the middle. The first one counts, as in ASS.
+static char place_of(const uint8_t *b, size_t n) {
+    for (size_t i = 0; i + 6 <= n; i++) if (!memcmp(b + i, "{\\an", 4) && b[i + 4] >= '1' && b[i + 4] <= '9' && (b[i + 5] == '}' || b[i + 5] == '\\')) return (char)(b[i + 4] - '0');
+    return 0;
+}
 static void words_in(struct repack *r, const AVPacket *p, double t) {
     const AVStream *s = r->in->streams[r->w]; double l = (double)p->duration * av_q2d(s->time_base); if (!(l > 0 && l < 60)) l = 4;
     char *x = bare_any(s->codecpar->codec_id, p->data, (size_t)p->size); if (!x) return;
     int k = r->cue_n; while (k && r->cues[k - 1].from > t) k--;
     for (int j = k; j && r->cues[j - 1].from == t; j--) if (!strcmp(r->cues[j - 1].text, x)) { free(x); return; } // read before
     if (r->cue_n == r->cue_cap) { const int c = r->cue_cap * 2 + 64; struct cue *q = realloc(r->cues, sizeof *q * (size_t)c); if (!q) { free(x); return; } r->cues = q; r->cue_cap = c; }
-    memmove(r->cues + k + 1, r->cues + k, sizeof *r->cues * (size_t)(r->cue_n++ - k)); r->cues[k] = (struct cue){t, t + l, x, false};
+    memmove(r->cues + k + 1, r->cues + k, sizeof *r->cues * (size_t)(r->cue_n++ - k)); r->cues[k] = (struct cue){t, t + l, x, false, place_of(p->data, (size_t)p->size)};
 }
 
 // ---- pieces
@@ -631,8 +636,9 @@ void repack_words(struct repack *r, int i, struct repack_buf *out) {
         struct cue *c = r->cues + k; const bool own = c->from >= from && c->from < to;
         if (!own && (c->own || c->from >= to || c->to <= from)) continue; // it began before this piece, but was read too late for its own or jumped over
         if (own) c->own = true;
-        long long a = llround((c->from - r->base + LEAD) * 1e3), b = llround((c->to - r->base + LEAD) * 1e3); if (a < 0) a = 0; char x[64];
-        const int n = snprintf(x, sizeof x, "%02lld:%02lld:%02lld.%03lld --> %02lld:%02lld:%02lld.%03lld\n", a / 3600000, a / 60000 % 60, a / 1000 % 60, a % 1000, b / 3600000, b / 60000 % 60, b / 1000 % 60, b % 1000);
+        long long a = llround((c->from - r->base + LEAD) * 1e3), b = llround((c->to - r->base + LEAD) * 1e3); if (a < 0) a = 0; char x[96];
+        const char *row = c->place > 6 ? " line:0" : c->place > 3 ? " line:50%" : "", *side = !c->place || c->place % 3 == 2 ? "" : c->place % 3 ? " position:5% align:start" : " position:95% align:end";
+        const int n = snprintf(x, sizeof x, "%02lld:%02lld:%02lld.%03lld --> %02lld:%02lld:%02lld.%03lld%s%s\n", a / 3600000, a / 60000 % 60, a / 1000 % 60, a % 1000, b / 3600000, b / 60000 % 60, b / 1000 % 60, b % 1000, row, side);
         if (!add(out, x, (size_t)n) || !add(out, c->text, strlen(c->text)) || !add(out, "\n\n", 2)) return;
     }
 }

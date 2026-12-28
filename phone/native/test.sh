@@ -18,7 +18,8 @@ clips() { cd "$out"; F="ffmpeg -loglevel error -y"
     $F -i aac.mkv -i e.srt -i t.srt -i t.ass -map 0:v -map 0:a -map 1 -map 2 -map 3 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=eng -metadata:s:s:1 language=tur -metadata:s:s:1 title=Tam -metadata:s:s:2 language=tur words.mkv &
     $F -i aac.mkv -map 0:v -map 0:a -map 0:a -c:v copy -c:a ac3 -ar:a:1 44100 -metadata:s:a:0 language=eng -metadata:s:a:1 language=tur two.mkv &
     $F -i aac.mkv -i e.srt -i t.srt -map 0:v -map 0:a -map 0:a -map 1 -map 2 -c copy -metadata:s:a:0 language=eng -metadata:s:a:1 language=fre -metadata:s:s:0 language=eng -metadata:s:s:1 language=tur -disposition:s:0 default -disposition:s:1 0 many.mkv &
-    $F -i aac.mkv -i t.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur one.mkv & wait; cd - >/dev/null; }
+    $F -i aac.mkv -i t.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur one.mkv &
+    for x in '1:alt' '2:{\an8}üst' '3:{\an5}orta' '4:{\an7}sol üst' '5:{\an3}sağ alt'; do printf '%s\n00:00:0%s,000 --> 00:00:0%s,500\n%s\n\n' "${x%%:*}" "${x%%:*}" "${x%%:*}" "${x#*:}"; done > p.srt; $F -i aac.mkv -i p.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur places.mkv & wait; cd - >/dev/null; }
 L="-I$B/include -L$B/lib -lavformat -lavcodec -lavutil -lswresample -lswscale"; [ "$*" = castwire ] || [ "$*" = source ] || clips
 one() { cc -std=gnu23 -Wall -Wextra -Wno-unused-parameter -g -O1 -fsanitize=$1 ${@:3} -o "$out/$2" && "$out/$2" "$out" 2>&1 | head -40; }
 for t in ${@:-castwire source repack serve desk}; do case $t in
