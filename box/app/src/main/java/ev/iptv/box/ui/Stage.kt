@@ -78,7 +78,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         var y = 0f
     }
 
-    init { setBackgroundColor(GROUND); isFocusable = true }
+    init { setBackgroundColor(GROUND); isFocusable = true; defaultFocusHighlightEnabled = false } // Android would lay a light veil over all of it
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { u = h / 1080f }
 

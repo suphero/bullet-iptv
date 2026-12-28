@@ -10,6 +10,10 @@ import org.junit.Test
 class WordsTest {
     private val read = { f: String -> File("../../phone/words/$f").takeIf { it.exists() }?.readText() }
     @Before fun turkish() { Said.open(read = read); Said.speak("tr") }
+    @Test fun a_number_of_things_is_said_in_the_chosen_language() {
+        assertEquals("3 bölüm", Said.count("episodes", 3)); assertEquals("1 bölüm", Said.count("episodes", 1))
+        Said.speak("en"); assertEquals("3 episodes", Said.count("episodes", 3)); assertEquals("1 episode", Said.count("episodes", 1))
+    }
     @Test fun theLanguageChangesTheWords() {
         Said.speak("en")
         assertEquals("Opening…", Words.trouble(Status(film, Phase.OPENING)))

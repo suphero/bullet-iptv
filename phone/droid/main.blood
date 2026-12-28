@@ -15,7 +15,7 @@ struct Root {
 
 impl ui.App<phoneapp.Msg> for Screen {
     fn draw(s: Self, mut v: ui.View<phoneapp.Msg>) {
-        phoneapp.screen(s.state, mut v) { mut v => s.entry.declare(mut v, "search", "Film, dizi ya da kanal ara", phoneapp.field_style()) }
+        phoneapp.screen(s.state, mut v) { mut v => s.entry.declare(mut v, "search", phoneapp.search_hint(s.state), phoneapp.field_style()) }
     }
     fn on(mut s: Self, msg: phoneapp.Msg, mut cmds: ui.Cmds<phoneapp.Msg>) {
         if phoneapp.asks_field(msg) { cmds.focus(phoneapp.search_id()) }

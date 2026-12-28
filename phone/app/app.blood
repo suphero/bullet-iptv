@@ -772,6 +772,9 @@ pub fn State.dress(mut s: State, host: u64, files: [str; 3]) needs { ui.WindowHo
     for i in 0..3u64 { let _ = ui.WindowHost.font(host, faces[i].to_u64(), std.bytes.of_str(files[i]).view_of(), 0) }
 }
 
+/// What stands in the empty search field.
+pub fn search_hint(s: State) -> str { s.say("search_films_shows_or_channels") }
+
 pub fn asks_field(msg: Msg) -> bool { msg is .AskField }
 
 impl ui.App<Msg> for State {

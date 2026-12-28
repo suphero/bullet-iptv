@@ -96,7 +96,7 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
             if x.phase != .Failed && x.countdown == 0 { name_it(mut v, s.say("show_or_hide_the_buttons")) }
             let bold = v.style(words(17.0, SEMIBOLD, ink()))
             if x.phase == .Failed {
-                v.text("why", failure_text(x.why, true, s.tongue), bold)
+                v.col("said", ui.Box { w: .Fixed(s.fit(360.0)), h: .Hug, align: .Center }) { mut v => v.text("why", failure_text(x.why, true, s.tongue), bold) }
                 v.col("again", ui.Box { w: .Fixed(220.0), h: .Hug }) { mut v => button(mut v, "retry", s.say("try_again"), true, .Command { what: "resume" }) }
             } else if x.countdown > 0 {
                 v.text("next", s.say_with("up_next", [s.next_name()]), bold)
