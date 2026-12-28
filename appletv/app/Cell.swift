@@ -52,7 +52,7 @@ enum Do {
         guard let c = Home.one.book.known(rec)?.card else { return nil }
         return UIContextMenuConfiguration(actionProvider: { _ in
             var all = [UIAction(title: Said.say(c.mine ? "remove_from_my_list" : "add_to_my_list")) { _ in Home.one.mine(rec, !c.mine) }]
-            if shelf == "continue" { all.append(UIAction(title: Said.say("remove_from_row")) { _ in Home.one.off(rec) }) }
+            if shelf == "continue" { all.append(UIAction(title: Said.say("atv.remove_continue")) { _ in Home.one.off(rec) }) }
             if shelf == "recent_channels" { all.append(UIAction(title: Said.say("atv.remove_channel")) { _ in Home.one.unseen(rec) }) }
             return UIMenu(children: all)
         })

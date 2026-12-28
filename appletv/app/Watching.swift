@@ -4,6 +4,8 @@ import UIKit
 final class Mpv: Player {
     let view = UIView(frame: UIScreen.main.bounds)
     var news: (Phase, Int, Int, [Track], [Track], String?) -> Void = { _, _, _, _, _, _ in }
+    /// Only sound comes, as from a radio station.
+    private(set) var dark = false
     private var turn: UInt32 = 0, begun = false
 
     private func say(_ o: [String: Any]) {
@@ -13,7 +15,7 @@ final class Mpv: Player {
     private func heard(_ t: UInt32, _ d: Data?) {
         guard t == turn, let d, let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any], o["t"] as? String == "state" else { return }
         func tracks(_ k: String) -> [Track] { (o[k] as? [[String: Any]] ?? []).map { Track(id: $0["id"] as? Int ?? 0, lang: $0["lang"] as? String ?? "", name: $0["name"] as? String ?? "", on: $0["on"] as? Bool ?? false) } }
-        let why = o["why"] as? String
+        let why = o["why"] as? String; dark = o["sound"] as? Bool ?? false
         news(Phase(rawValue: o["phase"] as? String ?? "") ?? .idle, o["pos"] as? Int ?? 0, o["dur"] as? Int ?? 0, tracks("audio"), tracks("subs"), why?.isEmpty == false ? why : nil)
     }
     func open(_ i: Item, from: Int) { turn += 1; say(["t": "open", "url": i.url, "live": i.live, "from": from, "size": Home.one.size]) }
@@ -119,7 +121,7 @@ final class InfoBar: UIView {
         word.text = trouble(x)
         word.isHidden = word.text == nil
         let wait = s.phase == .opening || s.phase == .waiting; if wait { spin.startAnimating() } else { spin.stopAnimating() }
-        stays = wait || s.phase == .failed || s.phase == .paused || s.phase == .ended || aim != nil
+        stays = wait || s.phase == .failed || s.phase == .paused || s.phase == .ended || aim != nil || Home.one.player.dark
         if stays { calm?(); calm = nil; fade(1) } else if calm == nil, low.alpha > 0 { poke() }
     }
     private func trouble(_ x: Session) -> String? {

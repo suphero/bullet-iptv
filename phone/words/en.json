@@ -420,5 +420,6 @@
   "atv.recent_cleared": "Clear recent channels",
   "atv.remove_channel": "Remove from recent channels",
   "atv.failed_help": "Press the middle button to try again",
-  "atv.saved": "Saved and kept hidden"
+  "atv.saved": "Saved and kept hidden",
+  "atv.remove_continue": "Remove from Continue"
 }

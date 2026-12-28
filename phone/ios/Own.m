@@ -4,7 +4,7 @@
 #include <stdatomic.h>
 #include "shell.h"
 
-static const CFTimeInterval OPEN_LIMIT = 20, STALL = 1.0;
+static const CFTimeInterval OPEN_LIMIT = 20, SLOW_LIMIT = 60, STALL = 1.0;
 /// How long to wait before each new try of a stream that played.
 static const double WAITS[] = { 1, 2, 4, 8, 15 };
 
@@ -35,6 +35,8 @@ typedef struct {
     _Atomic bool sound;        // it has no picture, as with a radio station
     _Atomic double time, length;
     _Atomic bool waiting, paused;
+    _Atomic double ahead;      // seconds of the film that are here and not yet played
+    _Atomic int64_t speed;     // bytes a second that come in
 } Said;
 
 @interface Own : NSObject <NSURLSessionDataDelegate>
@@ -64,7 +66,7 @@ typedef struct {
     NSMutableArray<void (^)(void)> *_afterAsking;
     int _try;
     double _keep, _lastTime;
-    CFTimeInterval _began, _moved, _told, _steady, _made;
+    CFTimeInterval _began, _moved, _told, _steady, _made, _here;
     NSString *_phase, *_why;
     NSArray *_audio, *_subs;
     NSTimer *_timer;
@@ -130,6 +132,8 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     mpv_observe_property(_mpv, 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(_mpv, 0, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_observe_property(_mpv, 0, "track-list", MPV_FORMAT_NODE);
+    mpv_observe_property(_mpv, 0, "demuxer-cache-duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(_mpv, 0, "cache-speed", MPV_FORMAT_INT64);
     mpv_set_wakeup_callback(_mpv, woken, (__bridge void *)self);
     [self resize];
 }
@@ -189,7 +193,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
 
 - (void)load:(const char *)url from:(double)from as:(uint32_t)load quiet:(BOOL)quiet {
     _httpCode = 0;
-    _said.shown = 0; _said.sound = false; _said.time = -1; _said.length = 0; _said.waiting = false; _said.paused = false;
+    _said.shown = 0; _said.sound = false; _said.time = -1; _said.length = 0; _said.waiting = false; _said.paused = false; _said.ahead = 0; _said.speed = 0;
     _said.load = load;
     int off = 0, mute = quiet;
     mpv_set_property(_mpv, "pause", MPV_FORMAT_FLAG, &off);
@@ -216,7 +220,9 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
                 mpv_get_property(_mpv, "vo-configured", MPV_FORMAT_FLAG, &out);
                 if (!out) { // a radio station never has a picture
                     int64_t v = 0, a = 0;
-                    _said.sound = mpv_get_property(_mpv, "current-tracks/video/id", MPV_FORMAT_INT64, &v) < 0 && mpv_get_property(_mpv, "current-tracks/audio/id", MPV_FORMAT_INT64, &a) >= 0;
+                    const bool sound = mpv_get_property(_mpv, "current-tracks/video/id", MPV_FORMAT_INT64, &v) < 0 && mpv_get_property(_mpv, "current-tracks/audio/id", MPV_FORMAT_INT64, &a) >= 0;
+                    if (sound && [self pictured]) { [self blind:load]; break; } // mpv would play its sound to a black screen
+                    _said.sound = sound;
                 }
                 if (out || _said.sound) _said.shown++;
                 break;
@@ -239,11 +245,32 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     }
 }
 
+/// Whether the stream has a picture, one that mpv may be unable to decode. The cover of a song is none.
+- (BOOL)pictured {
+    int64_t n = 0;
+    mpv_get_property(_mpv, "track-list/count", MPV_FORMAT_INT64, &n);
+    for (int64_t i = 0; i < n; i++) {
+        char *type = mpv_get_property_string(_mpv, [NSString stringWithFormat:@"track-list/%lld/type", i].UTF8String);
+        int cover = 0;
+        mpv_get_property(_mpv, [NSString stringWithFormat:@"track-list/%lld/albumart", i].UTF8String, MPV_FORMAT_FLAG, &cover);
+        const BOOL video = type && !strcmp(type, "video") && !cover;
+        mpv_free(type);
+        if (video) return YES;
+    }
+    return NO;
+}
+
+- (void)blind:(uint32_t)load {
+    dispatch_async(dispatch_get_main_queue(), ^{ if (load == self->_load && self->_open && !self->_resting) [self broke:@"unsupported"]; });
+}
+
 - (void)property:(mpv_event_property *)p load:(uint32_t)load {
     if (!strcmp(p->name, "track-list") && p->format == MPV_FORMAT_NODE) { [self tracks:p->data load:load]; return; }
     if (p->format == MPV_FORMAT_DOUBLE) {
         double v = *(double *)p->data;
-        if (!strcmp(p->name, "time-pos")) _said.time = v; else _said.length = v;
+        if (!strcmp(p->name, "time-pos")) _said.time = v; else if (!strcmp(p->name, "duration")) _said.length = v; else _said.ahead = v;
+    } else if (p->format == MPV_FORMAT_INT64) {
+        _said.speed = *(int64_t *)p->data;
     } else if (p->format == MPV_FORMAT_FLAG) {
         bool v = *(int *)p->data;
         if (!strcmp(p->name, "pause")) _said.paused = v; else _said.waiting = v;
@@ -340,7 +367,7 @@ static BOOL turkish(NSDictionary *t) {
     if (!url) { [self say:@"failed" why:@"not_found"]; return; }
     _load++;
     _resting = NO; _lastTime = -1;
-    _began = _moved = CACurrentMediaTime();
+    _began = _moved = CACurrentMediaTime(); _here = 0;
     uint32_t load = _load;
     double from = _live ? 0 : _keep;
     // Only for measuring, and only for ten minutes: the app may stay open long after, in somebody's hand.
@@ -377,6 +404,7 @@ static BOOL turkish(NSDictionary *t) {
     }
     if ([t isEqual:@"open"]) {
         _turn = turn; _url = o[@"url"]; _live = [o[@"live"] boolValue]; _keep = [o[@"from"] doubleValue] / 1000;
+        [_view show:NO]; // the last picture of another film would stay behind this one until it opens
         _open = YES; _seen = _chosen = _wantPause = NO; _try = 0; _why = nil; _phase = @"opening"; _audio = _subs = @[];
         int size = [o[@"size"] intValue];
         NSString *level = [o[@"level"] stringValue] ?: @"100"; // the Mac's keys change it; a phone has its own buttons
@@ -450,14 +478,16 @@ static BOOL turkish(NSDictionary *t) {
     if (_said.shown && time >= 0) {
         if (!_seen) {
             _seen = YES;
-            [_view show:YES];
+            [_view show:!_said.sound];
             // The phone may have been turned since the last film: mpv keeps the old size for a film of the same shape.
             dispatch_async(_queue, ^{ [self settle:20]; });
             note([NSString stringWithFormat:@"OWN play first_ms=%.0f", (now - _began) * 1000]); }
         if (!_live) _keep = time;
     } else if (now - _began > OPEN_LIMIT) {
-        [self broke:_audio.count ? @"unsupported" : @"unavailable"];
-        return;
+        // A film that is here and shows nothing cannot be decoded. One that still comes in is only slow.
+        if (_said.ahead <= 2) _here = 0; else if (!_here) _here = now;
+        const BOOL here = _here && now - _here > 3;
+        if (here || (!_here && (_said.speed <= 0 || now - _began > SLOW_LIMIT))) { [self broke:here ? @"unsupported" : @"unavailable"]; return; }
     }
     BOOL still = _said.waiting || now - _moved > STALL;
     NSString *phase = !_seen ? @"opening" : _said.paused ? @"paused" : !_said.shown || still ? @"waiting" : @"playing";

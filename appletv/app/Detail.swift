@@ -46,7 +46,7 @@ final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
         var all: [(String, () -> Void)] = [(c.kind == .show ? Said.say(n.begun ? "continue_episode" : "play_episode", n.number.map(String.init) ?? "").trimmingCharacters(in: .whitespaces) : Said.say(n.begun ? "continue" : "play"), { Home.one.play(coming) })]
         if n.begun { all.append((Said.say("from_the_start"), { Home.one.play(coming, from: 0) })) }
         all.append((Said.say(c.mine ? "remove_from_my_list" : "add_to_my_list"), { Home.one.mine(rec, !c.mine) }))
-        if going { all.append((Said.say("remove_from_row"), { Home.one.off(coming) })) }
+        if going { all.append((Said.say("atv.remove_continue"), { Home.one.off(coming) })) }
         // The buttons stay the same ones, so that the focus stays where it is.
         while buttons.arrangedSubviews.count > all.count { buttons.arrangedSubviews.last?.removeFromSuperview() }
         for (i, (t, act)) in all.enumerated() {
