@@ -15,9 +15,9 @@ static CGContextRef canvas(int w, int h) {
     return c;
 }
 
-/// Fills w x h from the middle of the picture, or shows it whole.
-static CGRect placed(CGImageRef img, CGRect in, BOOL whole) {
-    const double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img), a = in.size.width / iw, b = in.size.height / ih, k = whole ? MIN(a, b) : MAX(a, b);
+/// Fills `in` from the middle of the picture.
+static CGRect placed(CGImageRef img, CGRect in) {
+    const double iw = CGImageGetWidth(img), ih = CGImageGetHeight(img), a = in.size.width / iw, b = in.size.height / ih, k = MAX(a, b);
     return CGRectMake(CGRectGetMidX(in) - iw * k / 2, CGRectGetMidY(in) - ih * k / 2, iw * k, ih * k);
 }
 
@@ -37,7 +37,7 @@ static void soften(uint8_t *p, int n, int step, int r) {
 static void ground(CGContextRef c, CGImageRef img) {
     CGContextRef s = canvas(SMALL_W, SMALL_H);
     if (!s) return;
-    CGContextDrawImage(s, placed(img, CGRectMake(0, 0, SMALL_W, SMALL_H), NO), img);
+    CGContextDrawImage(s, placed(img, CGRectMake(0, 0, SMALL_W, SMALL_H)), img);
     uint8_t *p = CGBitmapContextGetData(s);
     const int row = (int)CGBitmapContextGetBytesPerRow(s);
     for (int pass = 0; pass < 3; pass++) for (int k = 0; k < 3; k++) {
@@ -53,11 +53,12 @@ static void ground(CGContextRef c, CGImageRef img) {
     CGContextFillRect(c, CGRectMake(0, 0, W, H));
 }
 
-/// Up to `most` lines; `draw` places them with their top at `top`, counted from below. How high they are.
-static double words(CGContextRef c, NSString *text, NSString *font, double size, double alpha, int most, double x, double top, double w, BOOL draw) {
-    if (!text.length) return 0;
-    CTFontRef f = CTFontCreateWithName((__bridge CFStringRef)font, size, NULL);
-    const CGFloat ink[4] = { 1, 1, 1, alpha };
+/// Up to three lines; `draw` places them with their top at `top`, counted from below. How high they are.
+static double words(CGContextRef c, NSString *text, double x, double top, double w, BOOL draw) {
+    const double size = 88;
+    const int most = 3;
+    CTFontRef f = CTFontCreateWithName(CFSTR("BricolageGrotesque-24ptBold"), size, NULL);
+    const CGFloat ink[4] = { 1, 1, 1, 1 };
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGColorRef color = CGColorCreate(space, ink);
     CGColorSpaceRelease(space);
@@ -90,17 +91,7 @@ static double words(CGContextRef c, NSString *text, NSString *font, double size,
     return n * line;
 }
 
-static void bar(CGContextRef c, CGRect r) {
-    CGPathRef p = CGPathCreateWithRoundedRect(r, r.size.height / 2, r.size.height / 2, NULL);
-    CGContextAddPath(c, p);
-    CGContextFillPath(c);
-    CGPathRelease(p);
-}
-
-NSData *slide_draw(NSData *file, NSArray<NSString *> *lines) {
-    const BOOL whole = lines[0].intValue;
-    const double part = MIN(MAX(lines[1].intValue / 1000.0, 0), 1);
-    NSString *title = lines[2], *sub = lines[3];
+NSData *slide_draw(NSData *file, NSString *title) {
     CGContextRef c = canvas(W, H);
     if (!c) return nil;
     CGContextSetRGBFillColor(c, 15 / 255.0, 30 / 255.0, 39 / 255.0, 1);
@@ -109,30 +100,19 @@ NSData *slide_draw(NSData *file, NSArray<NSString *> *lines) {
     double x = LEFT;
     if (img) {
         ground(c, img);
-        const CGRect at = whole ? CGRectMake(LEFT, (H - PICTURE_W) / 2, PICTURE_W, PICTURE_W) : CGRectMake(LEFT, (H - PICTURE_H) / 2, PICTURE_W, PICTURE_H);
+        const CGRect at = CGRectMake(LEFT, (H - PICTURE_H) / 2, PICTURE_W, PICTURE_H);
         CGPathRef p = CGPathCreateWithRoundedRect(at, 28, 28, NULL);
         CGContextSaveGState(c);
         CGContextAddPath(c, p);
         CGContextClip(c);
-        CGContextSetRGBFillColor(c, 27 / 255.0, 48 / 255.0, 60 / 255.0, 1);
-        CGContextFillRect(c, at);
-        CGContextDrawImage(c, placed(img, whole ? CGRectInset(at, 40, 40) : at, whole), img);
+        CGContextDrawImage(c, placed(img, at), img);
         CGContextRestoreGState(c);
         CGPathRelease(p);
         CGImageRelease(img);
         x += PICTURE_W + 90;
     }
-    const double w = W - LEFT - x, title_h = words(c, title, @"BricolageGrotesque-24ptBold", 88, 1, 3, x, 0, w, NO), sub_h = words(c, sub, @"HankenGrotesk-Regular", 44, 0.8, 1, x, 0, w, NO);
-    double y = H / 2 + (title_h + (sub_h ? sub_h + 20 : 0) + (part > 0 ? 58 : 0)) / 2;
-    words(c, title, @"BricolageGrotesque-24ptBold", 88, 1, 3, x, y, w, YES);
-    y -= title_h;
-    if (sub_h) { y -= 20; words(c, sub, @"HankenGrotesk-Regular", 44, 0.8, 1, x, y, w, YES); y -= sub_h; }
-    if (part > 0) {
-        CGContextSetRGBFillColor(c, 1, 1, 1, 0.25);
-        bar(c, CGRectMake(x, y - 58, 640, 10));
-        CGContextSetRGBFillColor(c, 1, 181 / 255.0, 71 / 255.0, 1);
-        bar(c, CGRectMake(x, y - 58, MAX(640 * part, 10), 10));
-    }
+    const double w = W - LEFT - x;
+    words(c, title, x, H / 2 + words(c, title, x, 0, w, NO) / 2, w, YES);
     CGImageRef all = CGBitmapContextCreateImage(c);
     CGContextRelease(c);
     if (!all) return nil;
@@ -151,10 +131,10 @@ void slide_order(uint32_t n, NSData *body) {
     dispatch_once(&once, ^{ line = dispatch_queue_create("slides", DISPATCH_QUEUE_SERIAL); });
     dispatch_async(line, ^{ @autoreleasepool {
         NSArray<NSString *> *f = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
-        if (f.count != 7) return;
+        if (f.count != 4) return;
         char url[2048];
         app_picture_address((uint32_t)f[0].longLongValue, (uint32_t)f[1].longLongValue, (uint32_t)f[2].longLongValue, url, sizeof url);
-        NSData *jpeg = slide_draw(url[0] ? picture_file([NSURL URLWithString:@(url)]) : nil, [f subarrayWithRange:NSMakeRange(3, 4)]);
+        NSData *jpeg = slide_draw(url[0] ? picture_file([NSURL URLWithString:@(url)]) : nil, f[3]);
         if (jpeg) desk_picture(n, jpeg.bytes, jpeg.length);
     } });
 }

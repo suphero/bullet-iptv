@@ -23,7 +23,7 @@ priv fn slid_has(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(wh
 priv fn slid_said(mut c: Cast, now: u64, ns: str, body: str) -> Vec<str> { slid_out(c.on(now, .Said { gen: c.gen, ns: ns.clone(), body: body.clone() })) }
 priv fn slid_pics(n: u32) -> Vec<CastPic> {
     let out: Vec<CastPic> = []
-    for i in 0..n { out.push(CastPic { at: "1\n$i\n9\n0", title: "Film $i", sub: "", part: 250 }) }
+    for i in 0..n { out.push(CastPic { at: "1\n$i\n9", title: "Film $i" }) }
     out
 }
 
@@ -47,12 +47,12 @@ priv fn slid_tick(mut c: Cast, now: u64) -> Vec<str> {
 test "pictures_follow_one_another_and_begin_again" {
     let c = sliding(2)
     let o = slid_tick(mut c, 1000)
-    assert slid_has(o, "slide 1 1\n0\n9\n0\n250\nFilm 0\n")
+    assert slid_has(o, "slide 1 1\n0\n9\nFilm 0")
     let o = slid_out(c.on(1200, .Slid { n: 1, url: "http://h/s1.jpg" }))
     assert o.len() == 1 && slid_has(o, "web-1 {\"type\":\"LOAD\"") && slid_has(o, "http://h/s1.jpg") && slid_has(o, "image/jpeg")
     assert !slid_has(slid_tick(mut c, 5000), "slide")
-    assert slid_has(slid_tick(mut c, 9000), "slide 2 1\n1\n9\n0\n250\nFilm 1\n")
-    assert slid_has(slid_tick(mut c, 17000), "slide 3 1\n0\n9\n0\n250\nFilm 0\n")
+    assert slid_has(slid_tick(mut c, 9000), "slide 2 1\n1\n9\nFilm 1")
+    assert slid_has(slid_tick(mut c, 17000), "slide 3 1\n0\n9\nFilm 0")
 }
 
 test "one_picture_alone_stays" {
@@ -129,21 +129,56 @@ priv fn slide_up(mut s: State) {
 }
 priv fn slide_orders(mut s: State) -> Vec<str> { slid_out(std.mem.take(mut s.orders)) }
 
-test "the_chosen_chromecast_shows_what_was_watched_last" {
+priv fn slide_names(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in s.slides() { out.push(p.title.clone()) }
+    out
+}
+
+test "the_films_of_the_home_page_are_shown_one_row_after_the_other" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
+    s.seen.insert(3, Seen { pos: 300000, dur: 600000, at: 5, done: false })
+    s.recent_ = [7]
+    slide_up(mut s)
+    // Not what was watched, no channels, and nothing without a picture.
+    assert slide_names(s) == ["Film 0", "Film 1", "Film 2", "Film 3", "Film 4", "Film 5"]
+}
+
+test "rows_take_turns_and_no_film_comes_twice" {
+    let s = slide_app()
+    let t = "#EXTM3U\n"
+    for g in 0..2u64 { for i in 0..3u64 { t.push("#EXTINF:-1 tvg-logo=\"http://p/$g$i.jpg\" group-title=\"TR $g\",F$g$i\nhttp://h/movie/u/p/$g$i.mkv\n") } }
+    let _ = s.attach(list(t), 2)
+    s.arrived_ = [4]
+    s.fill()
+    slide_up(mut s)
+    assert slide_names(s) == ["F11", "F00", "F10", "F01", "F02", "F12"]
+}
+
+test "adult_films_never_come_even_when_their_group_is_shown" {
+    let s = slide_app()
+    let t = "#EXTM3U\n#EXTINF:-1 tvg-logo=\"http://p/1.jpg\" group-title=\"XXX\",Gizli\nhttp://h/movie/u/p/1.mkv\n#EXTINF:-1 tvg-logo=\"http://p/2.jpg\" group-title=\"TR\",Açık\nhttp://h/movie/u/p/2.mkv\n"
+    let _ = s.attach(list(t), 2)
+    s.house.hide(1, ["XXX"], false)
+    s.arrived_ = [0]
+    s.fill()
+    slide_up(mut s)
+    assert slide_names(s) == ["Açık"]
+}
+
+test "the_chosen_chromecast_shows_a_picture_and_loads_it" {
+    let s = slide_app()
     slide_up(mut s)
     let _ = slide_orders(mut s)
     s.linked(text_event(LINK_TICK, 0, ""))
     let o = slide_orders(mut s)
-    assert slid_has(o, "slide 1 ") && slid_has(o, "\n500\nFilm 1\n")
+    assert slid_has(o, "slide 1 1\n") && slid_has(o, "\nFilm 0")
     s.linked(text_event(LINK_SERVE, 1, "slide\nhttp://h/s1.jpg"))
     assert slid_has(slide_orders(mut s), "http://h/s1.jpg")
 }
 
 test "switched_off_nothing_is_shown" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
     apply(mut s, .Slides)
     assert !s.house.slides
     slide_up(mut s)
@@ -154,7 +189,6 @@ test "switched_off_nothing_is_shown" {
 
 test "switching_off_gives_the_tv_back_at_once" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
     slide_up(mut s)
     s.linked(text_event(LINK_TICK, 0, ""))
     let _ = slide_orders(mut s)
@@ -164,7 +198,6 @@ test "switching_off_gives_the_tv_back_at_once" {
 
 test "after_a_film_the_pictures_come_back" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
     slide_up(mut s)
     apply(mut s, .Play { rec: 0 })
     if s.own_opening() is .Some(x) { let _ = s.own_open(x, "http://p/0") }
@@ -182,7 +215,6 @@ test "after_a_film_the_pictures_come_back" {
 
 test "asleep_it_shows_nothing_and_awake_it_goes_on" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
     slide_up(mut s)
     s.linked(text_event(LINK_TICK, 0, ""))
     let _ = slide_orders(mut s)
@@ -194,7 +226,6 @@ test "asleep_it_shows_nothing_and_awake_it_goes_on" {
 
 test "the_app_opened_anew_does_not_take_the_tv" {
     let s = slide_app()
-    s.seen.insert(1, Seen { pos: 300000, dur: 600000, at: 5, done: false })
     s.house.cast = CastSpot { id: "c1", name: "Salon" }
     s.linked(text_event(LINK_WAKE, 0, "1000"))
     s.linked(text_event(LINK_TICK, 0, ""))
