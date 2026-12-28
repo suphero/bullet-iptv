@@ -1,4 +1,5 @@
 *.m3u
+!demo/demo.m3u
 *.m3u8
 *.wasm
 .blood/
