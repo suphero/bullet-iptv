@@ -5,6 +5,9 @@ namespace phoneapp
 pub const ASK_CHOOSE: u32 = 1
 pub const ASK_ACCEPT: u32 = 2
 pub const ASK_DISCARD: u32 = 3
+/// These open a page of ours in the browser.
+pub const ASK_PRIVACY: u32 = 5
+pub const ASK_LICENCES: u32 = 6
 
 /// Beside the verdicts of the list store: it is being read, and it could not be read.
 pub const TAKING: u32 = 7

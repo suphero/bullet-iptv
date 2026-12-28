@@ -365,5 +365,10 @@
   "tv.nothing_here": "Burada henüz bir şey yok",
   "tv.pair": "Telefon ya da Mac eşleştir",
   "tv.paired_devices": "Eşleşmiş cihazlar",
-  "tv.entries": "{0} kayıt"
+  "tv.entries": "{0} kayıt",
+  "about": "Hakkında",
+  "privacy": "Gizlilik",
+  "privacy_about": "Geliştirici hiçbir veri toplamaz",
+  "licences": "Lisanslar ve kaynak kod",
+  "licences_about": "GPL 3.0 ile özgür yazılım"
 }

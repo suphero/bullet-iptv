@@ -8,6 +8,8 @@ object Native {
     const val ASK_ACCEPT = 2
     const val ASK_DISCARD = 3
     const val ASK_SCAN = 4
+    const val ASK_PRIVACY = 5
+    const val ASK_LICENCES = 6
     const val LINK = 7
     const val TAKING = 7
     const val UNREADABLE = 8

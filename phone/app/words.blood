@@ -3,7 +3,8 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 379] = [
+const WORD_KEYS: [str; 384] = [
+    "about",
     "add_a_mac",
     "add_to_my_list",
     "add_your_channel_list",
@@ -169,6 +170,8 @@ const WORD_KEYS: [str; 379] = [
     "language.zh",
     "language_not_given",
     "large",
+    "licences",
+    "licences_about",
     "list",
     "list_address",
     "live",
@@ -251,6 +254,8 @@ const WORD_KEYS: [str; 379] = [
     "preparing_the_list",
     "previous",
     "previous_channel",
+    "privacy",
+    "privacy_about",
     "recent_channels",
     "reconnecting",
     "refresh_now",
@@ -385,7 +390,8 @@ const WORD_KEYS: [str; 379] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 379] = [
+const WORDS: [[str; 2]; 384] = [
+    ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
     ["Add your channel list", "Kanal listeni ekle"],
@@ -551,6 +557,8 @@ const WORDS: [[str; 2]; 379] = [
     ["Chinese", "Çince"],
     ["Language not given", "Dil belirtilmemiş"],
     ["Large", "Büyük"],
+    ["Licences and source code", "Lisanslar ve kaynak kod"],
+    ["Free software under the GPL 3.0", "GPL 3.0 ile özgür yazılım"],
     ["List", "Liste"],
     ["List address", "Liste adresi"],
     ["Live", "Canlı"],
@@ -633,6 +641,8 @@ const WORDS: [[str; 2]; 379] = [
     ["Preparing the list", "Liste hazırlanıyor"],
     ["Previous", "Önceki"],
     ["Previous channel", "Önceki kanal"],
+    ["Privacy", "Gizlilik"],
+    ["The developer collects nothing", "Geliştirici hiçbir veri toplamaz"],
     ["Recent channels", "Son izlenen kanallar"],
     ["Reconnecting", "Yeniden bağlanıyor"],
     ["Refresh now", "Şimdi yenile"],

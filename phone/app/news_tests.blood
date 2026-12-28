@@ -100,3 +100,12 @@ test "the_devices_have_a_way_back_without_a_list" {
     apply(mut s, .Devices)
     assert s.bars_order() is .Some(b) && b.contains("\"shown\":true") && b.contains("\"back\":true") && b.contains("\"tabs\":false")
 }
+
+test "the_settings_end_with_privacy_and_licences" {
+    let s = ready()
+    let all = s.setting_lines()
+    let n = all.len()
+    assert all[n - 2].name == s.say("privacy") && all[n - 1].name == s.say("licences")
+    for i in n - 2..n { if all[i].msg is .Some(m) { apply(mut s, m) } }
+    assert s.wishes == [ASK_PRIVACY, ASK_LICENCES]
+}

@@ -212,6 +212,10 @@ class MainActivity : Activity() {
                 Native.ASK_CHOOSE -> s.runOnUiThread { s.choose() }
                 Native.ASK_SCAN -> s.runOnUiThread { @Suppress("DEPRECATION") s.startActivityForResult(Intent(s, ScanActivity::class.java), SCANNED) }
                 Native.ASK_ACCEPT -> worker.execute { s.acceptList() }
+                Native.ASK_PRIVACY, Native.ASK_LICENCES -> s.runOnUiThread {
+                    val page = "https://github.com/suphero/bullet-iptv/blob/main/" + if (what == Native.ASK_PRIVACY) "PRIVACY.md" else "THIRD-PARTY-NOTICES.md"
+                    try { s.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page))) } catch (_: android.content.ActivityNotFoundException) {}
+                }
                 Native.ASK_DISCARD -> worker.execute { Native.listDiscard(s.dir) }
             }
         }

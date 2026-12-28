@@ -6,7 +6,9 @@
 
 enum { APP_LIST_READY = 1, APP_LIST_MISSING = 2, APP_POSTER = 3, APP_SCROLL_TEST = 4, APP_OPEN_TAB = 5, APP_LIST_NEWS = 6, APP_LINK = 7, APP_GLASS = 8, APP_BAR = 9, APP_WINDOW = 10 };
 /* What app_ask asks for; TAKING and UNREADABLE go beside enum list_verdict in APP_LIST_NEWS. */
-enum { APP_ASK_CHOOSE = 1, APP_ASK_ACCEPT = 2, APP_ASK_DISCARD = 3, APP_ASK_SCAN = 4 };
+enum { APP_ASK_CHOOSE = 1, APP_ASK_ACCEPT = 2, APP_ASK_DISCARD = 3, APP_ASK_SCAN = 4, APP_ASK_PRIVACY = 5, APP_ASK_LICENCES = 6 };
+#define APP_PAGE_PRIVACY "https://github.com/suphero/bullet-iptv/blob/main/PRIVACY.md"
+#define APP_PAGE_LICENCES "https://github.com/suphero/bullet-iptv/blob/main/THIRD-PARTY-NOTICES.md"
 enum { APP_TAKING = 7, APP_UNREADABLE = 8 };
 enum { APP_NONE = 0xFFFFFFFF, APP_WAITING = 64 };
 

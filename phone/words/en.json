@@ -401,5 +401,10 @@
   "tv.nothing_here": "There is nothing here yet",
   "tv.pair": "Pair a phone or a Mac",
   "tv.paired_devices": "Paired devices",
-  "tv.entries": "{0} entries"
+  "tv.entries": "{0} entries",
+  "about": "About",
+  "privacy": "Privacy",
+  "privacy_about": "The developer collects nothing",
+  "licences": "Licences and source code",
+  "licences_about": "Free software under the GPL 3.0"
 }

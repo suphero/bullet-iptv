@@ -45,6 +45,8 @@ pub enum Msg {
     Season { season: u32 }
     Play { rec: u32 }
     ChooseList
+    Privacy
+    Licences
     TakeList
     KeepList
     Devices
@@ -600,6 +602,8 @@ fn State.act(mut s: State, msg: Msg) {
             s.wishes.push(ASK_SCAN)
         }
         .ChooseList => { s.wishes.push(ASK_CHOOSE) }
+        .Privacy => { s.wishes.push(ASK_PRIVACY) }
+        .Licences => { s.wishes.push(ASK_LICENCES) }
         .TakeList => {
             s.news = .Taking
             s.wishes.push(ASK_ACCEPT)

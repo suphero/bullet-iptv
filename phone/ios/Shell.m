@@ -67,6 +67,10 @@ void share_text(NSString *text) {
 void app_ask(uint32_t what) {
     if (what == APP_ASK_ACCEPT) keeper_accept();
     else if (what == APP_ASK_DISCARD) keeper_discard();
+    else if (what == APP_ASK_PRIVACY || what == APP_ASK_LICENCES) dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *page = [NSURL URLWithString:what == APP_ASK_PRIVACY ? @APP_PAGE_PRIVACY : @APP_PAGE_LICENCES];
+        [UIApplication.sharedApplication openURL:page options:@{} completionHandler:nil];
+    });
     else if (what == APP_ASK_SCAN) dispatch_async(dispatch_get_main_queue(), ^{ scan_code(the_screen); });
     else if (what == APP_ASK_CHOOSE) dispatch_async(dispatch_get_main_queue(), ^{
         static Chooser *chooser;

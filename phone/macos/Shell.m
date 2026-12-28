@@ -26,6 +26,10 @@ void share_text(NSString *text) { (void)text; } // only a phone invites
 void app_ask(uint32_t what) {
     if (what == APP_ASK_ACCEPT) keeper_accept();
     else if (what == APP_ASK_DISCARD) keeper_discard();
+    else if (what == APP_ASK_PRIVACY || what == APP_ASK_LICENCES) dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *page = [NSURL URLWithString:what == APP_ASK_PRIVACY ? @APP_PAGE_PRIVACY : @APP_PAGE_LICENCES];
+        [NSWorkspace.sharedWorkspace openURL:page];
+    });
     else if (what == APP_ASK_SCAN) dispatch_async(dispatch_get_main_queue(), ^{
         // No camera here: the link a phone made was copied.
         NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: [NSURL URLFromPasteboard:NSPasteboard.generalPasteboard].absoluteString ?: @"";
