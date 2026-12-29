@@ -56,6 +56,13 @@ pub fn c_judge(before: u64, index: [u8], source_len: u64) -> u32 { verdict_code(
 /// The guide a shell is making; see core/native/guide_store.c.
 @export("liste_guide_open")
 pub fn c_guide_open(now_s: u64) -> u64 { std.hot.box_new<GuideJob>(GuideJob.new(now_s)) }
+/// Before anything is read: what ended in the last so many seconds is kept too, for lists whose past can be watched.
+@export("liste_guide_past")
+pub fn c_guide_past(h: u64, seconds: u64) {
+    let j = std.hot.box_take<GuideJob>(h)
+    j.keep_past(seconds)
+    std.hot.box_put<GuideJob>(h, move j)
+}
 @export("liste_guide_feed")
 pub fn c_guide_feed(h: u64, d: [u8], last: bool) -> u64 {
     let j = std.hot.box_take<GuideJob>(h)

@@ -47,3 +47,7 @@ test "headers_stay_behind_an_address_of_the_past" {
     let c = listed("#EXTINF:-1 catchup=\"shift\" catchup-days=\"1\",A\nhttp://h/1|User-Agent=x\n")
     assert c.catchup_address(0, "http://h/1|User-Agent=x", START, START + 60, START + 90, 0) == .Some("http://h/1?utc=1798560000&lutc=1798560090|User-Agent=x")
 }
+
+test "a_list_says_whether_any_channel_has_a_past" {
+    assert listed("#EXTINF:-1 tvg-rec=\"2\",A\nhttp://h/1\n").has_past() && !listed("#EXTINF:-1 tvg-chno=\"2\",A\nhttp://h/1\n").has_past()
+}

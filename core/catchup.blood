@@ -44,6 +44,12 @@ fn same_letters(a: [u8], b: [u8]) -> bool {
 /// For how many days back a channel's programmes can be watched, 0 for not at all.
 pub fn Catalog.catchup_days(c: Catalog, r: u32) -> u32 { if c.extra(r) is .Some(i) { c.extras[i].past.days } else { 0 } }
 
+/// Whether any channel's past can be watched: only then is it worth keeping in the guide.
+pub fn Catalog.has_past(c: Catalog) -> bool {
+    for i in 0..c.extras.len() { if c.extras[i].past.kind > 0 { return true } }
+    false
+}
+
 /// Where a channel's programme that began at `from` can be watched, times in seconds since 1970. `address` is the channel's
 /// own, with its headers. `east` is how many minutes the server is ahead of UTC: some want its own time.
 pub fn Catalog.catchup_address(c: Catalog, r: u32, address: str, from: u64, to: u64, now: u64, east: i64) -> Option<str> {

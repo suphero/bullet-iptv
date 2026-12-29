@@ -34,6 +34,8 @@ struct Told { channel: u32, from: u32, to: u32, title_at: u32, title_len: u32, a
 pub struct GuideMaker {
     /// Not even the next hours of all channels have room: what is here is kept and the rest not read.
     pub full: bool
+    // What was over before this is passed over; 0 seconds back unless the list has channels whose past can be watched.
+    back: u64
     // Programmes that begin later than this from now are passed over.
     span: u64
     about_span: u64
@@ -50,8 +52,11 @@ pub struct GuideMaker {
 }
 
 pub fn GuideMaker.new(now_s: u64) -> GuideMaker {
-    GuideMaker { full: false, span: GUIDE_SPAN, about_span: ABOUT_SPAN, lost: 0, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
+    GuideMaker { full: false, back: 0, span: GUIDE_SPAN, about_span: ABOUT_SPAN, lost: 0, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
 }
+
+/// Keeps what ended in the last so many seconds as well. Before anything is read.
+pub fn GuideMaker.keep_past(mut m: GuideMaker, seconds: u64) { m.back = std.num.min<u64>(seconds, m.now) }
 
 /// What follows is another guide. For a channel that both know, the one before counts.
 pub fn GuideMaker.next_source(mut m: GuideMaker) {
@@ -173,9 +178,10 @@ fn GuideMaker.fits(mut m: GuideMaker, bytes: u64) -> bool {
     !m.full
 }
 
-// Lets go of what the programmes are about, or then of the later half of the hours.
+// Lets go of what is over, then of what the programmes are about, then of the later half of the hours.
 fn GuideMaker.nearer(mut m: GuideMaker) {
-    if m.about_span > 0 { m.about_span = 0 } else { m.span = m.span / 2 }
+    let texts = m.back == 0
+    if m.back > 0 { m.back = 0 } else if m.about_span > 0 { m.about_span = 0 } else { m.span = m.span / 2 }
     let all = std.mem.take(mut m.told)
     let text = std.mem.take(mut m.titles)
     m.weight = 0
@@ -184,13 +190,14 @@ fn GuideMaker.nearer(mut m: GuideMaker) {
         for n in 0..m.channels[i].names.len() { m.weight += m.channels[i].names[n].len() + 40 }
     }
     for x in all {
-        if x.from.to_u64() >= m.now + m.span { continue }
+        if x.from.to_u64() >= m.now + m.span || (x.to > 0 && x.to.to_u64() <= m.now - m.back) { continue }
         let y = x
         y.title_at = m.titles.len().to_u32()
-        y.about_len = 0
-        m.titles.push(text[x.title_at.to_u64()..x.title_at.to_u64() + x.title_len.to_u64()])
+        if texts { y.about_len = 0 }
+        let len = (x.title_len + y.about_len).to_u64()
+        m.titles.push(text[x.title_at.to_u64()..x.title_at.to_u64() + len])
         m.told.push(y)
-        m.weight += x.title_len.to_u64() + 40
+        m.weight += len + 40
     }
 }
 
@@ -211,7 +218,7 @@ fn GuideMaker.programme(mut m: GuideMaker, d: [u8]) {
     let to: u64 = 0
     if stop.len() > 0 {
         let .Some(t) = seconds(stop) else { return }
-        if t <= m.now || t <= from { return }
+        if t <= m.now - m.back || t <= from { return }
         to = t
     }
     let (piece, next) = inner(d, tag, b"<title", b"</title>")
@@ -377,7 +384,7 @@ pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
         i = next
         if x.to == 0 && !follows { continue }
         let to = if follows && (x.to == 0 || m.told[next].from < x.to) { m.told[next].from } else { x.to }
-        if to.to_u64() <= m.now { continue }
+        if to.to_u64() <= m.now - m.back { continue }
         let c = x.channel.to_u64()
         if m.channels[c].count == 0 {
             m.channels[c].first = slots.len().to_u32()
@@ -624,6 +631,7 @@ pub fn Guide.rest(g: Guide, c: Catalog, rec: u32, from_s: u64, to_s: u64) -> Vec
 pub struct GuideJob { maker: GuideMaker, small: Option<std.bytes.Bytes> }
 
 pub fn GuideJob.new(now_s: u64) -> GuideJob { GuideJob { maker: GuideMaker.new(now_s), small: .None } }
+pub fn GuideJob.keep_past(mut j: GuideJob, seconds: u64) { j.maker.keep_past(seconds) }
 pub fn GuideJob.feed(mut j: GuideJob, d: [u8], last: bool) -> u64 { j.maker.feed(d, last) }
 pub fn GuideJob.next_source(mut j: GuideJob) { j.maker.next_source() }
 

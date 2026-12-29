@@ -381,3 +381,22 @@ test "a_guide_without_those_texts_is_still_read" {
     let g = Guide.read(old.view_of())?
     assert g.title(g.slots(0)[0]) == "Bir" && g.about(g.slots(0)[0]) == ""
 }
+
+test "hours_that_are_over_are_kept_only_when_asked_for" {
+    let src = "${on("a", "20261229100000", "20261229110000", "Eski")}${on("a", "20261229160000", "20261229170000", "Bir")}${on("a", "20261227100000", "20261227110000", "Dünden önce")}"
+    assert Guide.read(make_in(src, 5000).view_of())?.slots(0).len() == 1
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, src, 50)
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 2 && g.title(g.slots(0)[0]) == "Eski"
+}
+
+test "without_room_what_is_over_goes_first" {
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, "${on("a", "20261229100000", "20261229110000", "Eski")}${on("a", "20261229160000", "20261229170000", "Bir")}", 5000)
+    m.nearer()
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 1 && g.title(g.slots(0)[0]) == "Bir" && !g.about(g.slots(0)[0]).is_empty()
+}
