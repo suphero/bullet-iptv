@@ -325,7 +325,11 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     h.ahead = std.num.min<u64>(c.u64_or("ahead", AHEAD_USUAL.to_u64())?, 20).to_u32()
     h.lang = c.str_or("lang", "")?
     h.lang_due = c.bool_or("lang_due", false)?
-    if c.opt_field("list")? is .Some(l) { h.list = Renew.of(l)? }
+    if c.opt_field("list")? is .Some(l) {
+        h.list = Renew.of(l)?
+        // From before there were several: a phone that has a box had the box's.
+        if l.opt_field("boxed")?.is_none() { h.list.boxed = !h.box.is_empty() }
+    }
     if c.opt_field("guide")? is .Some(g) { h.guide = Guiding.read(g)? }
     if c.opt_field("pin")? is .Some(p) { h.pin = Pin.read(p)? }
     let .Some(all) = c.opt_field("changes")? else { return h }

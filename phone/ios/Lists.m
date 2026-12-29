@@ -26,27 +26,37 @@ void lists_tell_sha(void) {
     if (at) link_list([@"sha\n" stringByAppendingString:sha_of(at, len)]);
 }
 
-// The addresses in the keychain: one of the list, some of the guide, one a line
+// The addresses in the keychain: one of each list, some of the guide, one a line
 
-static NSMutableDictionary *address_query(NSString *what) {
-    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(what), (__bridge id)kSecAttrAccount: @"address" } mutableCopy];
+static NSMutableDictionary *address_query(NSString *what, uint32_t place) {
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(what), (__bridge id)kSecAttrAccount: keeper_named(@"address", place) } mutableCopy];
 }
-static void address_put(NSString *what, NSData *a) {
-    SecItemDelete((__bridge CFDictionaryRef)address_query(what));
+static void address_put(NSString *what, uint32_t place, NSData *a) {
+    SecItemDelete((__bridge CFDictionaryRef)address_query(what, place));
     if (!a.length) return;
-    NSMutableDictionary *q = address_query(what);
+    NSMutableDictionary *q = address_query(what, place);
     q[(__bridge id)kSecValueData] = a;
     q[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
     SecItemAdd((__bridge CFDictionaryRef)q, NULL);
 }
-static NSString *address_get(NSString *what) {
-    NSMutableDictionary *q = address_query(what);
+static NSString *address_get(NSString *what, uint32_t place) {
+    NSMutableDictionary *q = address_query(what, place);
     q[(__bridge id)kSecReturnData] = @YES;
     CFTypeRef out = NULL;
     if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) != errSecSuccess) return nil;
     return [[NSString alloc] initWithData:(__bridge_transfer NSData *)out encoding:NSUTF8StringEncoding];
 }
-void lists_forget_address(void) { address_put(@"list", nil); address_put(@"guide", nil); }
+void lists_forget_address(void) {
+    // Of every list there ever was: without an account the query means all of them.
+    for (NSString *what in @[@"list", @"guide"]) {
+        NSMutableDictionary *q = address_query(what, 1);
+        [q removeObjectForKey:(__bridge id)kSecAttrAccount];
+#if TARGET_OS_OSX
+        q[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitAll;
+#endif
+        SecItemDelete((__bridge CFDictionaryRef)q);
+    }
+}
 
 // A second connection to the box: raw pieces would hold up the commands on the first. Every call waits, on the mover's queue.
 
@@ -141,35 +151,42 @@ static NSString *receive(Pipe *p, NSDictionary *ask, NSString *kind, NSString *p
     if (left != 0 || ![hex(h) isEqual:head[@"sha"]]) { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; return left > 0 ? @"io" : @"cut"; }
     return @"";
 }
-static NSString *get(Pipe *p) {
+static NSString *get(Pipe *p, uint32_t place) {
     NSString *path = arriving(), *why = receive(p, @{ @"t": @"list_get", @"from": @0 }, @"list", path, MOST);
     // Whole by its hash, so its length is the announced one.
-    return why.length ? why : shell_arrived(path, (int64_t)[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize, YES);
+    return why.length ? why : shell_arrived(path, (int64_t)[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize, YES, place);
 }
 
 // The programme guide
 
-static NSString *guide_file(void) { return [keeper_support() stringByAppendingPathComponent:@"guide.bin"]; }
+/// The guide that a list names itself, or that came from the box, stays with that list; the one from the kept addresses is for all.
+static NSString *guide_file(uint32_t place) { return [keeper_support() stringByAppendingPathComponent:[NSString stringWithFormat:@"guide-%u.bin", place]]; }
+static NSString *guide_of_all(void) { return [keeper_support() stringByAppendingPathComponent:@"guide.bin"]; }
+
 static NSString *why_no_guide(enum guide_verdict v) { return v == GUIDE_OK ? @"" : v == GUIDE_NOT_A_GUIDE ? @"not_a_guide" : v == GUIDE_CUT ? @"cut" : v == GUIDE_TOO_BIG ? @"too_big" : @"io"; }
 static void tell_guide(void) {
-    NSData *small = [NSData dataWithContentsOfFile:guide_file()];
+    NSData *small = [NSData dataWithContentsOfFile:guide_file(keeper_place())] ?: [NSData dataWithContentsOfFile:guide_of_all()];
     if (!small.length) return;
     link_list([@"guide_sha\n" stringByAppendingString:sha_of(small.bytes, small.length)]);
     shell_guide(small);
 }
 static NSString *get_guide(Pipe *p) {
+    const uint32_t place = keeper_place();
     NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.guide"], *why = receive(p, @{ @"t": @"guide_get" }, @"guide", path, MOST_GUIDE);
-    if (!why.length) why = why_no_guide(guide_take(path.fileSystemRepresentation, guide_file().fileSystemRepresentation));
+    if (!why.length) why = why_no_guide(guide_take(path.fileSystemRepresentation, guide_file(place).fileSystemRepresentation));
     [NSFileManager.defaultManager removeItemAtPath:path error:nil];
     if (!why.length) tell_guide();
     return why;
 }
 
-static NSString *put(Pipe *p) {
+/// With a name the box gets it as a new list.
+static NSString *put(Pipe *p, NSString *name) {
     size_t len;
     const uint8_t *at = list_bytes(list_version(), &len);
     if (!at) return @"empty";
-    if (![p say:@{ @"t": @"list_put", @"size": @(len), @"sha": sha_of(at, len) }]) return @"io";
+    NSMutableDictionary *what = [@{ @"t": @"list_put", @"size": @(len), @"sha": sha_of(at, len) } mutableCopy];
+    if (name.length) what[@"name"] = name;
+    if (![p say:what]) return @"io";
     NSDictionary *go = [p hear:@[ @"go", @"error" ]];
     if (!go || [go[@"t"] isEqual:@"error"]) return why_of(go);
     for (size_t i = 0; i < len; i += PIECE) @autoreleasepool {
@@ -242,19 +259,20 @@ static NSString *download(NSString *address, NSString *path, BOOL far, NSString 
     @synchronized (Fetcher.class) { fetching = nil; }
     return f.why;
 }
-static NSString *fetch(void) {
+static NSString *fetch(uint32_t place) {
     NSString *path = arriving();
-    return download(address_get(@"list"), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO); });
+    return download(address_get(@"list", place), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO, place); });
 }
 /// own: the addresses that the list names; empty: the kept ones. "past N" before them: that many seconds of what is over are kept too.
 static NSString *fetch_guide(NSString *own) {
+    const uint32_t place = keeper_place();
     uint64_t past = 0;
     if ([own hasPrefix:@"past "]) {
         NSRange end = [own rangeOfString:@"\n"];
         past = (uint64_t)MAX(0, [own substringFromIndex:5].longLongValue);
         own = end.length ? [own substringFromIndex:NSMaxRange(end)] : @"";
     }
-    NSArray<NSString *> *all = [own.length ? own : address_get(@"guide") ?: @"" componentsSeparatedByString:@"\n"];
+    NSArray<NSString *> *all = [[own isEqual:@"own"] ? address_get(@"guide", place) ?: @"" : own.length ? own : address_get(@"guide", 1) ?: @"" componentsSeparatedByString:@"\n"];
     NSMutableArray<NSString *> *files = [NSMutableArray array];
     NSString *missing = @"", *why = @"";
     for (NSUInteger i = 0; i < all.count && i < 4; i++) @autoreleasepool {
@@ -268,7 +286,8 @@ static NSString *fetch_guide(NSString *own) {
     if (!why.length) {
         const char *f[4];
         for (NSUInteger i = 0; i < files.count; i++) f[i] = files[i].fileSystemRepresentation;
-        why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, past, guide_file().fileSystemRepresentation));
+        why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, past, (own.length ? guide_file(place) : guide_of_all()).fileSystemRepresentation));
+        if (!why.length && !own.length) [NSFileManager.defaultManager removeItemAtPath:guide_file(place) error:nil];
         if (!why.length) { tell_guide(); why = missing.length ? [@"\n" stringByAppendingString:missing] : @""; }
     }
     for (NSString *f in files) [NSFileManager.defaultManager removeItemAtPath:f error:nil];
@@ -282,6 +301,17 @@ static dispatch_queue_t the_mover(void) {
     return mover;
 }
 void lists_show_guide(void) { dispatch_async(the_mover(), ^{ tell_guide(); }); }
+void lists_change_guide(uint32_t before) {
+    dispatch_async(the_mover(), ^{
+        // Without kept addresses the one guide there was belongs to the list that names it.
+        NSFileManager *f = NSFileManager.defaultManager;
+        if (!address_get(@"guide", 1)) {
+            if ([f fileExistsAtPath:guide_file(before)]) [f removeItemAtPath:guide_of_all() error:nil];
+            else [f moveItemAtPath:guide_of_all() toPath:guide_file(before) error:nil];
+        }
+        tell_guide();
+    });
+}
 
 void lists_order(uint32_t what, NSData *body) {
     if (what == APP_LIST_STOP || what == APP_GUIDE_STOP) {
@@ -296,23 +326,42 @@ void lists_order(uint32_t what, NSData *body) {
         shell_enter_address(@"list_address", @"address_help", ^(NSString *a) { link_list([@"address\n" stringByAppendingString:[a stringByReplacingOccurrencesOfString:@"\n" withString:@""]]); });
         return;
     }
+    if (what == APP_LIST_NAME) {
+        shell_enter_name(@"list_name", [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding], ^(NSString *a) { link_list([@"name\n" stringByAppendingString:a]); });
+        return;
+    }
     if (what == APP_GUIDE_ENTER) {
         shell_enter_address(@"guide_address", @"guide_help", ^(NSString *a) { link_list([@"guide_address\n" stringByAppendingString:a]); });
         return;
     }
     if (what == APP_LIST_FETCH || what == APP_GUIDE_FETCH) @synchronized (Fetcher.class) { stopped = NO; }
+    NSString *text = [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] ?: @"";
+    const uint32_t place = (uint32_t)text.intValue; // of the orders that begin with one
+    if (what == APP_LIST_PLACE) { keeper_put_next(place); return; }
     dispatch_async(the_mover(), ^{
-        if (what == APP_LIST_ADDRESS) { address_put(@"list", body); return; }
-        if (what == APP_GUIDE_ADDRESS) { address_put(@"guide", body); return; }
-        if (what == APP_LIST_TELL) { NSString *a = address_get(@"list"); if (a) link_list([@"kept\n" stringByAppendingString:a]); return; }
-        if (what == APP_GUIDE_TELL) { NSString *a = address_get(@"guide"); if (a) link_list([@"guide_kept\n" stringByAppendingString:a]); return; }
+        if (what == APP_LIST_ADDRESS || (what == APP_LIST_GUIDE && place > 1)) { // the first place has the guide of all
+            const NSRange end = [text rangeOfString:@"\n"];
+            if (end.length) address_put(what == APP_LIST_GUIDE ? @"guide" : @"list", place, [[text substringFromIndex:NSMaxRange(end)] dataUsingEncoding:NSUTF8StringEncoding]);
+            return;
+        }
+        if (what == APP_LIST_DROP) {
+            keeper_drop(place);
+            address_put(@"list", place, nil);
+            if (place > 1) address_put(@"guide", place, nil);
+            [NSFileManager.defaultManager removeItemAtPath:guide_file(place) error:nil];
+            return;
+        }
+        if (what == APP_GUIDE_ADDRESS) { address_put(@"guide", 1, body); return; }
+        if (what == APP_LIST_TELL) { NSString *a = address_get(@"list", place); if (a) link_list([@"kept\n" stringByAppendingString:a]); return; }
+        if (what == APP_GUIDE_TELL) { NSString *a = address_get(@"guide", 1); if (a) link_list([@"guide_kept\n" stringByAppendingString:a]); return; }
         NSString *why = @"io";
-        if (what == APP_LIST_FETCH) why = fetch();
-        else if (what == APP_GUIDE_FETCH) why = fetch_guide([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]);
+        if (what == APP_LIST_FETCH) why = fetch(place);
+        else if (what == APP_LIST_USE) why = keeper_use(place);
+        else if (what == APP_GUIDE_FETCH) why = fetch_guide(text);
         else {
-            NSArray<NSString *> *to = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
+            NSArray<NSString *> *to = [text componentsSeparatedByString:@"\n"];
             Pipe *p = [Pipe new];
-            if (to.count == 4 && [p open:to]) why = what == APP_GUIDE_GET ? get_guide(p) : what == APP_LIST_GET ? get(p) : put(p);
+            if (to.count >= 4 && [p open:to]) why = what == APP_GUIDE_GET ? get_guide(p) : to.count < 5 ? why : what == APP_LIST_GET ? get(p, (uint32_t)to[4].intValue) : put(p, to[4]);
             [p close];
         }
         char line[64];

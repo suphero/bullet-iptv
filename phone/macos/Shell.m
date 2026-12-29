@@ -48,19 +48,22 @@ void app_ask(uint32_t what) {
     });
 }
 
-void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
+/// `name`: what is there now when it is a name; nil for an address.
+static void enter(NSString *title, NSString *help, NSString *name, void (^done)(NSString *)) {
     NSAlert *a = [NSAlert new];
     a.messageText = words(title);
-    a.informativeText = words(help);
+    a.informativeText = help ? words(help) : @"";
     [a addButtonWithTitle:words(@"save")];
     [a addButtonWithTitle:words(@"cancel")];
     NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
-    f.placeholderString = @"http://…";
+    if (name) f.stringValue = name; else f.placeholderString = @"http://…";
     f.usesSingleLineMode = YES;
     a.accessoryView = f;
     a.window.initialFirstResponder = f;
     [a beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) { if (r == NSAlertFirstButtonReturn) done(f.stringValue); }];
 }
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) { enter(title, help, nil, done); }
+void shell_enter_name(NSString *title, NSString *now, void (^done)(NSString *)) { enter(title, nil, now, done); }
 void shell_enter_account(void (^done)(NSString *)) {
     NSAlert *a = [NSAlert new];
     a.messageText = words(@"sign_in");

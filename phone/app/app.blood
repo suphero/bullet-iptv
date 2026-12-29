@@ -28,6 +28,13 @@ pub enum Msg {
     ListNow
     ListForget
     ListTake { yes: bool }
+    /// The page with the ways to add a list; New: by its address, an account or a file. Of: the page of one list.
+    ListAdd
+    ListNew { how: u32 }
+    ListOf { id: u32 }
+    ListUse { id: u32 }
+    ListName
+    ListDrop { id: u32 }
     GuideAddress
     GuideNow
     GuideForget
@@ -152,6 +159,8 @@ pub struct State {
     guide_there: bool = false
     /// The guide by time: from when on, 0 from now on, and the programme whose text is shown, by its channel and its beginning.
     hours_from: u32 = 0
+    /// They were moved back before now.
+    hours_past: bool = false
     about: Option<(u32, u32)> = .None
     hidden: liste.Hidden
     /// Which list the addresses in `cat` belong to.
@@ -209,6 +218,13 @@ pub struct State {
     wall: u64 = 0
     /// The vault has said whether there is a box.
     vault_read: bool = false
+    /// This phone's own file was read.
+    house_read: bool = false
+    /// Which of the shell's places is open, and whether another is about to be; see lists.blood.
+    place: Option<u32> = .None
+    turning: bool = false
+    /// Of the list on the screen: its place, and the box's number for it.
+    filled: Option<(u32, u32)> = .None
     /// The favourites and the last channels that this list has, and whether the home page has to follow.
     mine_: Vec<u32> = []
     recent_: Vec<u32> = []
@@ -282,10 +298,11 @@ pub fn boxed_list(index: [u8], source_len: u64) -> u64 {
 pub fn State.attach(mut s: State, move cat: liste.Catalog, version: u32) -> Vec<ui.ImageId> {
     let kept = s.remember()
     let playing = s.remember_played()
-    s.note_arrivals(cat)
+    if s.place_filled() { s.house.list.arrived = if s.open_place() == BOX_PLACE { [] } else { s.house.list.arrived.clone() } } else { s.note_arrivals(cat) }
     s.cat = move cat
     s.version = version
     s.status = .Ready
+    s.place_known()
     s.wish_groups()
     s.news = .Nothing
     s.detailed = .None
@@ -309,7 +326,10 @@ pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.Windo
     if code == POSTER { poster(mut s, data, host) }
     else if code == LIST_READY && data.len() == 12 {
         for old in s.take_list(u64_at(data, 0), u32_at(data, 8)) { let _ = ui.WindowHost.release_image(host, old.raw.to_u64()) }
-    } else if code == LIST_MISSING { s.status = .Missing }
+    } else if code == LIST_MISSING {
+        s.status = .Missing
+        s.turning = false
+    }
     else if code == LIST_NEWS { s.hear(data) }
     else if code == LINK { s.linked(data) }
     else if code == GUIDE_READY { s.take_guide(data) }
@@ -550,6 +570,8 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Choose { .. } => (CHOOSER, .None)
         .Settings => (SETTINGS, .None)
         .Pin => (DEVICE, .None)
+        .NewList => (DEVICE, .None)
+        .ListOf { .. } => (DEVICE, .None)
         .Hours { .. } => (HOURS, .None)
         .Home => (HOME, s.row_at(y))
         .Find => (FIND, .None)
@@ -677,7 +699,7 @@ fn State.act(mut s: State, msg: Msg) {
             s.link.trouble = .None
             s.wishes.push(ASK_SCAN)
         }
-        .ChooseList => { s.wishes.push(ASK_CHOOSE) }
+        .ChooseList => { s.choose_file() }
         .Privacy => { s.wishes.push(ASK_PRIVACY) }
         .Licences => { s.wishes.push(ASK_LICENCES) }
         .TakeList => {
@@ -712,6 +734,12 @@ fn State.act(mut s: State, msg: Msg) {
         .ListNow => { s.list_act(msg) }
         .ListForget => { s.list_act(msg) }
         .ListTake { .. } => { s.list_act(msg) }
+        .ListAdd => { s.lists_act(msg) }
+        .ListNew { .. } => { s.lists_act(msg) }
+        .ListOf { .. } => { s.lists_act(msg) }
+        .ListUse { .. } => { s.lists_act(msg) }
+        .ListName => { s.lists_act(msg) }
+        .ListDrop { .. } => { s.lists_act(msg) }
         .GuideAddress => { s.guide_act(msg) }
         .GuideNow => { s.guide_act(msg) }
         .GuideForget => { s.guide_act(msg) }
@@ -742,7 +770,10 @@ fn State.act(mut s: State, msg: Msg) {
             s.nav.open(.Settings)
         }
         .Unpair => {
-            if s.sure { s.forget_box() }
+            if s.sure {
+                s.forget_box()
+                s.renew() // its own lists are there again
+            }
             s.sure = !s.sure
         }
         .Lands => {

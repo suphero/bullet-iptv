@@ -168,3 +168,33 @@ test "a_word_longer_than_its_programme_is_not_torn" {
     assert words_fit("Hava Durumu", 60.0, 14.0) && !words_fit("Sabah Haberleri", 60.0, 14.0)
     assert words_fit("Çığ Ünlü", 40.0, 14.0) && words_fit("", 10.0, 14.0)
 }
+
+test "the_hours_go_back_where_a_channel_keeps_its_past" {
+    let s = keeps()
+    s.resize(390.0, 844.0)
+    let now = (DAY0 / 1000).to_u32()
+    apply(mut s, .Hours { group: s.shown_group(.Live) ?? 99 })
+    assert s.hours_less()
+    apply(mut s, .HoursBy { by: -1 })
+    assert s.hours_window() == (now - 7200, now)
+    // What is over plays on the channel that keeps it; on the other one it is only told.
+    assert s.hours_touch(0, s.hours_rows()[0].slots[0]) is .PlayPast { rec: 0, from: 1798556400 }
+    assert s.hours_touch(1, s.hours_rows()[1].slots[0]) is .About { rec: 1, from: 1798556400 }
+    // It stays there as time passes, and there is nothing further back.
+    s.now += 600000
+    assert s.hours_window().0 == now - 7200
+    assert !s.hours_less()
+    apply(mut s, .HoursBy { by: -1 })
+    assert s.hours_window().0 == now - 7200
+    apply(mut s, .HoursBy { by: 1 })
+    assert s.hours_window().0 == now
+    s.now += 1800000
+    assert s.hours_window().0 == now + 1800
+}
+
+test "the_hours_begin_now_where_nothing_is_kept" {
+    let s = hourly_open(390.0, 844.0)
+    assert !s.hours_less()
+    apply(mut s, .HoursBy { by: -1 })
+    assert s.hours_window().0 == (DAY0 / 1000).to_u32()
+}

@@ -5,7 +5,7 @@ namespace phoneapp
 
 /// `what` of an `Order.List`, after the list's own. GET carries where the box is and the token.
 pub const GUIDE_GET: u32 = 8
-/// The body has the addresses that the list names, one a line; empty: the kept ones. A line "past N" before them: what ended
+/// The body has the addresses that the list names, one a line; "own": the one kept for this list alone; empty: the kept ones. A line "past N" before them: what ended
 /// in the last N seconds is kept too.
 pub const GUIDE_FETCH: u32 = 9
 /// Keeps the addresses in the body, one a line; an empty body forgets them.
@@ -40,6 +40,9 @@ pub struct Guiding {
     pub of: u64 = 0
     /// Hours to add to its times, for a guide whose clock is wrong: -3 to 3.
     pub shift: i64 = 0
+    /// These are of a guide that the list in use names itself; the times of the one from the kept addresses wait in `common`.
+    pub mine: bool = false
+    pub common: Tries = Tries {}
     /// Of the guide in use; empty without one.
     pub sha: str = ""
     pub from_box: Option<BoxGuide> = .None
@@ -80,7 +83,7 @@ priv fn box_guide(text: str) -> BoxGuide fails { std.json.Bad } {
 }
 
 /// The part of this phone's file about the guide.
-fn Guiding.text(g: Guiding) -> str { "{\"has_url\":${g.has_url},\"last\":${g.last},\"tried\":${g.tried},\"why\":${std.json.encode<str>(g.why)},\"of\":${g.of},\"shift\":${g.shift + 3}}" }
+fn Guiding.text(g: Guiding) -> str { "{\"has_url\":${g.has_url},\"last\":${g.last},\"tried\":${g.tried},\"why\":${std.json.encode<str>(g.why)},\"of\":${g.of},\"shift\":${g.shift + 3},\"mine\":${g.mine},\"common\":${g.common.text()}}" }
 
 fn Guiding.read(c: std.json.Cursor) -> Guiding fails { std.json.Bad } {
     let g = Guiding {}
@@ -89,6 +92,8 @@ fn Guiding.read(c: std.json.Cursor) -> Guiding fails { std.json.Bad } {
     g.tried = c.u64_or("tried", 0)?
     g.why = c.str_or("why", "")?
     g.of = c.u64_or("of", 0)?
+    g.mine = c.bool_or("mine", g.of != 0)?
+    if c.opt_field("common")? is .Some(t) { g.common = Tries.read(t)? }
     g.shift = std.num.min<u64>(c.u64_or("shift", 3)?, 6).to_i64() - 3
     g
 }
@@ -99,16 +104,32 @@ priv fn mark_of(urls: Vec<str>) -> u64 {
     h
 }
 
+/// The times that belong to the guide in use: that of the list itself, or the one from the kept addresses.
+fn State.guide_side(mut s: State, mine: bool) {
+    let g = s.house.guide.clone()
+    if g.mine == mine { return }
+    let now = Tries { last: g.last, tried: g.tried, why: g.why.clone(), of: g.of }
+    let then = if mine { s.house.list.guide.clone() } else { g.common.clone() }
+    if mine { s.house.guide.common = move now } else { s.house.list.guide = move now }
+    s.house.guide.mine = mine
+    s.house.guide.last = then.last
+    s.house.guide.tried = then.tried
+    s.house.guide.why = then.why.clone()
+    s.house.guide.of = then.of
+    s.house.guide.halted = false
+    s.house.dirty = true
+}
+
 /// The next thing to do about the guide, if any. The list goes first, and one thing at a time.
 fn State.renew_guide(mut s: State) {
-    let g = s.house.guide.clone()
     let phase = s.link.state.phase
     let moving = phase == .Opening || phase == .Playing || phase == .Waiting || s.own.stage == .Closing
+    let g = s.house.guide.clone()
     if g.job == GUIDE_FETCH && moving && !g.stopping {
         s.house.guide.stopping = true
         s.list_order(GUIDE_STOP, "")
     }
-    if g.job != 0 || s.house.list.job != 0 || moving { return }
+    if g.job != 0 || s.house.list.job != 0 || moving || s.turning { return }
     if s.on_box() {
         let .Some(b) = g.from_box else { return }
         let .Some(k) = s.link.known else { return }
@@ -118,8 +139,11 @@ fn State.renew_guide(mut s: State) {
         return
     }
     // Before the list is there nobody knows whether it names a guide, and a phone with a box takes the box's.
-    if phase == .Paused || s.status != .Ready || s.wall == 0 || !s.vault_read { return }
+    if phase == .Paused || s.status != .Ready || s.wall == 0 || !s.vault_read || s.open_place() == BOX_PLACE { return }
     let own = s.cat.guide_urls()
+    if own.is_empty() && s.house.list.own_guide { own.push("own") }
+    s.guide_side(!own.is_empty())
+    g = s.house.guide.clone()
     if own.is_empty() && !g.has_url { return }
     let of = if own.is_empty() { g.of } else { mark_of(own) }
     if !g.wanted && of == g.of && !((g.halted && !s.tv_on || s.renew_due(g.last, GUIDE_EVERY_MS)) && s.long_since(g.tried, HOUR_MS)) { return }
@@ -282,7 +306,7 @@ fn State.guide_lines(s: State) -> Vec<Setting> {
 priv fn State.guide_sources(s: State) -> Vec<Setting> {
     let g = s.house.guide.clone()
     let name = s.say("guide_address")
-    let own = !s.cat.guide_urls().is_empty()
+    let own = !s.cat.guide_urls().is_empty() || s.house.list.own_guide
     let has = g.has_url
     if s.on_box() {
         if g.old_box { return [fact(.Live, name, s.say("guide_old_box"))] }

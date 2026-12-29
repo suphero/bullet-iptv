@@ -64,13 +64,30 @@ class MainActivity : Activity() {
     /** What a measurement asked for at the start; other apps can send such words too, so a normal build ignores them. */
     private var asked = Intent()
 
-    private val dir by lazy { File(filesDir, "list").apply { mkdirs() }.path }
+    /** The place of the list that waits for an answer. */
+    private var askedPlace = 1
+    private fun dir(place: Int) = File(filesDir, Lists.named("list", place)).apply { mkdirs() }.path
+
+    /** This place is open now: kept for the next start, and the screen hears it before it gets the list. */
+    private fun opened(place: Int) {
+        val before = Lists.place
+        Lists.place = place
+        val kept = File(filesDir, "place")
+        if (place != before) try {
+            val part = File(filesDir, "place.part")
+            part.writeText("$place")
+            if (!part.renameTo(kept)) throw IOException()
+        } catch (_: IOException) { note("APP place not kept") }
+        box?.lists?.run { tellPlace(); if (place != before) changeGuide(before) }
+    }
 
     /** Opens the list in use, takes in one that was put beside it, and hands it to the screen. */
     private fun loadList() {
         val given = File(getExternalFilesDir(null), "list.m3u")
         val t0 = System.nanoTime()
-        val opened = Native.listOpen(dir)
+        try { File(filesDir, "place").readText().toIntOrNull()?.let { Lists.place = it } } catch (_: IOException) {}
+        opened(Lists.place)
+        val opened = Native.listOpen(dir(Lists.place))
         // The old list first: what is said about the new one comes after it.
         var ready = opened == 0 && showList()
         if (given.exists()) ready = take(given) || ready else if (!ready) showList()
@@ -103,16 +120,34 @@ class MainActivity : Activity() {
     private fun news(verdict: Int, counts: LongArray = LongArray(2)) = post(Native.LIST_NEWS,
         ByteBuffer.allocate(20).order(ByteOrder.LITTLE_ENDIAN).putInt(verdict).putLong(counts[0]).putLong(counts[1]).array())
 
-    private fun acceptList() { if (Native.listAccept(dir) == 0) showList() else news(Native.UNREADABLE) }
+    private fun acceptList(place: Int) {
+        if (Native.listAccept(dir(place)) != 0) { news(Native.UNREADABLE); return }
+        if (place != Lists.place) opened(place)
+        showList()
+    }
+
+    /** The list of another place: why not, or "". Nothing is fetched. */
+    private fun use(place: Int): String {
+        val r = Native.listUse(dir(place))
+        note("APP place result=$r")
+        if (r != 0) return if (r == 1) "none" else "io"
+        Lists.next = -1
+        opened(place)
+        showList()
+        return ""
+    }
 
     /** Judges a file and uses it when it is good; the file is removed. True when it took its place. */
     private fun take(file: File): Boolean {
         val counts = LongArray(2)
-        val verdict = Native.listOffer(dir, file.path, -2, counts)
+        val place = Lists.next.takeIf { it >= 0 } ?: Lists.place
+        Lists.next = -1
+        askedPlace = place
+        val verdict = Native.listOffer(dir(place), file.path, -2, counts)
         file.delete()
         note("APP offer verdict=$verdict")
         when (verdict) {
-            0 -> acceptList()
+            0 -> acceptList(place)
             -1 -> news(Native.UNREADABLE)
             else -> news(verdict, counts)
         }
@@ -120,14 +155,15 @@ class MainActivity : Activity() {
     }
 
     /** The same for one that came over a network, without a word on the screen unless it must be asked. Why not, or "". */
-    private fun arrived(file: File, announced: Long, sure: Boolean): String {
+    private fun arrived(file: File, announced: Long, sure: Boolean, place: Int): String {
         val counts = LongArray(2)
-        val verdict = Native.listOffer(dir, file.path, announced, counts)
+        askedPlace = place
+        val verdict = Native.listOffer(dir(place), file.path, announced, counts)
         file.delete()
         note("APP arrived verdict=$verdict")
         when (verdict) {
-            0 -> acceptList()
-            1 -> if (sure) acceptList() else news(verdict, counts)
+            0 -> acceptList(place)
+            1 -> if (sure) acceptList(place) else news(verdict, counts)
             else -> return Lists.WHY.getOrElse(verdict) { "io" }
         }
         return ""
@@ -191,11 +227,17 @@ class MainActivity : Activity() {
         @SuppressLint("StaticFieldLeak") // Holds the application, not a screen.
         private var box: BoxLink? = null
         fun link(op: Int, gen: Int, data: ByteArray) { box?.order(op, gen, data) }
-        /** Takes a list that arrived, on the worker, and waits for it. */
-        fun arrived(file: File, announced: Long, sure: Boolean): String {
+        /** Opens the list of another place, on the worker, and waits for it. */
+        fun use(place: Int): String {
             val s = screen ?: return "io"
-            return try { worker.submit<String> { s.arrived(file, announced, sure) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
+            return try { worker.submit<String> { s.use(place) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
         }
+        /** Takes a list that arrived, on the worker, and waits for it. */
+        fun arrived(file: File, announced: Long, sure: Boolean, place: Int): String {
+            val s = screen ?: return "io"
+            return try { worker.submit<String> { s.arrived(file, announced, sure, place) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
+        }
+        fun enterName(title: String, now: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.name(s, title, now, done) } } }
         fun enterAddress(title: String, help: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.dialog(s, title, help, done) } } }
         /** Asks for a server, a user name and a password and gives them by line. */
         fun enterAccount(done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.account(s, done) } } }
@@ -216,12 +258,12 @@ class MainActivity : Activity() {
             when (what) {
                 Native.ASK_CHOOSE -> s.runOnUiThread { s.choose() }
                 Native.ASK_SCAN -> s.runOnUiThread { @Suppress("DEPRECATION") s.startActivityForResult(Intent(s, ScanActivity::class.java), SCANNED) }
-                Native.ASK_ACCEPT -> worker.execute { s.acceptList() }
+                Native.ASK_ACCEPT -> worker.execute { s.acceptList(s.askedPlace) }
                 Native.ASK_PRIVACY, Native.ASK_LICENCES -> s.runOnUiThread {
                     val page = "https://github.com/suphero/bullet-iptv/blob/main/" + if (what == Native.ASK_PRIVACY) "PRIVACY.md" else "THIRD-PARTY-NOTICES.md"
                     try { s.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(page))) } catch (_: android.content.ActivityNotFoundException) {}
                 }
-                Native.ASK_DISCARD -> worker.execute { Native.listDiscard(s.dir) }
+                Native.ASK_DISCARD -> worker.execute { Native.listDiscard(s.dir(s.askedPlace)) }
             }
         }
 

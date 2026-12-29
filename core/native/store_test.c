@@ -357,6 +357,45 @@ static void packed_list(void) {
     unlink(gz); list_close();
 }
 
+/* Several lists, each in a folder of its own: changing between them keeps the files, and no number means two lists. */
+static void another_folder(void) {
+    fresh();
+    char first[256], second[256];
+    strcpy(first, dir);
+    offer(100, "a");
+    CHECK(list_accept(dir) == LIST_OK);
+    const uint32_t a = list_version();
+    fresh();
+    strcpy(second, dir);
+    strcpy(dir, first);
+    CHECK(list_open(dir) == LIST_OK && holds("a"));
+    CHECK(list_use(second) == LIST_NONE && holds("a")); /* nothing there: the one in use stays */
+    strcpy(dir, second);
+    snprintf(file, sizeof file, "%s/new", dir);
+    CHECK(offer(10, "b") == LIST_TAKE); /* judged by its own last file only, and it has none */
+    CHECK(holds("a"));
+    CHECK(list_accept(first) == LIST_NONE); /* it waits for the other folder */
+    CHECK(list_accept(dir) == LIST_OK && holds("b"));
+    const uint32_t b = list_version();
+    CHECK(b > a);
+    char url[64];
+    CHECK(list_url(a, 41, 22, url, sizeof url) && strstr(url, "/a/")); /* the screen may still show the one before */
+    CHECK(list_use(first) == LIST_OK && holds("a"));
+    CHECK(list_version() > b);
+    CHECK(list_url(b, 41, 22, url, sizeof url) && strstr(url, "/b/"));
+    CHECK(files_named("list-") == 2); /* of the second */
+    CHECK(list_use(second) == LIST_OK && holds("b"));
+    CHECK(list_use(second) == LIST_OK && holds("b"));
+    CHECK(files_named("list-") == 2);
+    CHECK(offer(4, "c") == LIST_ASK); /* now its own last file counts */
+    CHECK(list_use(first) == LIST_OK && holds("a")); /* what waited for an answer is gone */
+    CHECK(list_accept(second) == LIST_NONE);
+    strcpy(dir, first);
+    CHECK(files_named("list-") == 2);
+    CHECK(list_open(second) == LIST_OK && holds("b"));
+    CHECK(list_open(first) == LIST_OK && holds("a"));
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "threads") == 0) reader_during_swap();
     else {
@@ -370,6 +409,7 @@ int main(int argc, char **argv) {
         offer_after_a_failed_open();
         the_list_before_is_still_answered();
         bad_places();
+        another_folder();
         a_list_from_afar();
         reader_during_swap();
         killed_while_importing(argc > 1 ? atoi(argv[1]) : 60);

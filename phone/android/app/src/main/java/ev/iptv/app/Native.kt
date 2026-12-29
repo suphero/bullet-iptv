@@ -21,6 +21,8 @@ object Native {
     @JvmStatic external fun zoom(percent: Int, side: Float): Float
     /** 0 opened, 1 there is none, 2 cannot be read now. */
     @JvmStatic external fun listOpen(dir: String): Int
+    /** Changes to the list of another folder; the same numbers. */
+    @JvmStatic external fun listUse(dir: String): Int
     /** The verdict, or -1 when the file could not be taken in. 0 and 1 wait for [listAccept] or [listDiscard].
         [announced] is the length the sender gave, -1 when unknown, -2 for a file of this device.
         [counts] gets how many entries there were and are. */

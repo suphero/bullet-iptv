@@ -304,7 +304,7 @@ test "an_account_gives_the_list_and_the_guide" {
     assert bodies(s) == ["account"]
     listed(mut s, "account\nh:80\nali\ngizli")
     let o = bodies(s)
-    assert o.contains("http://h:80/get.php?username=ali&password=gizli&type=m3u_plus&output=ts")
+    assert o.contains("1\nhttp://h:80/get.php?username=ali&password=gizli&type=m3u_plus&output=ts")
     assert o.contains("http://h:80/xmltv.php?username=ali&password=gizli")
     assert jobs(s).contains(LIST_ADDRESS) && jobs(s).contains(GUIDE_ADDRESS)
     assert s.house.list.has_url && s.house.guide.has_url && !offers_account(s) && !s.house.write().contains("gizli")

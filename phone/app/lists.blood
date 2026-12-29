@@ -1,0 +1,488 @@
+/// Several lists, one in use. A phone alone keeps up to five: this file knows their names and times, the shell keeps the
+/// address, the file and the small guide of each in a place with its number. With a box the lists are the box's, and what
+/// this phone has of its own waits. docs/protocol.md, "Several lists".
+namespace phoneapp
+
+/// `what` of an `Order.List`. USE takes the file of the place in the body into use, DROP deletes a place, and PLACE says
+/// where the next file goes that a person gives.
+pub const LIST_USE: u32 = 14
+pub const LIST_DROP: u32 = 15
+pub const LIST_PLACE: u32 = 16
+/// Lets the person change the name in the body.
+pub const LIST_NAME: u32 = 17
+/// Keeps the guide address that belongs to the list of a place alone: "place\naddress"; empty forgets it.
+pub const LIST_GUIDE: u32 = 18
+
+const MOST_LISTS: u64 = 5
+const MOST_NAME: u64 = 40
+/// The place for the box's list on a phone that has lists of its own.
+const BOX_PLACE: u32 = 0
+
+/// When something was fetched, and how it went.
+pub struct Tries { pub last: u64 = 0, pub tried: u64 = 0, pub why: str = "", pub of: u64 = 0 }
+
+/// A list of this phone that waits: what `Renew` has of the one in use.
+pub struct Stored {
+    pub id: u32
+    pub name: str = ""
+    pub count: u64 = 0
+    /// There is a file of it here.
+    pub file: bool = false
+    pub has_url: bool = false
+    pub every: u64 = 24
+    pub last: u64 = 0
+    pub tried: u64 = 0
+    pub why: str = ""
+    pub arrived: Vec<str> = []
+    /// Of the guide that it names itself.
+    pub guide: Tries = Tries {}
+    pub own_guide: bool = false
+    halted: bool = false
+    wanted: bool = false
+}
+
+/// A list as the settings show it, of this phone or of the box.
+pub struct Choice { pub id: u32, pub name: str, pub count: u64, pub used: bool, pub coming: bool, pub has_file: bool, pub why: str }
+
+/// The lists of the box, as it told.
+pub struct BoxLists { pub used: u32, pub next: u32, pub all: Vec<Choice> }
+
+fn read_box_lists(text: str) -> Option<BoxLists> {
+    let l = box_lists(text) catch { _ => return .None }
+    .Some(l)
+}
+
+priv fn box_lists(text: str) -> BoxLists fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let out = BoxLists { used: c.u64_or("use", 0)?.to_u32(), next: c.u64_or("next", 0)?.to_u32(), all: [] }
+    if c.opt_field("lists")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(x) {
+            let id = x.u64_or("id", 0)?.to_u32()
+            let count = x.u64_or("count", 0)?
+            out.all.push(Choice { id, name: x.str_or("name", "")?, count, used: id == out.used, coming: id == out.next, has_file: count > 0, why: x.str_or("why", "")? })
+        }
+    }
+    out
+}
+
+fn Tries.text(t: Tries) -> str { "{\"last\":${t.last},\"tried\":${t.tried},\"why\":${std.json.encode<str>(t.why)},\"of\":${t.of}}" }
+
+fn Tries.read(c: std.json.Cursor) -> Tries fails { std.json.Bad } {
+    Tries { last: c.u64_or("last", 0)?, tried: c.u64_or("tried", 0)?, why: c.str_or("why", "")?, of: c.u64_or("of", 0)? }
+}
+
+fn Stored.text(k: Stored) -> str {
+    "{\"id\":${k.id},\"name\":${std.json.encode<str>(k.name)},\"count\":${k.count},\"file\":${k.file},\"has_url\":${k.has_url},\"every\":${k.every},\"last\":${k.last},\"tried\":${k.tried},\"why\":${std.json.encode<str>(k.why)},\"arrived\":${std.json.encode<Vec<str>>(k.arrived)},\"guide\":${k.guide.text()},\"own_guide\":${k.own_guide},\"wanted\":${k.wanted}}"
+}
+
+fn Stored.read(c: std.json.Cursor) -> Stored fails { std.json.Bad } {
+    let k = Stored { id: c.u64_or("id", 1)?.to_u32() }
+    k.name = c.str_or("name", "")?
+    k.count = c.u64_or("count", 0)?
+    k.file = c.bool_or("file", false)?
+    k.has_url = c.bool_or("has_url", false)?
+    k.every = c.u64_or("every", 24)?
+    k.last = c.u64_or("last", 0)?
+    k.tried = c.u64_or("tried", 0)?
+    k.why = c.str_or("why", "")?
+    if c.opt_field("arrived")? is .Some(all) {
+        let list = all
+        while list.next_elem()? is .Some(x) { k.arrived.push(x.as_str()?) }
+    }
+    if c.opt_field("guide")? is .Some(g) { k.guide = Tries.read(g)? }
+    k.own_guide = c.bool_or("own_guide", false)?
+    k.wanted = c.bool_or("wanted", false)?
+    k
+}
+
+/// The list in use, as one of those that wait.
+fn Renew.keep(r: Renew) -> Stored {
+    Stored { id: r.id, name: r.name.clone(), count: r.count, file: r.file, has_url: r.has_url, every: r.every, last: r.last, tried: r.tried, why: r.why.clone(), arrived: r.arrived.clone(), guide: r.guide.clone(), own_guide: r.own_guide, halted: r.halted, wanted: r.wanted }
+}
+
+priv fn Renew.take(mut r: Renew, k: Stored) {
+    r.id = k.id
+    r.name = k.name.clone()
+    r.count = k.count
+    r.file = k.file
+    r.has_url = k.has_url
+    r.every = k.every
+    r.last = k.last
+    r.tried = k.tried
+    r.why = k.why.clone()
+    r.arrived = k.arrived.clone()
+    r.guide = k.guide.clone()
+    r.own_guide = k.own_guide
+    r.halted = k.halted
+    r.wanted = k.wanted
+    r.fresh = false
+    r.boxed = false
+}
+
+fn Renew.waiting(r: Renew, id: u32) -> Option<u64> {
+    for i in 0..r.others.len() { if r.others[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The place whose list is on the screen.
+fn State.open_place(s: State) -> u32 { s.place ?? s.house.list.id }
+
+/// Where the box's list goes: a phone that has one of its own keeps it, any other has the box's as its own.
+fn State.box_place(s: State) -> u32 { if s.house.list.file && !s.house.list.boxed { BOX_PLACE } else { s.house.list.id } }
+
+/// The box keeps a list of its own beside those of this phone.
+fn State.apart(s: State) -> bool { s.on_box() && s.box_place() == BOX_PLACE }
+
+/// Something plays, here or on a TV, or has the connection still.
+fn State.streaming(s: State) -> bool {
+    let p = s.link.state.phase
+    p != .Idle && p != .Ended && p != .Failed || s.own.stage == .Closing
+}
+
+/// The shell opened the list of this place, or will hand it over in a moment.
+fn State.place_told(mut s: State, n: u32) {
+    let before = s.open_place()
+    s.place = .Some(n)
+    if n != before {
+        s.turning = true
+        s.house.list.sha = ""
+        s.house.guide.sha = ""
+        s.guide = liste.Guide.none()
+        s.guide_there = false
+    }
+    s.place_known()
+}
+
+/// What the file says and what the shell has open go together, whichever was read first.
+fn State.place_known(mut s: State) {
+    if !s.house_read { return }
+    let n = s.open_place()
+    if n != BOX_PLACE && n != s.house.list.id {
+        s.trade(n)
+        s.house_mark()
+    }
+    if s.status == .Ready && !s.turning && n == s.house.list.id {
+        s.house.list.file = true
+        s.house.list.count = s.cat.count()
+    }
+}
+
+/// Puts the list in use aside and takes this one.
+priv fn State.trade(mut s: State, id: u32) {
+    if s.house.guide.mine { s.guide_side(false) }
+    let now = s.house.list.keep()
+    let k = Stored { id, name: s.new_name(), file: true }
+    if s.house.list.waiting(id) is .Some(i) { k = s.house.list.others[i].clone() }
+    k.wanted = false
+    let rest = s.house.list.others.filter { o => o.id != id }
+    if now.file || now.has_url { rest.push(move now) }
+    s.house.list.others = move rest
+    s.house.list.take(k)
+    s.house.list.last_id = std.num.max<u32>(s.house.list.last_id, id)
+    if s.house.list.next == id { s.house.list.next = 0 }
+}
+
+/// Another list came to the screen. True when it is not a renewal of the one that was there.
+fn State.place_filled(mut s: State) -> bool {
+    let use_ = if s.on_box() { if s.house.list.box is .Some(b) { b.used } else { 0 } } else { 0 }
+    let at = (s.open_place(), use_)
+    // What the box has in use is only known after a while.
+    let other = if s.filled is .Some(f) { f.0 != at.0 || f.1 != at.1 && f.1 != 0 && at.1 != 0 } else { false }
+    s.filled = .Some(at)
+    s.turning = false
+    other
+}
+
+/// Brings the list that belongs on the screen there, when it is another and its file is here.
+fn State.settle_place(mut s: State) {
+    if !s.house_read || !s.vault_read || s.turning || s.house.list.job != 0 || s.house.guide.job != 0 { return }
+    let chosen = s.house.list.chosen
+    s.house.list.chosen = 0
+    if chosen != 0 && !s.on_box() && !s.streaming() {
+        s.turn_to(chosen)
+        return
+    }
+    let .Some(n) = s.place else { return }
+    if s.link.known.is_none() {
+        if s.house.list.boxed {
+            s.house.list.boxed = false
+            s.house.dirty = true
+        }
+        if n == BOX_PLACE && s.house.list.file { s.turn_to(s.house.list.id) }
+        return
+    }
+    if !s.apart() || n == BOX_PLACE || s.house.list.kept.is_empty() || s.streaming() { return }
+    if s.house.list.from_box is .Some(b) { if b.sha == s.house.list.kept && b.sha != s.house.list.sha { s.turn_to(BOX_PLACE) } }
+}
+
+priv fn State.turn_to(mut s: State, place: u32) {
+    s.turning = true
+    s.house.list.turning_to = place
+    s.list_order(LIST_USE, "$place")
+}
+
+/// The shell could not open it.
+fn State.not_turned(mut s: State) {
+    let to = s.house.list.turning_to
+    if to == BOX_PLACE { s.house.list.kept = "" }
+    else if to == s.house.list.id { s.house.list.file = false }
+    else if s.house.list.waiting(to) is .Some(i) { s.house.list.others[i].file = false }
+    s.toast("tv.list_broken")
+}
+
+/// Those that a person can choose from; none while a box is chosen that did not tell its own.
+pub fn State.choices(s: State) -> Vec<Choice> {
+    let out: Vec<Choice> = []
+    if s.on_box() {
+        if !s.box_is_up() { return out }
+        if s.house.list.box is .Some(b) {
+            for c in b.all {
+                let k = c.clone()
+                if k.name.is_empty() { k.name = s.say_with("tv.list_n", ["${c.id}"]) }
+                out.push(k)
+            }
+        }
+        return out
+    }
+    let r = s.house.list.clone()
+    let all = r.others.clone()
+    all.push(r.keep())
+    all.sort_by { a, b => a.id.cmp(b.id) }
+    for k in all {
+        let used = k.id == r.id && s.open_place() != BOX_PLACE
+        let name = if k.name.is_empty() { s.say_with("tv.list_n", ["${k.id}"]) } else { k.name.clone() }
+        out.push(Choice { id: k.id, name, count: k.count, used, coming: r.next == k.id, has_file: k.file, why: k.why.clone() })
+    }
+    out
+}
+
+pub fn State.choice(s: State, id: u32) -> Option<Choice> {
+    for c in s.choices() { if c.id == id { return .Some(c.clone()) } }
+    .None
+}
+
+/// "Liste 3": the next number that no name here has.
+fn State.new_name(s: State) -> str {
+    let all = s.choices()
+    let n = all.len() + 1
+    loop {
+        let name = s.say_with("tv.list_n", ["$n"])
+        let taken = false
+        for c in all { if c.name == name { taken = true } }
+        if !taken { return name }
+        n += 1
+    }
+}
+
+/// Whether another list can be added where the lists are kept now.
+fn State.can_add(s: State) -> bool {
+    let n = s.choices().len()
+    if s.on_box() { return n > 0 && n < MOST_LISTS }
+    n < MOST_LISTS && (s.house.list.file || s.house.list.has_url)
+}
+
+fn State.lists_act(mut s: State, msg: Msg) {
+    match msg {
+        .ListAdd => { s.nav.open(.NewList) }
+        .ListOf { id } => {
+            s.sure = false
+            s.nav.open(.ListOf { id })
+        }
+        .ListNew { how } => { s.new_list(how) }
+        .ListUse { id } => { s.use_list(id) }
+        .ListName => {
+            let .ListOf { id } = s.nav.page() else { return }
+            if s.choice(id) is .Some(c) { s.list_order(LIST_NAME, c.name) }
+        }
+        .ListDrop { id } => {
+            if s.sure { s.drop_list(id) }
+            s.sure = !s.sure
+        }
+        _ => {}
+    }
+}
+
+/// 0: by its address, 1: by an account, 2: from a file.
+priv fn State.new_list(mut s: State, how: u32) {
+    if !s.can_add() {
+        s.toast("lists_full")
+        return
+    }
+    if s.nav.page() == .NewList { let _ = s.nav.back() }
+    if how != 2 {
+        s.house.list.adding = true
+        s.list_order(LIST_ENTER, if how == 1 { "account" } else { "" })
+        return
+    }
+    // A file is there at once, and the one that plays would lose its page.
+    if s.streaming() {
+        s.toast(if s.on_box() { "stop_the_stream_on_the_tv_first" } else { "close_the_stream_first_your_subscription_plays" })
+        return
+    }
+    s.house.list.put_name = if s.on_box() { s.new_name() } else { "" }
+    s.list_order(LIST_PLACE, "${if s.on_box() { s.box_place() } else { s.house.list.last_id + 1 }}")
+    s.wishes.push(ASK_CHOOSE)
+}
+
+/// A file for the list in use.
+fn State.choose_file(mut s: State) {
+    s.house.list.put_name = ""
+    s.list_order(LIST_PLACE, "${if s.link.known.is_some() { s.box_place() } else { s.house.list.id }}")
+    s.wishes.push(ASK_CHOOSE)
+}
+
+/// The address of a new list, and that of the guide an account has. The shell keeps this phone's own ones, the box its own.
+fn State.new_address(mut s: State, url: str, guide: str) {
+    s.house.list.adding = false
+    if !s.can_add() {
+        s.toast("lists_full")
+        return
+    }
+    let name = s.new_name()
+    if s.on_box() {
+        s.ask_list("lists_add", ",\"name\":${std.json.encode<str>(name)},\"url\":${std.json.encode<str>(url)}${if guide.is_empty() { "" } else { ",\"guide\":${std.json.encode<str>(guide)}" }}")
+        return
+    }
+    let id = s.house.list.last_id + 1
+    s.list_order(LIST_ADDRESS, "$id\n$url")
+    s.house.list.last_id = id
+    if !guide.is_empty() { s.list_order(LIST_GUIDE, "$id\n$guide") }
+    s.house.list.others.push(Stored { id, name, has_url: true, wanted: true, own_guide: !guide.is_empty() })
+    s.house.list.next = id
+    s.house_mark()
+}
+
+/// The guide of the account of the list in use, for this list alone.
+fn State.keep_own_guide(mut s: State, url: str) {
+    s.list_order(LIST_GUIDE, "${s.house.list.id}\n$url")
+    s.house.list.own_guide = true
+    s.house.guide.wanted = true
+    s.house_mark()
+}
+
+/// Its address is another now, or gone: the guide of the account that was there before goes with it.
+fn State.no_own_guide(mut s: State) {
+    if !s.house.list.own_guide { return }
+    s.list_order(LIST_GUIDE, "${s.house.list.id}\n")
+    s.house.list.own_guide = false
+}
+
+priv fn State.use_list(mut s: State, id: u32) {
+    let .Some(c) = s.choice(id) else { return }
+    if c.used { return }
+    if s.on_box() {
+        s.ask_list("lists_use", ",\"id\":$id")
+        return
+    }
+    if s.streaming() {
+        s.toast("close_the_stream_first_your_subscription_plays")
+        return
+    }
+    if s.turning || c.coming { return }
+    s.stop_fetching()
+    s.house.list.next = 0
+    if c.has_file {
+        s.house.list.chosen = id
+        s.settle_place()
+        return
+    }
+    let .Some(i) = s.house.list.waiting(id) else { return }
+    if !s.house.list.others[i].has_url {
+        s.toast("tv.list_empty")
+        return
+    }
+    s.house.list.next = id
+    s.house.list.others[i].wanted = true
+    s.renew()
+    s.house_mark()
+}
+
+/// Another list was chosen: what is on its way for this one must not come after it.
+priv fn State.stop_fetching(mut s: State) {
+    if s.house.list.job == LIST_FETCH && !s.house.list.stopping {
+        s.house.list.stopping = true
+        s.list_order(LIST_STOP, "")
+    }
+    if s.house.guide.job == GUIDE_FETCH && !s.house.guide.stopping {
+        s.house.guide.stopping = true
+        s.list_order(GUIDE_STOP, "")
+    }
+}
+
+/// The name that was typed for the list whose page is open.
+fn State.name_entered(mut s: State, text: str) {
+    let .ListOf { id } = s.nav.page() else { return }
+    let all = text.replace("\n", " ").trim()
+    let n: u64 = 0
+    let end: u64 = 0
+    for c in all.chars() {
+        if n == MOST_NAME { break }
+        end += if c < 128 { 1 } else if c < 2048 { 2 } else if c < 65536 { 3 } else { 4 }
+        n += 1
+    }
+    let name = all[0..end].trim()
+    if name.is_empty() { return }
+    if s.on_box() { s.ask_list("lists_name", ",\"id\":$id,\"name\":${std.json.encode<str>(name)}") }
+    else if id == s.house.list.id { s.house.list.name = name.clone() }
+    else if s.house.list.waiting(id) is .Some(i) { s.house.list.others[i].name = name.clone() }
+    s.house_mark()
+}
+
+priv fn State.drop_list(mut s: State, id: u32) {
+    let .Some(c) = s.choice(id) else { return }
+    if c.used || !s.on_box() && id == s.house.list.id {
+        s.toast("list_in_use_stays")
+        return
+    }
+    if s.on_box() { s.ask_list("lists_drop", ",\"id\":$id") }
+    else {
+        if s.house.list.next == id {
+            if s.house.list.fetching == id { s.stop_fetching() }
+            s.house.list.next = 0
+        }
+        s.list_order(LIST_DROP, "$id")
+        s.house.list.others = s.house.list.others.filter { o => o.id != id }
+        s.house_mark()
+    }
+    let _ = s.nav.back()
+}
+
+// The settings
+
+priv fn State.choice_text(s: State, c: Choice) -> str {
+    let n = grouped(c.count.to_u32(), s.tongue)
+    if c.used { s.say_with("list_used", [n]) }
+    else if c.coming { if c.why.is_empty() { s.say("list_coming") } else { list_trouble(c.why, s.tongue) } }
+    else if !c.has_file { if c.why.is_empty() { s.say("not_refreshed_yet") } else { list_trouble(c.why, s.tongue) } }
+    else { s.say_with("tv.entries", [n]) }
+}
+
+fn State.choice_lines(s: State) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    for c in s.choices() {
+        let l = item(if c.used { .Check } else { .Live }, c.name, s.choice_text(c), .ListUse { id: c.id })
+        l.side = .Some(.ListOf { id: c.id })
+        out.push(l)
+    }
+    out
+}
+
+fn State.add_line(s: State) -> Setting { item(.Plus, s.say("tv.add_list"), s.say("add_list_about"), .ListAdd) }
+
+/// The ways to add a list.
+fn new_list_page(s: State, mut v: ui.View<Msg>) {
+    lines(mut v, [
+        item(.Fetch, s.say("list_address"), s.say("paste_the_address_from_your_provider"), .ListNew { how: 0 })
+        item(.Phone, s.say("sign_in"), s.say("sign_in_help"), .ListNew { how: 1 })
+        item(.Plus, s.say("choose_a_list_file"), s.say("list_file_about"), .ListNew { how: 2 })
+    ])
+}
+
+/// One list: its name, and the way to be rid of it.
+fn list_page(s: State, mut v: ui.View<Msg>, id: u32) {
+    let .Some(c) = s.choice(id) else { return }
+    let gone = if c.used { fact(.Check, s.say("list_in_use"), s.say("list_in_use_stays")) }
+        else { item(.Close, s.say(if s.sure { "tap_again_to_remove" } else { "remove_this_list" }), s.say(if s.sure { "remove_list_sure" } else { "remove_list_about" }), .ListDrop { id }) }
+    lines(mut v, [item(.Subs, s.say("list_name"), c.name, .ListName), gone])
+}

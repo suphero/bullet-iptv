@@ -1,5 +1,6 @@
 /// The programme guide by time: the channels of one group as rows, and a few hours across. The rows scroll as any list
-/// does; the hours are moved with buttons, from now to the last programme the guide has for the channels in sight.
+/// does; the hours are moved with buttons, from now to the last programme the guide has for the channels in sight, and
+/// back up to a day where one of them keeps what is over.
 namespace phoneapp
 
 const HALF_HOUR: u32 = 1800
@@ -34,9 +35,9 @@ priv fn State.half_hour(s: State) -> u32 {
     (now - (now + s.east * 60) % HALF_HOUR.to_i64()).to_u32()
 }
 
-/// The hours on the screen, from and to. Never before now, however long the page is open.
+/// The hours on the screen, from and to. Before now only when somebody went there, however long the page is open.
 fn State.hours_window(s: State) -> (u32, u32) {
-    let from = std.num.max<u32>(s.hours_from, s.half_hour())
+    let from = if s.hours_past { s.hours_from } else { std.num.max<u32>(s.hours_from, s.half_hour()) }
     (from, from + s.hours_span())
 }
 
@@ -88,9 +89,36 @@ priv fn more_after(rows: [HoursRow], to: u32) -> bool {
 /// Whether a channel in sight has something after the hours on the screen.
 fn State.hours_more(s: State) -> bool { more_after(s.hours_rows(), s.hours_window().1) }
 
+/// Whether a channel in sight keeps something from before the hours on the screen.
+fn State.hours_less(s: State) -> bool {
+    let .Some(group) = s.hours_group() else { return false }
+    if s.wall == 0 { return false }
+    let from = s.hours_window().0.to_u64()
+    let at = s.hours_list(group)
+    for i in at.first..at.end {
+        let rec = s.cat.items(group)[i]
+        if s.cat.catchup_days(rec) > 0 && s.past_from(rec) < from && !s.guide.rest(s.cat, rec, s.past_from(rec), from).is_empty() { return true }
+    }
+    false
+}
+
 fn State.hours_by(mut s: State, by: i64) {
     let (from, to) = s.hours_window()
-    if by == 0 { s.hours_from = 0 }
+    let now = s.half_hour()
+    if by < 0 && from <= now {
+        if !s.hours_less() { return }
+        s.hours_from = from - s.hours_span()
+        s.hours_past = true
+        s.about = .None
+        return
+    }
+    if by > 0 && s.hours_past && to < now {
+        s.hours_from = to
+        s.about = .None
+        return
+    }
+    let back = std.mem.replace<bool>(mut s.hours_past, false)
+    if by == 0 || back { s.hours_from = 0 }
     else if by > 0 { if s.hours_more() { s.hours_from = to } }
     else { s.hours_from = if from - s.half_hour() > s.hours_span() { from - s.hours_span() } else { 0 } }
     s.about = .None
@@ -98,6 +126,7 @@ fn State.hours_by(mut s: State, by: i64) {
 
 fn State.hours_open(mut s: State, group: u32) {
     s.hours_from = 0
+    s.hours_past = false
     s.about = .None
     s.places.insert(HOURS, 0.0)
     s.nav.open(.Hours { group })
@@ -137,7 +166,7 @@ fn cells(all: [(u32, u32)], from: u32, to: u32, w: f32) -> Vec<Cell> {
 /// "Yarın": the day of a moment, seen from now.
 priv fn State.day_name(s: State, at_s: u32) -> str {
     let n = (at_s.to_i64() + s.east * 60) / 86400 - ((s.day_ms() / 1000).to_i64() + s.east * 60) / 86400
-    s.say(if n <= 0 { "today" } else if n == 1 { "tomorrow" } else { "in_two_days" })
+    s.say(if n < 0 { "yesterday" } else if n == 0 { "today" } else if n == 1 { "tomorrow" } else { "in_two_days" })
 }
 
 fn hours_page(s: State, mut v: ui.View<Msg>, group: u32) {
@@ -153,7 +182,7 @@ fn hours_page(s: State, mut v: ui.View<Msg>, group: u32) {
                     v.text("hours", "${s.hour(from)} – ${s.hour(to)}", bold)
                     v.text("day", "${s.day_name(from)}, ${short(s.cat.group(group).name, if s.hours_names() == 0.0 { 14 } else { 40 })}", quiet)
                 }
-                hours_button(mut v, "earlier", s.say("earlier"), .Back, s.hours_from > s.half_hour(), .HoursBy { by: -1 })
+                hours_button(mut v, "earlier", s.say("earlier"), .Back, from > s.half_hour() || s.hours_less(), .HoursBy { by: -1 })
                 pill(mut v, 0, s.say("now"), 76.0, false, .HoursBy { by: 0 })
                 hours_button(mut v, "later", s.say("later"), .On, more_after(rows, to), .HoursBy { by: 1 })
             }
@@ -225,13 +254,21 @@ priv fn channel_name(s: State, mut v: ui.View<Msg>, rec: u32, w: f32, size: f32)
     one_line(mut v, "say", s.cat.name(rec).to_owned(), w - number_w(number, size), size, bold)
 }
 
+/// What a touch on a programme does.
+fn State.hours_touch(s: State, rec: u32, x: liste.Slot) -> Msg {
+    let now = (s.day_ms() / 1000).to_u32()
+    if x.from <= now && now < x.to { return .Play { rec } }
+    if x.to <= now && s.cat.catchup_days(rec) > 0 && x.from.to_u64() >= s.past_from(rec) { return .PlayPast { rec, from: x.from } }
+    .About { rec, from: x.from }
+}
+
 priv fn programme(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, x: liste.Slot, w: f32) {
     let now = (s.day_ms() / 1000).to_u32()
     let on = x.from <= now && now < x.to
     let picked = s.about == .Some((rec, x.from))
     // The space between two is a part of the first one, so that every touch hits something.
     v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(CELL_H), pad: ui.Insets { left: 0.0, top: 0.0, right: CELL_GAP, bottom: 0.0 } }) { mut v =>
-        v.on_click(if on { Msg.Play { rec } } else { Msg.About { rec, from: x.from } })
+        v.on_click(s.hours_touch(rec, x))
         let back = v.style(ui.Style { bg: .Some(if on || picked { raised_more() } else { raised() }), pressed_bg: .Some(raised_more()), radius: 8.0, clip_children: true })
         let side: f32 = if w < 70.0 { 5.0 } else { 9.0 }
         v.col("in", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets.xy(side, 0.0), style: back }) { mut v =>

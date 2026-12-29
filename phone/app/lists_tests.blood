@@ -1,0 +1,574 @@
+namespace phoneapp
+
+const OTHER: str = "#EXTM3U\n#EXTINF:-1 group-title=\"DE\",Eins\nhttp://o/live/u/p/1.ts\n#EXTINF:-1 group-title=\"DE\",Zwei\nhttp://o/live/u/p/2.ts\n"
+const HOME_LIST: str = "#EXTM3U\n#EXTINF:-1 tvg-id=\"a.tr\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",B\nhttp://h/live/u/p/2.ts\n"
+
+/// What the shell does when another folder's list comes into use: it says which, hands it over and has counted it.
+priv fn opened(mut s: State, slot: u32, text: str, sha: str, version: u32) {
+    listed(mut s, "slot\n$slot")
+    let _ = s.attach(list(text), version)
+    listed(mut s, "sha\n$sha")
+}
+
+/// A phone without a box whose house file says this; its list is open.
+priv fn with_file(file: str) -> State {
+    let s = ready()
+    let _ = s.attach(list(HOME_LIST), 1)
+    listed(mut s, "slot\n1")
+    listed(mut s, "sha\naaa")
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n$file"))
+    s.linked(text_event(LINK_OPEN, 0, ""))
+    s.orders.clear()
+    s
+}
+
+/// It has a list with an address, renewed an hour and a half ago, and nothing of several lists in its file.
+priv fn updated() -> State {
+    with_file("{\"list\":{\"has_url\":true,\"every\":24,\"last\":${DAY0 - 5400000},\"tried\":${DAY0 - 5400000}}}")
+}
+
+priv fn orders_of(s: State, what: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in s.orders { if o is .List { what: w, body } { if w == what { out.push(body.clone()) } } }
+    out
+}
+
+/// A second list that has arrived and is in use.
+priv fn two_lists() -> State {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    opened(mut s, 2, OTHER, "bbb", 2)
+    listed(mut s, "done\n3\n")
+    s
+}
+
+/// The house file as it is written now, read again by an app that starts.
+priv fn again(s: State, slot: u32, text: str) -> State {
+    let n = ready()
+    let _ = n.attach(list(text), 1)
+    listed(mut n, "slot\n$slot")
+    n.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n${s.house.write()}"))
+    n.linked(text_event(LINK_OPEN, 0, ""))
+    n
+}
+
+test "an_updated_phone_has_its_list_as_the_first" {
+    let s = updated()
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s).is_empty()
+    let all = s.choices()
+    assert all.len() == 1 && all[0].id == 1 && all[0].used && all[0].has_file && all[0].count == 2
+    assert s.house.list.has_url
+}
+
+test "a_new_list_comes_into_use_when_it_has_arrived" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    assert orders_of(s, LIST_ENTER) == [""]
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    assert orders_of(s, LIST_ADDRESS) == ["2\nhttp://o/get.php?x=1"]
+    assert orders_of(s, LIST_FETCH) == ["2"]
+    let all = s.choices()
+    assert all.len() == 2 && all[0].used && !all[1].used && all[1].coming
+    assert s.cat.count() == 2 && s.cat.rec(0).kind == .Live && s.cat.find_group(.Live, "TR").is_some()
+    opened(mut s, 2, OTHER, "bbb", 2)
+    listed(mut s, "done\n3\n")
+    let now = s.choices()
+    assert !now[0].used && now[1].used && !now[1].coming && now[1].has_file && now[1].count == 2
+    assert s.house.list.last > 0 && s.house.list.why.is_empty()
+    assert !s.house.write().contains("http")
+}
+
+test "a_new_list_that_fails_leaves_the_one_before" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    listed(mut s, "done\n3\nnot_found")
+    let all = s.choices()
+    assert all[0].used && !all[1].used && !all[1].coming && all[1].why == "not_found"
+    assert s.house.list.why.is_empty() && s.house.list.last == DAY0 - 5400000
+    s.orders.clear()
+    let i: u64 = 0
+    while i < 5 {
+        s.linked(text_event(LINK_WAKE, 0, "${DAY0 + i * 7200000} 180"))
+        i += 1
+    }
+    assert orders_of(s, LIST_FETCH).is_empty()
+    // Asked for again by hand.
+    apply(mut s, .ListUse { id: 2 })
+    assert orders_of(s, LIST_FETCH) == ["2"]
+}
+
+test "a_new_list_waits_for_the_stream_to_end" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    played(mut s, .Playing)
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    assert orders_of(s, LIST_FETCH).is_empty()
+    assert s.choices()[1].coming
+    played(mut s, .Idle)
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, LIST_FETCH) == ["2"]
+}
+
+test "changing_to_a_list_with_a_file_asks_no_provider" {
+    let s = two_lists()
+    s.orders.clear()
+    apply(mut s, .ListUse { id: 1 })
+    assert orders_of(s, LIST_USE) == ["1"]
+    opened(mut s, 1, HOME_LIST, "aaa", 3)
+    listed(mut s, "done\n14\n")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_USE]
+    assert s.choices()[0].used
+    // Its own times came along.
+    assert s.house.list.last == DAY0 - 5400000
+    apply(mut s, .ListUse { id: 1 })
+    assert jobs(s) == [LIST_USE]
+}
+
+test "only_the_list_in_use_is_renewed_and_by_its_own_time" {
+    let s = two_lists()
+    s.orders.clear()
+    s.linked(text_event(LINK_WAKE, 0, "${DAY0 + 23 * 3600000} 180")) // the first would be due
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, LIST_FETCH).is_empty()
+    apply(mut s, .ListUse { id: 1 })
+    assert orders_of(s, LIST_FETCH).is_empty()
+    opened(mut s, 1, HOME_LIST, "aaa", 3)
+    listed(mut s, "done\n14\n")
+    assert orders_of(s, LIST_FETCH) == ["1"]
+    listed(mut s, "done\n3\nunavailable")
+    // It has failed now, and changing there and back does not make it try sooner.
+    apply(mut s, .ListUse { id: 2 })
+    opened(mut s, 2, OTHER, "bbb", 4)
+    listed(mut s, "done\n14\n")
+    apply(mut s, .ListUse { id: 1 })
+    opened(mut s, 1, HOME_LIST, "aaa", 5)
+    listed(mut s, "done\n14\n")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, LIST_FETCH) == ["1"]
+    s.linked(text_event(LINK_WAKE, 0, "${DAY0 + 24 * 3600000 + 60000} 180"))
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, LIST_FETCH) == ["1", "1"]
+}
+
+test "changing_is_refused_while_something_plays" {
+    for p in [PlayPhase.Opening, .Playing, .Waiting, .Paused] {
+        let s = two_lists()
+        s.orders.clear()
+        s.link.state.phase = p.clone()
+        apply(mut s, .ListUse { id: 1 })
+        assert jobs(s).is_empty()
+        assert s.toast_ == s.say("close_the_stream_first_your_subscription_plays")
+    }
+}
+
+test "what_is_being_fetched_stops_before_another_list_comes" {
+    let s = two_lists()
+    s.house.list.wanted = true
+    s.renew()
+    s.orders.clear()
+    apply(mut s, .ListUse { id: 1 })
+    assert jobs(s) == [LIST_STOP]
+    listed(mut s, "done\n3\nstopped")
+    assert jobs(s) == [LIST_STOP, LIST_USE]
+    assert orders_of(s, LIST_USE) == ["1"]
+}
+
+test "the_lists_outlive_the_app" {
+    let s = two_lists()
+    apply(mut s, .ListOf { id: 1 })
+    apply(mut s, .ListName)
+    listed(mut s, "name\n  Ev \"1\"  ")
+    let n = again(s, 2, OTHER)
+    let all = n.choices()
+    assert all.len() == 2 && all[0].name == "Ev \"1\"" && !all[0].used && all[1].used && all[0].has_file
+    n.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(n).is_empty()
+    // The shell knows better which one is open.
+    let m = again(s, 1, HOME_LIST)
+    assert m.choices()[0].used && m.house.list.last == DAY0 - 5400000
+}
+
+test "a_name_has_one_to_forty_characters" {
+    let s = two_lists()
+    apply(mut s, .ListOf { id: 1 })
+    apply(mut s, .ListName)
+    listed(mut s, "name\n   ")
+    assert s.choices()[0].name == s.say_with("tv.list_n", ["1"])
+    apply(mut s, .ListName)
+    listed(mut s, "name\n${"ü".repeat(50)}")
+    assert s.choices()[0].name == "ü".repeat(40)
+}
+
+test "a_list_goes_after_a_question_and_the_one_in_use_never" {
+    let s = two_lists()
+    s.orders.clear()
+    apply(mut s, .ListOf { id: 2 })
+    apply(mut s, .ListDrop { id: 2 })
+    apply(mut s, .ListDrop { id: 2 })
+    assert jobs(s).is_empty() && s.choices().len() == 2
+    apply(mut s, .Back)
+    apply(mut s, .ListOf { id: 1 })
+    apply(mut s, .ListDrop { id: 1 })
+    assert jobs(s).is_empty()
+    apply(mut s, .ListDrop { id: 1 })
+    assert orders_of(s, LIST_DROP) == ["1"]
+    assert s.choices().len() == 1
+    // Its number does not come back.
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=3")
+    assert s.choices()[1].id == 3
+    let n = again(s, 2, OTHER)
+    apply(mut n, .ListNew { how: 0 })
+    listed(mut n, "address\nhttp://o/get.php?x=4")
+    assert n.choices()[n.choices().len() - 1].id == 4
+}
+
+test "a_list_removed_while_it_is_fetched_says_nothing_of_the_one_in_use" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    apply(mut s, .ListOf { id: 2 })
+    apply(mut s, .ListDrop { id: 2 })
+    apply(mut s, .ListDrop { id: 2 })
+    assert jobs(s).contains(LIST_STOP) && orders_of(s, LIST_DROP) == ["2"]
+    listed(mut s, "done\n3\nunavailable")
+    assert s.house.list.why.is_empty() && s.choices().len() == 1
+}
+
+test "five_lists_and_no_more" {
+    let s = updated()
+    for i in 0..4 {
+        apply(mut s, .ListNew { how: 0 })
+        listed(mut s, "address\nhttp://o/get.php?x=$i")
+    }
+    assert s.choices().len() == 5
+    apply(mut s, .ListNew { how: 0 })
+    assert orders_of(s, LIST_ENTER).len() == 4
+    assert s.toast_ == s.say("lists_full")
+}
+
+test "a_list_from_a_file_gets_a_place_of_its_own" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 2 })
+    assert orders_of(s, LIST_PLACE) == ["2"]
+    assert s.wishes == [ASK_CHOOSE]
+    opened(mut s, 2, OTHER, "bbb", 2)
+    let all = s.choices()
+    assert all.len() == 2 && all[1].used && all[1].has_file && !s.house.list.has_url
+    // An ordinary file still replaces the list in use.
+    apply(mut s, .ChooseList)
+    assert orders_of(s, LIST_PLACE) == ["2", "2"]
+}
+
+test "what_another_list_does_not_have_stays_remembered" {
+    let s = updated()
+    let (a, b) = (liste.key_text(s.cat.key(0)), liste.key_text(s.cat.key(1)))
+    s.set_fav(a, true)
+    s.house.seen(b)
+    s.house.place(b, 1000, 90000, DAY0)
+    s.set_hidden(.Live, [0], true)
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    opened(mut s, 2, OTHER, "bbb", 2)
+    listed(mut s, "done\n3\n")
+    assert s.mine().is_empty() && s.recent_.is_empty()
+    assert s.visible(.Live).len() == 1
+    s.set_fav(liste.key_text(s.cat.key(1)), true)
+    assert s.house.favs.len() == 2
+    apply(mut s, .ListUse { id: 1 })
+    opened(mut s, 1, HOME_LIST, "aaa", 3)
+    assert s.visible(.Live).is_empty()
+    s.set_hidden(.Live, [0], false)
+    assert s.mine() == [0]
+    assert s.recent_ == [1]
+    assert s.house.write().contains("\"key\":${std.json.encode<str>(b)}")
+    assert s.house.favs.len() == 2
+    // Another list is no news of what a renewal brought.
+    assert s.arrived_.is_empty()
+}
+
+test "a_guide_that_a_list_names_goes_with_it" {
+    let s = with_file("{\"list\":{\"has_url\":true,\"every\":0},\"guide\":{\"has_url\":true,\"last\":$DAY0,\"tried\":$DAY0}}")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, GUIDE_FETCH).is_empty()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    opened(mut s, 2, OTHER.replace("#EXTM3U", "#EXTM3U url-tvg=\"http://o/g.xml\""), "bbb", 2)
+    assert !s.guide_there
+    listed(mut s, "done\n3\n")
+    assert orders_of(s, GUIDE_FETCH) == ["http://o/g.xml"]
+    listed(mut s, "done\n9\n")
+    s.orders.clear()
+    // There and back: both guides have their own times, and none is fetched again.
+    apply(mut s, .ListUse { id: 1 })
+    opened(mut s, 1, HOME_LIST, "aaa", 3)
+    listed(mut s, "done\n14\n")
+    assert s.house.guide.last == DAY0
+    apply(mut s, .ListUse { id: 2 })
+    opened(mut s, 2, OTHER.replace("#EXTM3U", "#EXTM3U url-tvg=\"http://o/g.xml\""), "bbb", 4)
+    listed(mut s, "done\n14\n")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, GUIDE_FETCH).is_empty()
+    assert s.house.guide.has_url
+}
+
+test "the_guide_of_an_account_belongs_to_its_list_alone" {
+    let s = with_file("{\"list\":{\"has_url\":true,\"every\":0}}")
+    apply(mut s, .ListNew { how: 1 })
+    assert orders_of(s, LIST_ENTER) == ["account"]
+    listed(mut s, "account\nh:80\nali\ngizli")
+    let guide = "http://h:80/xmltv.php?username=ali&password=gizli"
+    assert orders_of(s, LIST_GUIDE) == ["2\n$guide"]
+    assert orders_of(s, GUIDE_ADDRESS).is_empty() && !s.house.guide.has_url
+    opened(mut s, 2, OTHER, "bbb", 2)
+    listed(mut s, "done\n3\n")
+    assert orders_of(s, GUIDE_FETCH) == ["own"]
+    listed(mut s, "done\n9\n")
+    let n = again(s, 2, OTHER)
+    n.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(n).is_empty()
+    assert !n.house.write().contains("gizli")
+    // The first one has none of it.
+    s.orders.clear()
+    apply(mut s, .ListUse { id: 1 })
+    opened(mut s, 1, HOME_LIST, "aaa", 3)
+    listed(mut s, "done\n14\n")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, GUIDE_FETCH).is_empty()
+}
+
+test "another_address_leaves_the_accounts_guide_behind" {
+    let s = with_file("")
+    s.house.list.has_url = true
+    apply(mut s, .ListNew { how: 1 })
+    listed(mut s, "account\nh:80\nali\ngizli")
+    opened(mut s, 2, OTHER, "bbb", 2)
+    listed(mut s, "done\n3\n")
+    listed(mut s, "done\n9\n")
+    apply(mut s, .ListForget)
+    assert orders_of(s, LIST_GUIDE)[1] == "2\n" && !s.house.list.own_guide
+}
+
+test "an_address_without_a_file_is_asked_once_a_minute" {
+    let s = updated()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    listed(mut s, "done\n3\nunavailable")
+    apply(mut s, .ListUse { id: 2 })
+    apply(mut s, .ListUse { id: 2 })
+    assert orders_of(s, LIST_FETCH) == ["2"] && s.choices()[1].coming && s.toast_.is_empty()
+    // Also over a restart, and the wish outlives it.
+    let n = again(s, 1, HOME_LIST)
+    n.linked(text_event(LINK_WAKE, 0, "${DAY0 + 50000} 180"))
+    assert orders_of(n, LIST_FETCH).is_empty() && n.choices()[1].coming
+    n.linked(text_event(LINK_WAKE, 0, "${DAY0 + 61000} 180"))
+    n.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(n, LIST_FETCH) == ["2"]
+}
+
+test "the_first_list_is_asked_for_once_a_minute_until_it_is_here" {
+    let s = ready()
+    s.status = .Missing
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    s.linked(text_event(LINK_OPEN, 0, ""))
+    listed(mut s, "address\nhttp://o/get.php?x=1")
+    listed(mut s, "done\n3\nunavailable")
+    apply(mut s, .ListNow)
+    apply(mut s, .ListNow)
+    assert orders_of(s, LIST_FETCH) == ["1"]
+    s.linked(text_event(LINK_WAKE, 0, "${DAY0 + 61000} 180"))
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert orders_of(s, LIST_FETCH) == ["1", "1"]
+}
+
+// With a box
+
+priv fn both(use_: u32) -> str {
+    "{\"t\":\"lists\",\"use\":$use_,\"lists\":[{\"id\":4,\"name\":\"Ev\",\"count\":97794,\"has_url\":true,\"last\":5,\"why\":\"\"},{\"id\":7,\"name\":\"Yazlik\",\"count\":12,\"has_url\":false,\"last\":0,\"why\":\"\"}]}"
+}
+
+/// Two lists of its own, and then a box is paired that has other ones.
+priv fn with_box() -> State {
+    let s = two_lists()
+    s.orders.clear()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    s
+}
+
+test "with_a_box_its_lists_are_shown" {
+    let s = with_box()
+    assert spoken(s).contains("\"t\":\"lists\"")
+    assert s.choices().is_empty()
+    from_box(mut s, info("ccc", ""))
+    from_box(mut s, both(4))
+    let all = s.choices()
+    assert all.len() == 2 && all[0].name == "Ev" && all[0].used && all[1].count == 12
+    s.orders.clear()
+    apply(mut s, .ListUse { id: 7 })
+    assert spoken(s).contains("\"t\":\"lists_use\"") && spoken(s).contains("\"id\":7")
+    assert orders_of(s, LIST_USE).is_empty()
+}
+
+test "a_box_without_lists_leaves_the_pages_as_they_were" {
+    let s = with_box()
+    from_box(mut s, info("bbb", ""))
+    from_box(mut s, "{\"t\":\"error\",\"n\":${s.house.list.lists_n},\"why\":\"unknown\"}")
+    assert s.choices().is_empty()
+    assert !names(s).contains(s.say("tv.add_list"))
+    assert s.toast_.is_empty()
+}
+
+test "the_phones_own_lists_wait_untouched_and_are_there_again" {
+    let s = with_box()
+    from_box(mut s, info("ccc", ""))
+    from_box(mut s, both(4))
+    // The box's goes into a place of its own, and no list of the phone's goes to the box.
+    let got = orders_of(s, LIST_GET)
+    assert got.len() == 1 && got[0].ends_with("\n0")
+    assert orders_of(s, LIST_PUT).is_empty()
+    opened(mut s, 0, "#EXTM3U\n#EXTINF:-1 group-title=\"TV\",Box\nhttp://b/live/u/p/1.ts\n", "ccc", 3)
+    listed(mut s, "done\n1\n")
+    assert s.choices().len() == 2
+    s.orders.clear()
+    s.sure = true
+    apply(mut s, .Unpair)
+    assert orders_of(s, LIST_USE) == ["2"]
+    opened(mut s, 2, OTHER, "bbb", 4)
+    listed(mut s, "done\n14\n")
+    let all = s.choices()
+    assert all.len() == 2 && all[0].id == 1 && all[1].used && all[1].has_file
+    assert orders_of(s, LIST_FETCH).is_empty()
+    assert !spoken(s).contains("list_put")
+}
+
+test "an_address_of_this_phone_does_not_go_to_another_list" {
+    let s = with_file("{\"list\":{\"has_url\":true,\"every\":0}}")
+    s.linked(text_event(LINK_CODE, 0, "x\nphone")) // no box yet
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    from_box(mut s, info("ccc", ""))
+    assert orders_of(s, LIST_TELL).is_empty()
+    from_box(mut s, "{\"t\":\"list_info\",\"version\":0}")
+    s.house.list.hand = true
+    from_box(mut s, "{\"t\":\"list_info\",\"version\":0}")
+    assert orders_of(s, LIST_TELL) == ["1"]
+}
+
+test "an_address_for_the_box_does_not_change_the_phones_own" {
+    let s = with_box()
+    from_box(mut s, info("ccc", ""))
+    from_box(mut s, both(4))
+    opened(mut s, 0, OTHER, "ccc", 3)
+    listed(mut s, "done\n1\n")
+    s.house.list.has_url = false
+    s.orders.clear()
+    apply(mut s, .ListAddress)
+    listed(mut s, "address\nhttp://b/get.php")
+    assert orders_of(s, LIST_ADDRESS) == ["0\nhttp://b/get.php"]
+    assert !s.house.list.has_url
+    assert spoken(s).contains("list_url")
+}
+
+test "the_boxs_list_is_not_fetched_again_when_it_is_here" {
+    let s = with_box()
+    from_box(mut s, info("ccc", ""))
+    opened(mut s, 0, OTHER, "ccc", 3)
+    listed(mut s, "done\n1\n")
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n${s.house.write()}"))
+    opened(mut s, 2, OTHER, "bbb", 4)
+    s.orders.clear()
+    from_box(mut s, info("ccc", ""))
+    assert jobs(s) == [LIST_USE]
+    assert orders_of(s, LIST_USE) == ["0"]
+}
+
+test "a_new_list_for_the_box" {
+    let s = with_box()
+    from_box(mut s, info("bbb", ""))
+    from_box(mut s, both(4))
+    s.orders.clear()
+    apply(mut s, .ListNew { how: 0 })
+    listed(mut s, "address\nhttp://n/get.php")
+    assert spoken(s).contains("\"t\":\"lists_add\"") && spoken(s).contains("http://n/get.php")
+    assert orders_of(s, LIST_ADDRESS).is_empty() && orders_of(s, LIST_FETCH).is_empty()
+    apply(mut s, .ListNew { how: 1 })
+    listed(mut s, "account\nh:80\nali\ngizli")
+    assert spoken(s).contains("\"guide\":\"http://h:80/xmltv.php") && !spoken(s).contains("guide_urls")
+    // From a file: the box is given it with a name, so that it does not replace the one in use.
+    apply(mut s, .ListNew { how: 2 })
+    assert orders_of(s, LIST_PLACE) == ["0"]
+    let taking = std.bytes.Bytes.new()
+    taking.push_u32_le(TAKING)
+    for _ in 0..16 { taking.push_byte(0) }
+    s.hear(taking.view_of())
+    opened(mut s, 0, OTHER, "ddd", 3)
+    let put = orders_of(s, LIST_PUT)
+    assert put.len() == 1 && put[0].ends_with("\n${s.say_with("tv.list_n", ["3"])}")
+    // It is full: the phone goes back to what the box has.
+    listed(mut s, "done\n2\nfull")
+    assert s.toast_ == s.say("lists_full")
+    s.linked(text_event(LINK_WAKE, 0, "${DAY0 + 3600000} 180"))
+    assert orders_of(s, LIST_PUT).len() == 1
+}
+
+test "one_list_is_kept_as_before_when_a_box_is_paired" {
+    // A phone that had nothing: the box's list is its own, also without the box.
+    let s = paired()
+    s.status = .Missing
+    from_box(mut s, info("ccc", ""))
+    assert orders_of(s, LIST_GET)[0].ends_with("\n1")
+    opened(mut s, 1, OTHER, "ccc", 2)
+    listed(mut s, "done\n1\n")
+    from_box(mut s, info("ddd", ""))
+    let all = orders_of(s, LIST_GET)
+    assert all.len() == 2 && all[1].ends_with("\n1")
+    opened(mut s, 1, HOME_LIST, "ddd", 3)
+    listed(mut s, "done\n1\n")
+    s.orders.clear()
+    s.sure = true
+    apply(mut s, .Unpair)
+    assert jobs(s).is_empty() && s.choices().len() == 1 && s.choices()[0].used
+}
+
+// The settings
+
+test "with_one_list_the_settings_have_one_line_more" {
+    let s = updated()
+    s.house.lang = "tr"
+    s.spoken()
+    apply(mut s, .Settings)
+    let lines: Vec<str> = []
+    for l in s.setting_lines() { lines.push(l.name.clone()) }
+    let at = lines.index_of(s.say("tv.add_list")) ?? 0
+    assert at > 0 && lines[at - 1] == s.say("load_a_new_list_from_a_file")
+    assert lines.contains(s.say("list"))
+    assert !lines.contains(s.say("tv.lists"))
+}
+
+test "several_lists_in_the_settings" {
+    let s = two_lists()
+    s.house.lang = "tr"
+    s.spoken()
+    s.nav.open(.Settings)
+    s.linked(text_event(LINK_TICK, 0, ""))
+    let lines = s.setting_lines()
+    let seen: u64 = 0
+    for l in lines {
+        if l.msg is .Some(m) {
+            if m is .ListUse { id } {
+                seen += 1
+                assert l.side.is_some()
+                assert (l.what is .Some(.Check)) == (id == 2)
+            }
+        }
+    }
+    assert seen == 2
+}

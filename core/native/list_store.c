@@ -20,13 +20,15 @@ extern void blood_thread_leave(void);
 extern int32_t blood_last_trap_code(void);
 
 struct bytes { uint8_t *at; size_t len; };
-struct list { uint32_t version; struct bytes source, index; uint64_t count; };
+/* `version` is what the app knows it by; `file` is the number of its files, which another folder may have too. */
+struct list { uint32_t version, file; struct bytes source, index; uint64_t count; };
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static struct list now, before;   /* read under the lock, changed only by the background thread */
 static struct list waiting;       /* background thread only */
 
 enum { PATH_CAP = 1024 };
+static char home[PATH_CAP], waits_in[PATH_CAP]; /* the folders of `now` and of `waiting`; background thread only */
 
 static bool path_of(char *out, const char *dir, uint32_t version, const char *ending) {
     int n = snprintf(out, PATH_CAP, "%s/list-%u.%s", dir, version, ending);
@@ -125,7 +127,7 @@ static uint64_t count_of(const struct list *l) {
 /* Maps a list and its index, making the index again when it does not fit. */
 static bool load(const char *dir, uint32_t version, struct list *out) {
     char m3u[PATH_CAP], idx[PATH_CAP];
-    *out = (struct list){.version = version};
+    *out = (struct list){.version = version, .file = version};
     if (!path_of(m3u, dir, version, "m3u") || !path_of(idx, dir, version, "idx") || !map_file(m3u, &out->source)) return false;
     if (map_file(idx, &out->index)) out->count = count_of(out); else out->count = UINT64_MAX;
     if (out->count == UINT64_MAX) {
@@ -195,6 +197,45 @@ enum list_result list_open(const char *dir) {
     pthread_mutex_lock(&lock);
     now = l;
     pthread_mutex_unlock(&lock);
+    snprintf(home, sizeof home, "%s", dir);
+    return LIST_OK;
+}
+
+/* `current` names this list from now on. Its files must be there. */
+static bool name_current(const char *dir, uint32_t version) {
+    char text[16], part[PATH_CAP], path[PATH_CAP];
+    int n = snprintf(text, sizeof text, "%u\n", version);
+    if (snprintf(part, sizeof part, "%s/current.part", dir) >= (int)sizeof part) return false;
+    snprintf(path, sizeof path, "%s/current", dir);
+    /* The new files must be there for good before `current` names them. */
+    if (!settle_dir(dir) || !write_file(part, (const uint8_t *)text, (size_t)n)) return false;
+    if (rename(part, path) != 0) { unlink(part); return false; }
+    settle_dir(dir);
+    return true;
+}
+
+/* The one that was in use stays mapped until the next change. */
+static void put_in_use(const char *dir, struct list l) {
+    pthread_mutex_lock(&lock);
+    struct list old = before;
+    before = now;
+    now = l;
+    pthread_mutex_unlock(&lock);
+    unmap(&old);
+    snprintf(home, sizeof home, "%s", dir);
+}
+
+enum list_result list_use(const char *dir) {
+    uint32_t version = 0;
+    enum list_result r = read_current(dir, &version);
+    if (r != LIST_OK) return r;
+    if (now.version && strcmp(dir, home) == 0) return LIST_OK;
+    list_discard(waits_in);
+    struct list l;
+    if (!load(dir, version, &l)) return LIST_IO;
+    sweep(dir, version);
+    if (l.version <= now.version) l.version = now.version + 1;
+    put_in_use(dir, l);
     return LIST_OK;
 }
 
@@ -223,10 +264,16 @@ static enum list_result copy_in(const char *file, const char *to, enum list_verd
 }
 
 enum list_result list_offer(const char *dir, const char *file, struct list_offer *out) {
-    list_discard(dir);
-    *out = (struct list_offer){.verdict = LIST_EMPTY, .before = now.version ? now.count : 0};
+    list_discard(waits_in);
+    const bool here = now.version && strcmp(dir, home) == 0;
+    *out = (struct list_offer){.verdict = LIST_EMPTY, .before = here ? now.count : 0};
     uint32_t version = free_version(dir), unopened;
     if (version == 0) return LIST_IO;
+    if (now.version && !here && read_current(dir, &unopened) == LIST_OK) {
+        struct list last;
+        if (load(dir, unopened, &last)) out->before = last.count;
+        unmap(&last);
+    }
     bool unknown = !now.version && read_current(dir, &unopened) != LIST_NONE;
     char m3u[PATH_CAP];
     if (!path_of(m3u, dir, version, "m3u")) return LIST_IO;
@@ -238,7 +285,7 @@ enum list_result list_offer(const char *dir, const char *file, struct list_offer
         return r;
     }
     struct bytes source;
-    bool same = map_file(m3u, &source) && now.version && source.len == now.source.len
+    bool same = map_file(m3u, &source) && here && source.len == now.source.len
         && (source.len == 0 || memcmp(source.at, now.source.at, source.len) == 0);
     if (source.at) munmap(source.at, source.len);
     if (same) {
@@ -247,6 +294,7 @@ enum list_result list_offer(const char *dir, const char *file, struct list_offer
         out->now = now.count;
         return LIST_OK;
     }
+    snprintf(waits_in, sizeof waits_in, "%s", dir);
     if (!load(dir, version, &waiting) || blood_thread_enter() != 0) { list_discard(dir); forget(dir, version); return LIST_IO; }
     uint32_t verdict = liste_judge(out->before, waiting.index.at, waiting.index.len, waiting.source.len);
     bool trapped = blood_last_trap_code() != 0;
@@ -263,7 +311,7 @@ enum list_result list_arrived(const char *dir, const char *file, int64_t announc
     if (stat(file, &st) != 0) return LIST_IO;
     if (announced >= 0 && st.st_size != announced) {
         list_discard(dir);
-        *out = (struct list_offer){.verdict = LIST_CUT, .before = now.version ? now.count : 0};
+        *out = (struct list_offer){.verdict = LIST_CUT, .before = now.version && strcmp(dir, home) == 0 ? now.count : 0};
         return LIST_OK;
     }
     enum list_result r = list_offer(dir, file, out);
@@ -272,29 +320,18 @@ enum list_result list_arrived(const char *dir, const char *file, int64_t announc
 }
 
 enum list_result list_accept(const char *dir) {
-    if (!waiting.version) return LIST_NONE;
-    char text[16], part[PATH_CAP], path[PATH_CAP];
-    int n = snprintf(text, sizeof text, "%u\n", waiting.version);
-    if (snprintf(part, sizeof part, "%s/current.part", dir) >= (int)sizeof part) return LIST_IO;
-    snprintf(path, sizeof path, "%s/current", dir);
-    /* The new files must be there for good before `current` names them. */
-    if (!settle_dir(dir) || !write_file(part, (const uint8_t *)text, (size_t)n)) return LIST_IO;
-    if (rename(part, path) != 0) { unlink(part); return LIST_IO; }
-    settle_dir(dir);
-    pthread_mutex_lock(&lock);
-    struct list old = before;
-    before = now;
-    now = waiting;
-    pthread_mutex_unlock(&lock);
+    if (!waiting.version || strcmp(dir, waits_in) != 0) return LIST_NONE;
+    if (!name_current(dir, waiting.file)) return LIST_IO;
+    const struct list new = waiting;
     waiting = (struct list){0};
-    unmap(&old);
-    if (before.version) forget(dir, before.version); /* still mapped */
+    put_in_use(dir, new);
+    sweep(dir, new.file); /* the one before is still mapped */
     return LIST_OK;
 }
 
 void list_discard(const char *dir) {
-    if (!waiting.version) return;
-    uint32_t version = waiting.version;
+    if (!waiting.version || strcmp(dir, waits_in) != 0) return;
+    uint32_t version = waiting.file;
     unmap(&waiting);
     forget(dir, version);
 }

@@ -23,6 +23,14 @@ static jint JNICALL open_list(JNIEnv *env, jclass c, jstring dir) {
     (*env)->ReleaseStringUTFChars(env, dir, d);
     return r;
 }
+static jint JNICALL use_list(JNIEnv *env, jclass c, jstring dir) {
+    (void)c;
+    const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
+    if (!d) return LIST_IO;
+    const jint r = (jint)list_use(d);
+    (*env)->ReleaseStringUTFChars(env, dir, d);
+    return r;
+}
 static JavaVM *the_vm;
 static jclass native_class;
 static jmethodID ask_method, link_method;
@@ -146,6 +154,7 @@ int32_t app_register(uint64_t vm_bits) {
     static const JNINativeMethod natives[] = {
         { "zoom", "(IF)F", (void *)screen_zoom },
         { "listOpen", "(Ljava/lang/String;)I", (void *)open_list },
+        { "listUse", "(Ljava/lang/String;)I", (void *)use_list },
         { "listOffer", "(Ljava/lang/String;Ljava/lang/String;J[J)I", (void *)offer },
         { "listBytes", "()Ljava/nio/ByteBuffer;", (void *)list_as_bytes },
         { "listDiscard", "(Ljava/lang/String;)V", (void *)discard },

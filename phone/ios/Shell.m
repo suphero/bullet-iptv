@@ -23,15 +23,17 @@ static unsigned long long memory(void) {
 
 static __weak BloodViewController *the_screen;
 
-void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
+/// `name`: what is there now when it is a name; nil for an address.
+static void enter(NSString *title, NSString *help, NSString *name, void (^done)(NSString *)) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:words(title)
-        message:words(help) preferredStyle:UIAlertControllerStyleAlert];
+        message:help ? words(help) : nil preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.clearButtonMode = UITextFieldViewModeWhileEditing;
+        if (name) { f.text = name; f.autocapitalizationType = UITextAutocapitalizationTypeSentences; return; }
         f.placeholder = @"http://…";
         f.keyboardType = UIKeyboardTypeURL;
         f.autocorrectionType = UITextAutocorrectionTypeNo;
         f.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        f.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
     [a addAction:[UIAlertAction actionWithTitle:words(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     __weak UIAlertController *w = a;
@@ -40,6 +42,8 @@ void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString 
     a.preferredAction = keep;
     if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];
 }
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) { enter(title, help, nil, done); }
+void shell_enter_name(NSString *title, NSString *now, void (^done)(NSString *)) { enter(title, nil, now, done); }
 
 void shell_enter_account(void (^done)(NSString *)) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:words(@"sign_in") message:words(@"sign_in_long") preferredStyle:UIAlertControllerStyleAlert];
