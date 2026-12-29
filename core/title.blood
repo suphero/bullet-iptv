@@ -3,9 +3,9 @@ namespace liste
 /// An episode's name taken apart. A missing year or season is 0.
 pub struct Title { pub show: str, pub year: u32, pub season: u32, pub number: Option<u32>, pub rest: str }
 
-// The same without copying: the show is name[..show], the episode's own name is name[rest..]; number may be NONE.
+// The same without copying: the show is name[..show], the episode's own name is name[rest..rest_to]; number may be NONE.
 @derive(Copy)
-struct Cut { show: u64, year: u32, season: u32, number: u32, rest: u64 }
+struct Cut { show: u64, year: u32, season: u32, number: u32, rest: u64, rest_to: u64 }
 
 fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
 
@@ -53,7 +53,20 @@ fn after_bolum(d: [u8], at: u64) -> u64 {
     if i < d.len() && wordy(d[i]) { at } else { i }
 }
 
-// Episode number at the start of d[at..]: "E05", "Bölüm 5" or "5. Bölüm".
+// Whether the letters of `w`, in any case, stand at `at`.
+fn said(d: [u8], at: u64, w: [u8]) -> bool {
+    if at + w.len() > d.len() { return false }
+    for i in 0..w.len() { if (d[at + i] | 0x20) != w[i] { return false } }
+    true
+}
+
+// End of the word "sezon" or "season" at `at`, or `at`.
+fn after_season(d: [u8], at: u64) -> u64 {
+    let i = if said(d, at, b"sezon") { at + 5 } else if said(d, at, b"season") { at + 6 } else { return at }
+    if i < d.len() && wordy(d[i]) { at } else { i }
+}
+
+// Episode number at the start of d[at..]: "E05", "Ep. 5", "Episode 5", "Bölüm 5" or "5. Bölüm".
 fn episode_number(d: [u8], at: u64) -> Num {
     let none = Num { value: 0, to: at }
     if at >= d.len() { return none }
@@ -63,8 +76,20 @@ fn episode_number(d: [u8], at: u64) -> Num {
         return if n.to > skip_gap(d, word) { n } else { none }
     }
     if d[at] == 'E' || d[at] == 'e' {
-        let n = num(d, at + 1, 5)
-        return if n.to > at + 1 && (n.to == d.len() || !wordy(d[n.to])) { n } else { none }
+        let w = if said(d, at, b"episode") { at + 7 } else if said(d, at, b"ep") { at + 2 } else { at + 1 }
+        let from = if w == at + 1 { w } else { skip_gap(d, if w < d.len() && d[w] == '.' { w + 1 } else { w }) }
+        let n = num(d, from, 5)
+        if n.to == from { return none }
+        // Two in one file, "E02E03" or "E02-E03", go by the first.
+        let to = n.to
+        loop {
+            let e = if to < d.len() && d[to] == '-' { to + 1 } else { to }
+            if e >= d.len() || (d[e] | 0x20) != 'e' { break }
+            let more = num(d, e + 1, 5)
+            if more.to == e + 1 { break }
+            to = more.to
+        }
+        return if to == d.len() || !wordy(d[to]) { Num { value: n.value, to } } else { none }
     }
     let n = num(d, at, 5)
     if n.to == at { return none }
@@ -84,21 +109,116 @@ fn show_end(d: [u8], to: u64) -> Cut {
             e = back_gap(d, e - 6)
         }
     }
-    Cut { show: e, year: year, season: 0, number: NONE, rest: d.len() }
+    Cut { show: e, year: year, season: 0, number: NONE, rest: d.len(), rest_to: d.len() }
 }
 
 fn cut(d: [u8]) -> Cut {
     for i in 1..d.len() {
-        if (d[i] != 'S' && d[i] != 's') || wordy(d[i - 1]) || back_gap(d, i) == 0 { continue }
+        if (d[i] != 'S' && d[i] != 's') || wordy(d[i - 1]) || d[i - 1] == '\'' || back_gap(d, i) == 0 { continue }
         let s = num(d, i + 1, 3)
         if s.to == i + 1 { continue }
         let glued = s.to < d.len() && wordy(d[s.to])
         let at = skip_gap(d, s.to)
         let n = episode_number(d, at)
+        if at == s.to && at < d.len() && d[at] == '.' {
+            let behind = episode_number(d, at + 1)
+            if behind.to > at + 1 { n = behind }
+        }
         if glued && n.to == at { continue }
         let c = show_end(d, i)
         c.season = s.value
         c.number = if n.to == at { NONE } else { n.value }
+        c.rest = skip_gap(d, n.to)
+        return if c.number == NONE { second_tag(d, c) } else { c }
+    }
+    cut_other(d)
+}
+
+// "Dizi S01 Dizi S01E05 Ad": the usual servers write the name again with the number behind it. A tag of another season is a name.
+fn second_tag(d: [u8], c: Cut) -> Cut {
+    for i in c.rest..d.len() {
+        if (d[i] != 'S' && d[i] != 's') || i == 0 || wordy(d[i - 1]) || d[i - 1] == '\'' { continue }
+        let s = num(d, i + 1, 3)
+        if s.to == i + 1 || s.value != c.season { continue }
+        let at = skip_gap(d, s.to)
+        let n = episode_number(d, at)
+        if n.to == at { continue }
+        let r = c
+        r.number = n.value
+        r.rest = skip_gap(d, n.to)
+        if r.rest < d.len() { return r }
+        // Nothing behind it: what stands between the two is the episode's name, without the show's.
+        r.rest_to = std.num.max<u64>(back_gap(d, i), c.rest)
+        r.rest = after_show(d, c, r.rest_to)
+        return r
+    }
+    c
+}
+
+// Behind the show's name and its year at c.rest, or c.rest.
+fn after_show(d: [u8], c: Cut, to: u64) -> u64 {
+    let i = c.rest + c.show
+    if i > to || (i < to && wordy(d[i])) { return c.rest }
+    for k in 0..c.show {
+        let a = d[k]
+        let b = d[c.rest + k]
+        if a != b && ((a | 0x20) != (b | 0x20) || (a >= 0x80 && d[k - 1] != 0xC3) || !wordy(a)) { return c.rest }
+    }
+    let at = std.num.min<u64>(skip_gap(d, i), to)
+    if at + 6 <= to && d[at] == '(' && d[at + 5] == ')' && num(d, at + 1, 4).to == at + 5 { std.num.min<u64>(skip_gap(d, at + 6), to) } else { at }
+}
+
+// The rarer forms: "1x02", "1. Sezon 2. Bölüm", "Season 1 Episode 2", and " - 5. Bölüm" at the end, which is of season 1.
+// Films have numbers in their names too, so a season alone or an episode alone elsewhere is not one.
+fn cut_other(d: [u8]) -> Cut {
+    for i in 1..d.len() {
+        if wordy(d[i - 1]) || (!digit(d[i]) && (d[i] | 0x20) != 's') { continue }
+        let before = back_gap(d, i)
+        if before == 0 || before == i { continue }
+        let season: u32 = 0
+        let n = Num { value: 0, to: i }
+        if digit(d[i]) {
+            let s = num(d, i, 2)
+            if s.to > i && s.to < d.len() && (d[s.to] | 0x20) == 'x' {
+                let e = num(d, s.to + 1, 3)
+                if e.to >= s.to + 3 && (e.to == d.len() || !wordy(d[e.to])) {
+                    season = s.value
+                    n = e
+                }
+            } else if s.to > i {
+                let word = skip_gap(d, if s.to < d.len() && d[s.to] == '.' { s.to + 1 } else { s.to })
+                let behind = after_season(d, word)
+                if behind > word {
+                    let at = skip_gap(d, behind)
+                    let e = episode_number(d, at)
+                    if e.to > at {
+                        season = s.value
+                        n = e
+                    }
+                }
+            }
+            if season == 0 && std.bytes.find_byte(d, before, i, '-') < i {
+                let e = episode_number(d, i)
+                if e.to > i && e.to == d.len() {
+                    season = 1
+                    n = e
+                }
+            }
+        } else {
+            let word = after_season(d, i)
+            if word == i { continue }
+            let s = num(d, skip_gap(d, word), 3)
+            let at = skip_gap(d, s.to)
+            let e = episode_number(d, at)
+            if s.to > skip_gap(d, word) && e.to > at {
+                season = s.value
+                n = e
+            }
+        }
+        if season == 0 { continue }
+        let c = show_end(d, i)
+        c.season = season
+        c.number = n.value
         c.rest = skip_gap(d, n.to)
         return c
     }
@@ -107,5 +227,5 @@ fn cut(d: [u8]) -> Cut {
 
 pub fn split(name: str) -> Title {
     let c = cut(name)
-    Title { show: name[0..c.show].clone(), year: c.year, season: c.season, number: if c.number == NONE { .None } else { .Some(c.number) }, rest: name[c.rest..name.len()].clone() }
+    Title { show: name[0..c.show].clone(), year: c.year, season: c.season, number: if c.number == NONE { .None } else { .Some(c.number) }, rest: name[c.rest..c.rest_to].clone() }
 }

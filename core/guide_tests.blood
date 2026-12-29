@@ -303,3 +303,40 @@ test "guide_lands_do_not_mix" {
     assert now_of(g, c, 5) == "tr"
     assert now_of(g, c, 6) == ""
 }
+
+test "guide_too_large_keeps_what_is_on_soon_for_every_channel" {
+    let xml = "<tv>"
+    for c in 0..3000u64 {
+        for h in 0..48u64 {
+            let day = 29 + (16 + h) / 24
+            let hour = (16 + h) % 24
+            let hh = if hour < 10 { "0$hour" } else { "$hour" }
+            let date = if day == 31 { "20261231" } else { "202612$day" }
+            xml.push("<programme start=\"$date${hh}0000 +0000\" stop=\"$date${hh}5900 +0000\" channel=\"c$c\"><title>Programme title $h</title></programme>")
+        }
+    }
+    xml.push("</tv>")
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed(xml, true)
+    // A second guide has room as well.
+    m.next_source()
+    let _ = m.feed(on("other", "20261229160000 +0000", "20261229170000 +0000", "Son"), true)
+    let d = m.finish()
+    assert d.len() > 0 && d.len() <= GUIDE_ROOF
+    let g = Guide.read(d.view_of())?
+    assert g.channels.len() == 3001
+    for c in 0..3000u32 { assert g.slots(c).len() >= 12 && g.title(g.slots(c)[0]) == "Programme title 0" }
+}
+
+test "guide_takes_the_first_title_that_says_something" {
+    let g = Guide.read(make_in("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a\"><title lang=\"en\"></title><title lang=\"tr\">Haber</title></programme></tv>", 1000).view_of())?
+    assert g.title(g.slots(0)[0]) == "Haber"
+}
+
+test "guide_times_with_names_and_impossible_days" {
+    let utc = seconds("20261229160000 +0000")
+    assert seconds("20261229180000 EET") == utc && seconds("20261229190000 TRT") == utc && seconds("20261229170000 CET") == utc && seconds("20261229160000 GMT") == utc
+    assert seconds("20260729190000 EEST") == seconds("20260729160000 +0000")
+    assert seconds("20260230190000 +0000").is_none() && seconds("20260229190000 +0000").is_none() && seconds("20260431190000 +0000").is_none()
+    assert seconds("20240229190000 +0000").is_some()
+}

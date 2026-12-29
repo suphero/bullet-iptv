@@ -167,7 +167,10 @@ fn Tv.resolve(mut t: Tv) {
 }
 
 /// The entries some keys mean, in their order: films and channels themselves, series by the episode that stands for them.
-fn Tv.stand(t: Tv, texts: [str]) -> Vec<u32> {
+fn Tv.stand(t: Tv, texts: [str]) -> Vec<u32> { t.stand_each(texts).filter { r => r != liste.NONE } }
+
+// The same with NONE where a key means nothing here, so that each stands where its key does.
+fn Tv.stand_each(t: Tv, texts: [str]) -> Vec<u32> {
     let keys: Vec<liste.Key> = []
     let of: Vec<u64> = []
     for i in 0..texts.len() {
@@ -185,7 +188,7 @@ fn Tv.stand(t: Tv, texts: [str]) -> Vec<u32> {
             if all[n] is .Some(x) { if !t.hidden.has(t.cat.rec(x).group) { r = x } }
             n += 1
         } else if t.show_of_key(texts[i]) is .Some(w) { r = t.stand_in(w) }
-        if r != liste.NONE { out.push(r) }
+        out.push(r)
     }
     out
 }
@@ -427,12 +430,11 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == LIST_KEY { return if show is .Some(w) { show_key(t.cat, w) } else { key_text(t.cat.key(id)) } }
     if what == EPISODE { return liste.split(t.cat.name(id)).rest.trim().clone() }
     let out = ""
-    for x in t.house.fav {
-        let one: Vec<str> = [x.clone()]
-        let same = false
-        for r in t.stand(one) { if r == id || (show.is_some() && t.cat.show_of(r) == show) { same = true } }
-        if same {
-            out.push(x)
+    let stand = t.stand_each(t.house.fav)
+    for i in 0..stand.len() {
+        let r = stand[i]
+        if r != liste.NONE && (r == id || (show.is_some() && t.cat.show_of(r) == show)) {
+            out.push(t.house.fav[i])
             out.push("\n")
         }
     }

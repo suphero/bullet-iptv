@@ -79,21 +79,37 @@ fn run_end(d: [u8], at: u64, end: u64) -> u64 {
     i
 }
 
-// End of the attribute name starting at `at`, or `at` when there is none before `="`.
+// End of the attribute name starting at `at`, or `at` when there is none before `="` or `='`.
 fn key_end(d: [u8], at: u64, end: u64) -> u64 {
     let i = run_end(d, at, end)
-    if i > at && starts(d, i, end, b"=\"") { i } else { at }
+    if i > at && (starts(d, i, end, b"=\"") || starts(d, i, end, b"='")) { i } else { at }
+}
+
+fn after_blanks(d: [u8], at: u64, end: u64) -> u64 {
+    let i = at
+    while i < end && (d[i] == ' ' || d[i] == '\t') { i += 1 }
+    i
+}
+
+// Whether another attribute follows a quote somewhere behind `at`: then the comma at `at` is still inside a value.
+fn more_behind(d: [u8], at: u64, end: u64, quote: u8) -> bool {
+    let q = std.bytes.find_byte(d, at, end, quote)
+    while q < end {
+        let n = after_blanks(d, q + 1, end)
+        if n > q + 1 && key_end(d, n, end) > n { return true }
+        q = std.bytes.find_byte(d, q + 1, end, quote)
+    }
+    false
 }
 
 // The quote that ends a value: followed by the name, the end, or another attribute. Names hold quotes too.
 fn closing(d: [u8], from: u64, end: u64) -> u64 {
-    let q = std.bytes.find_byte(d, from, end, '"')
+    let quote = d[from - 1]
+    let q = std.bytes.find_byte(d, from, end, quote)
     while q < end {
-        if q + 1 == end || d[q + 1] == ',' { return q }
-        let n = q + 1
-        while n < end && d[n] == ' ' { n += 1 }
-        if n > q + 1 && (n == end || d[n] == ',' || key_end(d, n, end) > n) { return q }
-        q = std.bytes.find_byte(d, q + 1, end, '"')
+        let n = after_blanks(d, q + 1, end)
+        if n == end || key_end(d, n, end) > n || (d[n] == ',' && !more_behind(d, n, end, quote)) { return q }
+        q = std.bytes.find_byte(d, q + 1, end, quote)
     }
     end
 }
@@ -115,12 +131,13 @@ fn info(d: [u8], from: u64, end: u64) -> Info {
             i = std.num.max(i + 1, run_end(d, i, end))
             continue
         }
-        let v = trimmed(d, k + 2, closing(d, k + 2, end))
+        let close = closing(d, k + 2, end)
+        let v = trimmed(d, k + 2, close)
         if d[i..k] == b"group-title" { r.group = v }
         else if d[i..k] == b"tvg-logo" { r.logo = v }
         else if d[i..k] == b"tvg-name" { r.spare = v }
         else if d[i..k] == b"tvg-id" { r.guide = v }
-        i = closing(d, k + 2, end) + 1
+        i = close + 1
     }
     r
 }
@@ -206,7 +223,15 @@ fn is_file(d: [u8], url: Piece) -> bool {
     false
 }
 
-fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
+// The address itself: some lists put headers for the player behind it, as "|User-Agent=x", or a "#t=1".
+fn bare(d: [u8], u: Piece) -> Piece {
+    let to = std.bytes.find_byte(d, u.from, u.to, '#')
+    let bar = std.bytes.find_byte(d, u.from, to, '|')
+    Piece { from: u.from, to: if std.bytes.find_byte(d, bar, to, '=') < to { bar } else { to } }
+}
+
+fn add(mut b: Builder, d: [u8], ext: Piece, line: Piece) {
+    let url = bare(d, line)
     let x = info(d, ext.from, ext.to)
     let kind: Kind = .Live
     if std.bytes.find(d, url.from, url.to, b"/series/") < url.to { kind = .Episode }
@@ -287,6 +312,9 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         }
         if nl - start > MAX_LINE {
             skipped += 1
+            // The same as when it comes in pieces: the entry before it is not finished.
+            if pending { skipped += 1 }
+            pending = false
             continue
         }
         let line = trimmed(d, start, nl)
