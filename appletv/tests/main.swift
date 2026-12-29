@@ -294,6 +294,32 @@ test("the core tells a channel's day, what is on is about, and its number") { le
     same(c.onAir(c.text(.key, 0), onAt)?.about, "Neler oldu"); same(c.day(0, onAt, onAt + Hours.ahead).map(\.title), ["Haber", "Dizi"]); same(c.day(0, onAt, onAt + Hours.ahead)[0], Slot(from: onAt - 600, to: onAt + 600, title: "Haber", about: "Neler oldu")); same(c.day(1, onAt, onAt + Hours.ahead), [])
     same(c.card(0)?.label, "7  A"); same(c.card(1)?.label, "B") }
 
+// What is over
+
+/// 16:00 match 18:00 talk 19:30 news 20:30 film 23:00. The first keeps a week, the second the same and may not be there yet, the third nothing, the fourth is known since 19:00 only.
+let old = [slot(-240, -120, "match"), slot(-120, -30, "talk"), slot(-30, 30, "news"), slot(30, 180, "film")]
+var there = true
+func past(_ min: Int64 = 10) -> Hours { let now = eight + min * 60, b = now - now % 1800, e = b + Hours.ahead
+    return Hours(4, now: now, days: { $0 == 2 ? 0 : 7 }) { r in r == 1 && !there ? nil : r == 2 ? Hours.tiled(old, b, e) : Hours.tiled(r == 3 ? [slot(-60, -30, "talk")] + old[2...] : old, b, e, days: 7) } }
+test("left of now is what can be played again") { let h = past(); same(h.on, "news"); same(h.live, true); same(h.again(0, h.cell()), false); h.go(.left); same(h.off, -60); same(h.live, true); h.go(.left); same(h.on, "talk"); same(h.live, false); same(h.again(0, h.cell()), true)
+    for _ in 0..<9 { h.go(.left) }; same(h.on, "match"); same(h.press(.left), false); same(h.at, eight - 240 * 60); for _ in 0..<9 where !h.live { h.go(.right) }; same(h.on, "news"); same(h.at, h.now); h.go(.right); same(h.on, "film"); same(h.again(0, h.cell()), false) }
+test("a channel that keeps nothing begins at now") { let h = past(); h.go(.down, .down); same(h.on, "news"); same(h.press(.left), false); same(h.off, 0); same(h.again(2, old[0]), false)
+    let g = past(); for _ in 0..<9 { g.go(.left) }; g.go(.down); same(g.on, "match"); g.go(.down); same(g.on, "news"); same(g.at, g.now); same(g.off, 0) }
+test("the guide may know less of the past, or nothing") { let h = past(); h.go(.down, .down, .down); for _ in 0..<9 { h.go(.left) }; same(h.on, "talk"); same(h.at, eight - 3600); same(Hours.tiled([], eight, eight + 6000, days: 7), [slot(0, 100)]) }
+test("a channel that is not there yet keeps the column") { there = false; let h = past(); for _ in 0..<9 { h.go(.left) }; let at = h.at; h.go(.down); same(h.at, at); same(h.live, false); there = true; h.settle(); same(h.on, "match"); same(h.at, at) }
+test("no further back than a day and than the channel keeps") { let long = (0..<60).map { slot(-60 * (60 - $0), -60 * (59 - $0), "p\($0)") }
+    for days in [3, 1] { let h = Hours(1, now: eight + 600, days: { _ in days }) { _ in Hours.tiled(long, eight, eight + Hours.ahead, days: days) }; for _ in 0..<200 { h.go(.left) }; same(h.at, h.now - Hours.day); same(h.again(0, h.cell()), days == 3); h.go(.right); same(h.again(0, h.cell()), true) } }
+test("what ends while the guide is open can be played again") { let h = past(), c = h.cell(); h.tick(eight + 31 * 60); same(h.on, "film"); h.go(.left); same(h.on, "news"); same(h.again(0, c), true); for _ in 0..<9 { h.go(.left) }; let at = h.at; h.tick(eight + 32 * 60); same(h.at, at) }
+test("the arrows never leave the window with a past") { let h = past(); var r: UInt64 = 1; let all: [Keys.Key] = [.up, .down, .left, .right]; var bad = 0
+    for i in 0..<20_000 { r = r &* 6364136223846793005 &+ 1442695040888963407; h.go(r >> 59 == 0 ? .left : all[Int(r >> 62)]); if i % 2000 == 0 { h.tick(h.now + 60) }; let c = h.cell(); if !(h.left..<h.left + Hours.span ~= h.at) || h.at < h.now - Hours.day || h.row == 2 && h.at < h.now || !(c.from..<c.to ~= h.at) { bad += 1 } }; same(bad, 0) }
+let keeping = "#EXTM3U\n#EXTINF:-1 tvg-id=\"a\" catchup=\"shift\" catchup-days=\"2\",A\nhttp://h/1|User-Agent=Me\n#EXTINF:-1 tvg-id=\"b\",B\nhttp://h/2\n"
+test("the past is kept only when it is asked for") { let c = Core(); _ = c.read(give(keeping), house: "{}"); same(c.keepsPast, true); same(c.card(0)?.days, 2); same(c.card(1)?.days, 0); let d = Core(); _ = d.read(give(channels), house: "{}"); same(d.keepsPast, false)
+    for (keep, titles) in [(Int64(0), ["Dizi"]), (Hours.day, ["Haber", "Dizi"])] { let g = guideFile(); same(g.take([give(xmltv("a", onAt))], now: onAt + 900, past: keep), nil); same(c.guide(g.current!), true); same(c.day(0, onAt - Hours.day, onAt + 1000).map(\.title), titles) }
+    let g = guideFile(), s = Shelf(); s.files = ["http://a": give(xmltv("a", onAt))]; var why: String? = "?"; _ = GuideFetch(g, now: { onAt + 900 }, past: { Hours.day }, one: s.one, work: { $1($0()) }).start("http://a") { why = $0 }; same(why, nil); same(c.guide(g.current!), true); same(c.day(0, onAt - Hours.day, onAt).count, 1) }
+test("a programme that is over plays as a film of its own") { let c = Core(); _ = c.read(give(keeping), house: "{}"); let s = Slot(from: onAt - 7200, to: onAt - 3600, title: "Maç")
+    same(c.again(0, s, now: onAt, east: 180), Item(key: "past:\(onAt - 7200)-\(onAt - 3600):" + c.text(.key, 0), title: "Maç", sub: "A", url: "http://h/1?utc=\(onAt - 7200)&lutc=\(onAt)|User-Agent=Me", live: false))
+    same(c.again(0, Slot(from: onAt - 3 * Hours.day, to: onAt - 2 * Hours.day, title: "x"), now: onAt, east: 180), nil); same(c.again(1, s, now: onAt, east: 180), nil); same(c.again(9, s, now: onAt, east: 180), nil); same(c.onAir("past:1-2:" + c.text(.key, 0), onAt) == nil, true) }
+
 // The PIN
 
 func locked(_ m: Memory, _ c: Clock) -> Lock { Lock(m, now: { c.now }) }

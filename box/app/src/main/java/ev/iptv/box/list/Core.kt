@@ -2,6 +2,7 @@ package ev.iptv.box.list
 
 import ev.iptv.box.Said
 import ev.iptv.box.play.Entry
+import ev.iptv.box.play.Item
 import ev.iptv.box.data.unpacked
 import java.io.File
 import java.io.InputStream
@@ -15,8 +16,8 @@ interface Core {
     fun house(text: String): Boolean
     fun ask(what: Int, a: Int = 0, b: Int = 0, text: String = ""): IntArray
     fun text(what: Int, id: Int = 0): String
-    /** Makes the small guide: open, then the pieces of each file with [guideNext] between two files, then take. */
-    fun guideOpen(nowS: Long)
+    /** Makes the small guide: open, then the pieces of each file with [guideNext] between two files, then take. What ended in the last pastS seconds is kept too. */
+    fun guideOpen(nowS: Long, pastS: Long)
     fun guideFeed(piece: ByteArray, len: Int, last: Boolean): Int
     fun guideNext()
     /** Empty when there is nothing to show, null when it would be too big. */
@@ -34,9 +35,11 @@ object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; 
     /** The channel with the number a. */
     const val NUMBERED = 17
     /** Entry a from second b to the second in the text: from, to, from, to …; [Text.DAY] has "title TAB about" by line. */
-    const val BETWEEN = 18 }
+    const val BETWEEN = 18
+    /** Entry a, a programme that began at second b; the text: its end, now, minutes east of UTC, the address. [Text.PAST_URL] is there when the answer is not empty. */
+    const val PAST = 19 }
 object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
-    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12; const val ABOUT_IT = 13; const val DAY = 14 }
+    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12; const val ABOUT_IT = 13; const val DAY = 14; const val PAST_URL = 15 }
 
 /** Its functions are in tv/native/bridge.c. They throw when Blood gave up; nothing more can be asked then. */
 object Native {
@@ -50,7 +53,7 @@ object Native {
     external fun account(h: Long, text: ByteArray): ByteArray
     external fun countFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun countEnd(h: Long, before: Long, sized: Boolean): IntArray
-    external fun guideOpen(h: Long, nowS: Long)
+    external fun guideOpen(h: Long, nowS: Long, pastS: Long)
     external fun guideFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun guideNext(h: Long)
     external fun guideTake(h: Long): ByteArray?
@@ -63,7 +66,7 @@ class BloodCore : Core {
     override fun house(text: String) = Native.house(h, text.toByteArray())
     override fun ask(what: Int, a: Int, b: Int, text: String) = Native.ask(h, what, a, b, text.toByteArray())
     override fun text(what: Int, id: Int) = String(Native.text(h, what, id))
-    override fun guideOpen(nowS: Long) = Native.guideOpen(h, nowS)
+    override fun guideOpen(nowS: Long, pastS: Long) = Native.guideOpen(h, nowS, pastS)
     override fun guideFeed(piece: ByteArray, len: Int, last: Boolean) = Native.guideFeed(h, piece, len, last)
     override fun guideNext() = Native.guideNext(h)
     override fun guideTake(): ByteArray? = Native.guideTake(h)
@@ -91,8 +94,8 @@ fun accountOf(server: String, user: String, password: String): Pair<String, Stri
 }
 
 /** The small guide out of the files, in the order of their rank. */
-fun smallGuide(files: List<File>, core: Core, nowS: Long): ByteArray? {
-    core.guideOpen(nowS)
+fun smallGuide(files: List<File>, core: Core, nowS: Long, pastS: Long = 0): ByteArray? {
+    core.guideOpen(nowS, pastS)
     files.forEachIndexed { i, f -> if (i > 0) core.guideNext(); unpacked(f).use { pour(it, 512 * 1024, core::guideFeed) } }
     return core.guideTake()
 }
@@ -141,15 +144,24 @@ fun day(core: Core, rec: Int, fromS: Long, toS: Long): List<Slot> {
     return List(a.size / 2) { i -> val s = said.getOrElse(i) { "" }; Slot(at(2 * i), at(2 * i + 1), s.substringBefore('\t'), s.substringAfter('\t', "").trim()) }
 }
 
+/** Whether any channel of the list can be watched after the hour: only then the guide keeps the past. */
+fun keepsPast(core: Core) = core.ask(Ask.COUNT).getOrElse(2) { 0 } != 0
+
+/** A programme of the channel [rec] that is over, to be watched as a film; null when it is not there any more. [own] is the channel's address with
+ *  its headers, [east] how many minutes the clock here is ahead of UTC. The key is that of the phones (phone/app/past.blood). */
+fun again(core: Core, rec: Int, s: Slot, nowS: Long, east: Int, own: String): Item? =
+    if (core.ask(Ask.PAST, rec, s.from.toInt(), "${s.to} $nowS $east $own").isEmpty()) null
+    else Item("past:${s.from}-${s.to}:${core.text(Text.KEY, rec)}", s.title, core.text(Text.TITLE, rec), core.text(Text.PAST_URL), false)
+
 /** Whether the list gives its channels numbers. Goes through all of them when it does not. */
 fun numbered(core: Core) = core.ask(Ask.ALL_GROUPS, LIVE).any { g -> core.ask(Ask.ITEMS, g).any { core.ask(Ask.ABOUT, it).getOrElse(14) { 0 } != 0 } }
 
 const val LIVE = 0; const val FILM = 1; const val SHOW = 2
 
-/** An entry as the screens show it. [own] is what an episode's name says besides its number; [number] is -1 without one, [channel] 0; places are in seconds. */
+/** An entry as the screens show it. [own] is what an episode's name says besides its number; [number] is -1 without one, [channel] 0; [days] is how long a channel's programmes can be watched again; places are in seconds. */
 class Card(
     val rec: Int, val kind: Int, val group: Int, val title: String, val own: String, val urlAt: Int, val urlLen: Int, val logoAt: Int, val logoLen: Int,
-    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean, val channel: Int = 0,
+    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean, val channel: Int = 0, val days: Int = 0,
 ) {
     /** Its name in a row, a channel's number before it. */
     val label = if (channel > 0) "$channel  $title" else title
@@ -161,7 +173,7 @@ class Card(
         /** Null for a number that is not in the list. */
         fun of(core: Core, rec: Int): Card? {
             val a = core.ask(Ask.ABOUT, rec); if (a.size < 14) return null
-            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1, a.getOrElse(14) { 0 })
+            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1, a.getOrElse(14) { 0 }, a.getOrElse(15) { 0 })
         }
     }
 }

@@ -40,6 +40,7 @@ import ev.iptv.box.play.Last
 import ev.iptv.box.play.Player
 import ev.iptv.box.play.PositionDb
 import ev.iptv.box.play.Positions
+import ev.iptv.box.ui.Hours
 import ev.iptv.box.ui.Invite
 import ev.iptv.box.ui.PlayerView
 import java.io.File
@@ -64,6 +65,7 @@ class BoxService : Service() {
     @Volatile var trouble = false; private set
     private var announce: Announce? = null
     @Volatile private var fingerprint: String? = null
+    private val prefs by lazy { getSharedPreferences("box", MODE_PRIVATE) }
     private val id by lazy { getSharedPreferences("box", MODE_PRIVATE).run { getString("id", null) ?: Pairing.secret(6).also { edit().putString("id", it).apply() } } }
     private val main = Handler(Looper.getMainLooper())
     private lateinit var player: Player
@@ -76,8 +78,8 @@ class BoxService : Service() {
             playing = ::playing, fetch = { url, done -> download.start(url) { why -> main.post { done(why) } } }, wait = { guide.busy }) { desk.tell(); main.post(guide::beat) }
     }
     private fun playing() = remote.busy
-    /** A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on. */
-    private val guideFile by lazy { GuideFile(File(filesDir, "guide")) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000) } finally { c.close() } } }
+    /** What ended in the last day is kept only for a list whose channels can be watched after the hour ("past"; known also before the list is read again). A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on. */
+    private val guideFile by lazy { GuideFile(File(filesDir, "guide")) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000, if (prefs.getBoolean("past", false)) Hours.DAY else 0) } finally { c.close() } } }
     val guide: GuideDesk by lazy {
         val fetch = GuideFetch(guideFile)
         GuideDesk(guideFile, kept("guide.json"), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { renewal.busy },
@@ -94,7 +96,7 @@ class BoxService : Service() {
     fun fresh() = !list.there && phones.all().isEmpty()
 
     /** The list for the TV's own pages. Read when they are first shown, and again when another list came. */
-    val book by lazy { Book(::BloodCore, Executors.newSingleThreadExecutor()) { f -> main.post(f) }.also { b -> b.onNews = { arrived = it; news.write(JSONArray(it).toString()); b.house(house()) }; b.onGuides = guide::fromList } }
+    val book by lazy { Book(::BloodCore, Executors.newSingleThreadExecutor()) { f -> main.post(f) }.also { b -> b.onNews = { arrived = it; news.write(JSONArray(it).toString()); b.house(house()) }; b.onGuides = { urls, past -> prefs.edit().putBoolean("past", past).apply(); guide.fromList(urls) } } }
     private var read = -1
     private val news by lazy { kept("arrived.json") }
     private var arrived: List<String>? = null

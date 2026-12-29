@@ -26,7 +26,7 @@ class BookTest {
         override fun ask(what: Int, a: Int, b: Int, text: String) = if (what != Ask.ON) IntArray(0) else { on = text; when (text) { "c" -> intArrayOf(b - 60, b + 60, b + 60, b + 90); "gap" -> intArrayOf(0, 0, b + 60, b + 90); else -> IntArray(4) } }
         private var on = ""
         override fun text(what: Int, id: Int) = when (what) { Text.ON -> if (on == "c") "News" else ""; Text.NEXT -> "Film"; else -> "" }
-        override fun guideOpen(nowS: Long) { got.append("open $nowS;") }
+        override fun guideOpen(nowS: Long, pastS: Long) { got.append("open $nowS $pastS;") }
         override fun guideFeed(piece: ByteArray, len: Int, last: Boolean): Int { got.append(String(piece, 0, len)); return len }
         override fun guideNext() { got.append(";next;") }
         override fun guideTake() = byteArrayOf(1)
@@ -46,7 +46,8 @@ class BookTest {
 
     @Test fun a_guide_from_two_files() {
         val f = Fake(); val a = File.createTempFile("one", "").apply { writeText("one"); deleteOnExit() }; val b = File.createTempFile("two", "").apply { writeText("two"); deleteOnExit() }
-        assertEquals(1, smallGuide(listOf(a, b), f, 5)!!.size); assertEquals("open 5;one;next;two", f.got.toString())
+        assertEquals(1, smallGuide(listOf(a, b), f, 5)!!.size); assertEquals("open 5 0;one;next;two", f.got.toString())
+        val g = Fake(); smallGuide(listOf(a), g, 5, 86_400); assertEquals("open 5 86400;one", g.got.toString())
     }
 
     @Test fun what_is_on() {

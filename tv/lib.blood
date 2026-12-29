@@ -31,6 +31,8 @@ pub struct Tv {
     about: str
     // Those of `day`.
     day_: str
+    // The last answer of `past`; it holds the subscription.
+    past_: str
 }
 
 pub fn Tv.new() -> Tv {
@@ -38,7 +40,7 @@ pub fn Tv.new() -> Tv {
         cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
         house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
         begun: liste.Begun.nothing(), mine: [], recent: [], arrived: [], news: "",
-        guide: liste.Guide.none(), now: "", next: "", about: "", day_: "",
+        guide: liste.Guide.none(), now: "", next: "", about: "", day_: "", past_: "",
     }
 }
 
@@ -129,7 +131,7 @@ fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
     let episodes: u32 = if show is .Some(x) { t.cat.show(x).episodes } else { 0 }
     let year: u32 = if show is .Some(x) { t.cat.show(x).year } else { 0 }
     [kind_no(r.kind), r.group, r.url_at, r.url_len, r.logo_at, r.logo_len, parts.season, parts.number ?? liste.NONE, episodes, year,
-        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }, t.cat.number(rec)]
+        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }, t.cat.number(rec), t.cat.catchup_days(rec)]
 }
 
 pub const GROUPS: u32 = 0
@@ -154,6 +156,8 @@ pub const ON_AIR: u32 = 16
 pub const NUMBERED: u32 = 17
 /// `Tv.day` of the entry `a` from the second `b` to the one in the text.
 pub const BETWEEN: u32 = 18
+/// `Tv.past` of the entry `a` from the second `b`.
+pub const PAST: u32 = 19
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
 /// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
@@ -198,7 +202,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
     if what == RECENT { return t.recent.clone() }
     if what == ARRIVED { return t.arrived.clone() }
     if what == SHOWCASE { return t.showcase() }
-    if what == COUNT { return [t.cat.count().to_u32(), t.cat.group_count().to_u32()] }
+    if what == COUNT { return [t.cat.count().to_u32(), t.cat.group_count().to_u32(), if t.cat.has_past() { 1 } else { 0 }] }
     if what == SEARCH {
         let f = liste.Found.new()
         t.cat.search(text, t.hidden, mut f)
@@ -237,6 +241,8 @@ pub const HEADERS: u32 = 12
 /// What the programme is about that `Tv.on` answered last.
 pub const ABOUT_IT: u32 = 13
 pub const DAY: u32 = 14
+/// The address that `Tv.past` found last.
+pub const PAST_URL: u32 = 15
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
@@ -251,6 +257,7 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == NEXT { return t.next.clone() }
     if what == ABOUT_IT { return t.about.clone() }
     if what == DAY { return t.day_.clone() }
+    if what == PAST_URL { return t.past_.clone() }
     if what == GUIDE_URLS {
         let urls = ""
         for u in t.cat.guide_urls() {
@@ -348,6 +355,24 @@ pub fn Tv.day(mut t: Tv, rec: u32, from_s: u32, to_s: u64) -> Vec<u32> {
     out
 }
 
+/// Where a programme of a channel that began at `from` can be watched again: [1], and PAST_URL is the address; nothing when it is
+/// not there any more. `text`: when it ended, the time now, how many minutes the clock here is ahead of UTC, and the channel's
+/// own address with its headers, with a space between them.
+pub fn Tv.past(mut t: Tv, rec: u32, from: u32, text: str) -> Vec<u32> {
+    t.past_ = ""
+    let n: Vec<i64> = []
+    let at: u64 = 0
+    while n.len() < 3 {
+        let end = text.find_from(" ", at) catch { _ => return [] }
+        n.push(std.num.parse_i64(text[at..end]) catch { _ => return [] })
+        at = end + 1
+    }
+    if rec.to_u64() >= t.cat.count() || at >= text.len() || n[0] < 0 || n[1] < 0 { return [] }
+    let .Some(url) = t.cat.catchup_address(rec, text[at..text.len()], from.to_u64(), n[0].to_u64(), n[1].to_u64(), n[2]) else { return [] }
+    t.past_ = url
+    [1]
+}
+
 /// Takes a finished guide; a bad one changes nothing.
 pub fn Tv.set_guide(mut t: Tv, d: [u8]) -> bool {
     t.guide = liste.Guide.read(d) catch { liste.Stale {} => return false }
@@ -378,7 +403,7 @@ pub fn c_house(h: u64, text: [u8]) -> bool {
 pub fn c_ask(h: u64, what: u32, a: u32, b: u32, text: [u8], mut out: [u32]) -> u32 {
     let t = std.hot.box_take<Tv>(h)
     let s = std.text.from_utf8_slice(text) catch { _ => "" }
-    let v = if what == ON_AIR { t.on(if s.is_empty() { a } else { t.rec_of(s) }, b) } else if what == BETWEEN { t.day(a, b, std.num.parse_u64(s) catch { _ => 0 }) } else { t.ask(what, a, b, s) }
+    let v = if what == ON_AIR { t.on(if s.is_empty() { a } else { t.rec_of(s) }, b) } else if what == BETWEEN { t.day(a, b, std.num.parse_u64(s) catch { _ => 0 }) } else if what == PAST { t.past(a, b, s) } else { t.ask(what, a, b, s) }
     std.hot.box_put<Tv>(h, move t)
     for i in 0..std.num.min<u64>(v.len(), out.len()) { out[i] = v[i] }
     v.len().to_u32()

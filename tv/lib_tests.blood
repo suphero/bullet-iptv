@@ -239,3 +239,48 @@ test "a_channels_hours" {
     let _ = t.on(0, 1798560060)
     assert t.text(ABOUT_IT, 0) == "Kar"
 }
+
+/// One channel that keeps two days, one that keeps nothing, and a programme that is over.
+fn with_past() -> Tv {
+    let t = Tv.new()
+    let _ = t.feed("#EXTINF:-1 tvg-id=\"a\" catchup=\"shift\" catchup-days=\"2\" group-title=\"TR\",A\nhttp://h/1|User-Agent=Ajan\n#EXTINF:-1 tvg-id=\"b\" group-title=\"TR\",B\nhttp://h/2\n", true)
+    t
+}
+
+test "whether_a_channels_past_is_kept" {
+    let t = with_past()
+    assert t.ask(COUNT, 0, 0, "") == [2, 1, 1] && t.ask(ABOUT, 0, 0, "")[15] == 2 && t.ask(ABOUT, 1, 0, "")[15] == 0
+    assert made(text_list()).ask(COUNT, 0, 0, "")[2] == 0
+}
+
+test "where_what_is_over_plays" {
+    let t = with_past()
+    let own = "http://h/1|User-Agent=Ajan"
+    assert t.past(0, 1798560000, "1798563600 1798570000 180 $own") == [1]
+    assert t.text(PAST_URL, 0) == "http://h/1?utc=1798560000&lutc=1798570000|User-Agent=Ajan"
+    // It is over what the channel keeps; the channel keeps nothing; there is no such channel; the question is no question.
+    assert t.past(0, 1798560000, "1798563600 1798760000 180 $own").is_empty() && t.text(PAST_URL, 0) == ""
+    let _ = t.past(0, 1798560000, "1798563600 1798570000 180 $own")
+    assert t.past(1, 1798560000, "1798563600 1798570000 180 http://h/2").is_empty() && t.text(PAST_URL, 0) == ""
+    assert t.past(9, 1798560000, "1798563600 1798570000 180 x").is_empty()
+    for s in ["", "1 2", "a b c d", "1798563600 1798570000 -x http://h/1", "1798563600 1798570000 0 "] { assert t.past(0, 1798560000, s).is_empty() }
+}
+
+test "a_server_west_of_utc_is_told_its_own_hour" {
+    let t = Tv.new()
+    let _ = t.feed("#EXTINF:-1 catchup=\"append\" catchup-days=\"1\" catchup-source=\"?at={H}{M}\",A\nhttp://h/1\n", true)
+    // 16:00 in UTC.
+    for (east, hour) in [("180", "1900"), ("0", "1600"), ("-180", "1300")] {
+        assert t.past(0, 1798560000, "1798563600 1798570000 $east http://h/1") == [1]
+        assert t.text(PAST_URL, 0) == "http://h/1?at=$hour"
+    }
+}
+
+test "what_is_remembered_of_a_programme_that_is_over_is_no_entry" {
+    let t = with_past()
+    let key = "past:1798560000-1798563600:${t.text(KEY, 0)}"
+    let spots: Vec<Spot> = [Spot { key: key.clone(), pos: 600000, dur: 3600000, at: 5 }]
+    assert t.set_house(std.json.encode<House>(House { fav: [key.clone()], recent: [key.clone(), t.text(KEY, 1)], arrived: [key.clone()], hidden: [], places: spots }))
+    assert t.ask(CONTINUE, 0, 0, "").is_empty() && t.ask(RECENT, 0, 0, "") == [1] && t.ask(MINE, 0, 0, "").is_empty() && t.ask(ARRIVED, 0, 0, "").is_empty()
+    assert t.rec_of(key) == liste.NONE && t.ask(ABOUT, 0, 0, "")[10] == 0
+}

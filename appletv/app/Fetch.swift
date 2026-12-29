@@ -46,9 +46,9 @@ extension ListFile {
     }
 }
 extension GuideFetch {
-    convenience init(_ file: GuideFile) {
+    convenience init(_ file: GuideFile, past: @escaping () -> Int64) {
         let fetch = Fetch { _, _ in nil }
-        self.init(file, now: { clock() / 1000 }, one: { address, to, done in
+        self.init(file, now: { clock() / 1000 }, past: past, one: { address, to, done in
             fetch.take = { f, _ in (try? FileManager.default.moveItem(at: f, to: to)) == nil ? "io" : nil }
             return fetch.start(address, done)
         }, work: { job, then in DispatchQueue.global(qos: .utility).async { let why = job(); DispatchQueue.main.async { then(why) } } })

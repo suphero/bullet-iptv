@@ -138,11 +138,12 @@ JNIEXPORT jbyteArray JNICALL J(account)(JNIEnv *env, jobject self, jlong h, jbyt
   return r;
 }
 
-JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s) {
+JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s, jlong past_s) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()
   if (t->guide) w2c_tvlist_liste_guide_close(&t->core, t->guide);
   t->guide = w2c_tvlist_liste_guide_open(&t->core, now_s);
+  if (past_s) w2c_tvlist_liste_guide_past(&t->core, t->guide, past_s);
 }
 
 JNIEXPORT jint JNICALL J(guideFeed)(JNIEnv *env, jobject self, jlong h, jbyteArray piece, jint len, jboolean last) {

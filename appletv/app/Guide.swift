@@ -4,11 +4,11 @@ import UIKit
 /// are asked for, one question at a time, however fast the arrows run.
 final class Guide: Page {
     private static let names: CGFloat = 400, row: CGFloat = 82, px = (1740 - names) / CGFloat(Hours.span)
-    private let recs: [UInt32]; private var hours: Hours!, days: [Int: (slots: [Slot], turn: Int)] = [:], turn = 0, asking = false, old = false
+    private let recs: [UInt32]; private var hours: Hours!, days: [Int: (slots: [Slot], days: Int, turn: Int)] = [:], turn = 0, asking = false, old = false
     private let channel = Look.label(30, .semibold, Look.amber), what = Look.label(46, .bold), times = Look.label(30, .regular, Look.muted), about = Look.label(28, .regular, Look.muted, lines: 2), day = Look.label(26, .regular, Look.muted)
     private let scale = UIView(), area = UIView(); private var marks: [Int64: UILabel] = [:], rows: [Int: Band] = [:], hold: Timer?, clock: Timer?, moved = CGPoint.zero
 
-    init(_ r: [UInt32]) { recs = r; super.init(nibName: nil, bundle: nil); modalPresentationStyle = .fullScreen; hours = Hours(r.count, now: Self.now) { [unowned self] in days[$0]?.slots } }
+    init(_ r: [UInt32]) { recs = r; super.init(nibName: nil, bundle: nil); modalPresentationStyle = .fullScreen; hours = Hours(r.count, now: Self.now, days: { [unowned self] in days[$0]?.days ?? 0 }) { [unowned self] in days[$0]?.slots } }
     required init?(coder: NSCoder) { fatalError() }
     private static var now: Int64 { Int64(Date().timeIntervalSince1970) }
 
@@ -39,10 +39,10 @@ final class Guide: Page {
     }
     private func ask(_ r: [Int]) {
         asking = true; let t = turn, a = hours.begin, b = hours.end, recs = r.map { self.recs[$0] }
-        Home.one.book.ask({ c in recs.map { Hours.tiled(c.day($0, a, b), a, b) } }) { [weak self] all in
+        Home.one.book.ask({ c in recs.map { r in let back = c.card(r)?.days ?? 0; return (Hours.tiled(c.day(r, back > 0 ? a - Hours.day : a, b), a, b, days: back), back) } }) { [weak self] all in
             guard let self else { return }
             asking = false; if days.count > 80 { days = [:] }
-            for (i, s) in zip(r, all) { days[i] = (s, t) }; show(false)
+            for (i, x) in zip(r, all) { days[i] = (x.0, x.1, t) }; hours.settle(); show(false)
         }
     }
 
@@ -80,6 +80,7 @@ final class Guide: Page {
     private func open() {
         let c = hours.cell()
         if hours.live { if let rec { Home.one.play(rec) } }
+        else if c.to <= Self.now { if let rec, !c.title.isEmpty { Home.one.again(rec, c) } }
         else if !c.title.isEmpty {
             let a = UIAlertController(title: c.title, message: "\(Self.day(c.from))  \(InfoBar.times(c.from, c.to))" + (c.about.isEmpty ? "" : "\n\n" + c.about), preferredStyle: .alert)
             a.addAction(UIAlertAction(title: Said.say("close"), style: .cancel)); present(a, animated: true)
@@ -121,7 +122,7 @@ private final class Band: UIView {
         while t < end {
             let s = h.cell(i, t); if s.to <= t { break }
             let c = cells[s.from] ?? { let c = Programme(); strip.addSubview(c); cells[s.from] = c; UIView.performWithoutAnimation { place(c, s, was, h.now) }; return c }()
-            c.show(s, known: known, now: h.now, here: focus?.from == s.from); place(c, s, h.left, h.now); new.insert(s.from); t = s.to
+            c.show(s, known: known, now: h.now, here: focus?.from == s.from, again: h.again(i, s)); place(c, s, h.left, h.now); new.insert(s.from); t = s.to
         }
         for (k, c) in cells where !new.contains(k) { c.removeFromSuperview(); cells[k] = nil }
     }
@@ -129,19 +130,23 @@ private final class Band: UIView {
     private func place(_ c: Programme, _ s: Slot, _ left: Int64, _ now: Int64) {
         let a = CGFloat(s.from - left) * px, b = CGFloat(s.to - left) * px, x = b > 0 ? max(0, a) : a
         c.frame = CGRect(x: x, y: 0, width: max(2, min(b, x + strip.bounds.width) - x - 5), height: strip.bounds.height)
-        c.name.frame = CGRect(x: 16, y: 0, width: max(0, c.frame.width - 28), height: c.frame.height); c.name.isHidden = c.frame.width < 60
+        c.again.isHidden = !c.replays || c.frame.width < 110; let m: CGFloat = c.again.isHidden ? 0 : 38
+        c.again.frame = CGRect(x: 16, y: (c.frame.height - 28) / 2, width: 28, height: 28)
+        c.name.frame = CGRect(x: 16 + m, y: 0, width: max(0, c.frame.width - 28 - m), height: c.frame.height); c.name.isHidden = c.frame.width < 60
         c.line.frame = CGRect(x: CGFloat(now - left) * px - x - 1.5, y: 0, width: 3, height: c.frame.height)
     }
     func tidy() { for (k, c) in cells where !c.frame.intersects(strip.bounds) { c.removeFromSuperview(); cells[k] = nil } }
 }
 private final class Programme: UIView {
     let name = Look.label(27), line = UIView()
-    init() { super.init(frame: .zero); layer.cornerRadius = 10; clipsToBounds = true; line.backgroundColor = Look.amber; addSubview(line); addSubview(name) }
+    /// An arrow that goes round: this can be played again.
+    let again = UIImageView(image: UIImage(systemName: "arrow.counterclockwise", withConfiguration: UIImage.SymbolConfiguration(pointSize: 23, weight: .semibold))); private(set) var replays = false
+    init() { super.init(frame: .zero); layer.cornerRadius = 10; clipsToBounds = true; line.backgroundColor = Look.amber; again.contentMode = .center; addSubview(line); addSubview(name); addSubview(again) }
     required init?(coder: NSCoder) { fatalError() }
-    func show(_ s: Slot, known: Bool, now: Int64, here: Bool) {
-        let none = s.title.isEmpty, on = now >= s.from && now < s.to
+    func show(_ s: Slot, known: Bool, now: Int64, here: Bool, again r: Bool) {
+        replays = r; let gone = s.to <= now && !r, none = s.title.isEmpty, on = now >= s.from && now < s.to
         name.text = none ? known && s.to - s.from >= Hours.half ? Said.say("tv.no_programme") : "" : s.title
-        name.textColor = here ? Look.ground : none ? Look.muted : .white; line.isHidden = !on
-        backgroundColor = here ? .white : none ? Look.color(0x15272F) : on ? Look.color(0x2B4957) : Look.card
+        name.textColor = here ? Look.ground : none || gone ? Look.muted : .white; again.tintColor = name.textColor; line.isHidden = !on
+        backgroundColor = here ? .white : none || gone ? Look.color(0x15272F) : on ? Look.color(0x2B4957) : Look.card
     }
 }

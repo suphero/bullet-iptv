@@ -16,11 +16,12 @@ final class GuideFile {
     func part(_ n: Int) -> URL { let f = dir.appendingPathComponent("part-\(n)"); try? FileManager.default.removeItem(at: f); return f }
 
     /// nil when there is a new guide, otherwise the reason in a word. `reasons`: why others of its files did not come.
-    func take(_ files: [URL], now: Int64, reasons: [String] = []) -> String? {
+    /// What ended in the last `past` seconds is kept too.
+    func take(_ files: [URL], now: Int64, past: Int64 = 0, reasons: [String] = []) -> String? {
         defer { for f in files where f.deletingLastPathComponent().path == dir.path { try? FileManager.default.removeItem(at: f) } }
         guard !files.isEmpty else { return reasons.first ?? "io" }
         let paths = files.map { strdup($0.path) }; defer { paths.forEach { free($0) } }
-        let v = paths.map { UnsafePointer($0) }.withUnsafeBufferPointer { guide_make($0.baseAddress, $0.count, UInt64(now), 0, file.path) }
+        let v = paths.map { UnsafePointer($0) }.withUnsafeBufferPointer { guide_make($0.baseAddress, $0.count, UInt64(now), UInt64(past), file.path) }
         switch v {
         case GUIDE_OK: partly = reasons.first ?? ""; return nil
         case GUIDE_NOT_A_GUIDE: return "not_a_guide"
@@ -41,14 +42,14 @@ final class GuideFile {
 /// Fetches the files of a guide, one after the other. On the main thread.
 final class GuideFetch {
     typealias One = (_ address: String, _ to: URL, _ done: @escaping (String?) -> Void) -> () -> Void
-    private let file: GuideFile, now: () -> Int64, one: One, work: (@escaping () -> String?, @escaping (String?) -> Void) -> Void
-    init(_ file: GuideFile, now: @escaping () -> Int64, one: @escaping One, work: @escaping (@escaping () -> String?, @escaping (String?) -> Void) -> Void) { self.file = file; self.now = now; self.one = one; self.work = work }
+    private let file: GuideFile, now: () -> Int64, past: () -> Int64, one: One, work: (@escaping () -> String?, @escaping (String?) -> Void) -> Void
+    init(_ file: GuideFile, now: @escaping () -> Int64, past: @escaping () -> Int64 = { 0 }, one: @escaping One, work: @escaping (@escaping () -> String?, @escaping (String?) -> Void) -> Void) { self.file = file; self.now = now; self.past = past; self.one = one; self.work = work }
 
     func start(_ addresses: String, _ done: @escaping (String?) -> Void) -> () -> Void {
         let all = addresses.split(separator: "\n").map(String.init); var got: [URL] = [], reasons: [String] = [], stopped = false, stop: () -> Void = {}
         func next(_ i: Int) {
             if stopped { return done("stopped") }
-            guard i < all.count else { let t = now(); return work({ [file] in file.take(got, now: t, reasons: reasons) }, done) }
+            guard i < all.count else { let t = now(), p = past(); return work({ [file] in file.take(got, now: t, past: p, reasons: reasons) }, done) }
             let to = file.part(i)
             let cancel = one(all[i], to) { why in if let why { reasons.append(why) } else { got.append(to) }; next(i + 1) }
             if got.count + reasons.count <= i { stop = cancel }

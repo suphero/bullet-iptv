@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -29,6 +30,8 @@ import ev.iptv.box.list.day
 /** What the pages ask of the rest of the app. */
 interface Hands {
     fun play(rec: Int, fromStart: Boolean)
+    /** A programme of a channel that is over. */
+    fun again(rec: Int, s: Slot)
     fun mine(rec: Int, on: Boolean)
     fun off(rec: Int)
     /** The settings as they are now; asked again after every change. */
@@ -513,9 +516,9 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
     }
     /** The channels of a group below each other, the time from left to right; [Hours] has the arithmetic. Only the rows in sight are asked for, one question at a time, however fast the arrows run. */
     private inner class Guide(private val recs: IntArray) : Page() {
-        private inner class Day(val slots: List<Slot>, val turn: Int)
+        private inner class Day(val slots: List<Slot>, val turn: Int, val days: Int)
         private val days = LruCache<Int, Day>(40)
-        private val hours = Hours(recs.size, now()) { days.get(it)?.slots }
+        private val hours = Hours(recs.size, now(), { days.get(it)?.days ?: 0 }) { days.get(it)?.slots }
         private var turn = 0; private var asking = false; private var minute = 0L
         /** How far the time is moved, in units from the first moment. */
         private var x = 0f
@@ -531,12 +534,16 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             if (whole != null) { whole = null; return true }
             if (k == Key.BACK) return false
             if (k != Key.OK) return hours.press(k)
-            if (hours.live) rec()?.let { hands.play(it, false) } else whole = hours.cell().takeIf { it.title.isNotEmpty() }
+            val s = hours.cell(); val r = rec() ?: return true
+            if (hours.live) hands.play(r, false) else if (s.title.isEmpty()) return true else if (s.to <= now()) hands.again(r, s) else whole = s
             return true
         }
         private fun ask(rows: List<Int>) {
             asking = true; val t = turn; val a = hours.begin; val b = hours.end
-            book.ask({ k -> rows.map { i -> Day(Hours.tiled(day(k, recs[i], a, b), a, b), t) } }) { all -> asking = false; rows.forEachIndexed { n, i -> days.put(i, all[n]) }; invalidate() }
+            book.ask({ k -> rows.map { i ->
+                val back = k.ask(Ask.ABOUT, recs[i]).getOrElse(15) { 0 }
+                Day(Hours.tiled(day(k, recs[i], if (back > 0) a - Hours.DAY else a, b), a, b, back), t, back)
+            } }) { all -> asking = false; rows.forEachIndexed { n, i -> days.put(i, all[n]) }; hours.settle(); invalidate() }
         }
         private fun lines(s: Slot, w: Float, most: Int): StaticLayout? {
             if (of !== s || about?.width != w.toInt()) { of = s; small.textSize = 28f; small.color = MUTED; about = broken(s.about, small, w.toInt(), most) }
@@ -569,17 +576,28 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
                 val s = hours.cell(i, t); if (s.to <= t) return
                 val a = maxOf(NAMES, NAMES + (s.from - hours.begin) * PX - x); val b = minOf(EDGE, NAMES + (s.to - hours.begin) * PX - x) - 5; val here = focus != null && focus.from == s.from
                 if (a < b) {
-                    fill.color = if (here) WHITE else if (s.title.isEmpty()) DIM else if (now >= s.from && now < s.to) LIT else CARD
+                    val again = hours.again(i, s); val gone = s.to <= now && !again
+                    fill.color = if (here) WHITE else if (s.title.isEmpty() || gone) DIM else if (now >= s.from && now < s.to) LIT else CARD
                     c.drawRoundRect(a, y, b, y + ROW - 8, 10f, 10f, fill)
                     val line = NAMES + (now - hours.begin) * PX - x // where the clock is, behind the words
                     if (line >= a && line < b) { fill.color = AMBER; c.drawRect(line - 1.5f, y, line + 1.5f, y + ROW - 8, fill) }
                     val what = s.title.ifEmpty { if (known && b - a > 340) Said.say("tv.no_programme") else "" }
-                    if (what.isNotEmpty() && b - a > 60) { size(27f, if (here) GROUND else if (s.title.isEmpty()) MUTED else WHITE); title(c, what, a + 16, y + 47, b - a - 28, still) }
+                    if (what.isNotEmpty() && b - a > 60) { 
+                        val ink = if (here) GROUND else if (s.title.isEmpty() || gone) MUTED else WHITE; val m = if (again && b - a > 110) 38f else 0f
+                        if (m > 0) mark(c, a + 28, y + 37, ink)
+                        size(27f, ink); title(c, what, a + 16 + m, y + 47, b - a - 28 - m, still)
+                    }
                 }
                 if (NAMES + (s.to - hours.begin) * PX - x >= EDGE) return
                 t = s.to
             }
         }
+        /** An arrow that goes round: this can be played again. */
+        private fun mark(c: Canvas, x: Float, y: Float, ink: Int) {
+            line.color = ink; line.strokeWidth = 3f; c.drawArc(x - 11, y - 11, x + 11, y + 11, -60f, 300f, false, line); line.color = WHITE
+            fill.color = ink; head.rewind(); head.moveTo(x - 1, y - 18); head.lineTo(x - 1, y - 4); head.lineTo(x - 11, y - 11); head.close(); c.drawPath(head, fill)
+        }
+        private val head = Path()
         /** While the time slides the widths change in every frame: then the text is only cut off, not measured. */
         private fun title(c: Canvas, s: String, x: Float, y: Float, w: Float, still: Boolean) {
             if (!still) { c.save(); c.clipRect(x, y - 40, x + w, y + 20); c.drawText(s, x, y, text); c.restore(); return }

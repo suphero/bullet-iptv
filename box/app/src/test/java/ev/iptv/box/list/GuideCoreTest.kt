@@ -36,4 +36,25 @@ class GuideCoreTest {
         val c = core(true); assertTrue(numbered(c)); val rec = c.ask(Ask.NUMBERED, 12)[0]; Card.of(c, rec)!!.run { assertEquals("Two", title); assertEquals("12  Two", label) }; assertEquals(0, c.ask(Ask.NUMBERED, 13).size)
         val d = core(false); assertFalse(numbered(d)); assertEquals(0, d.ask(Ask.NUMBERED, 1).size); Card.of(d, d.ask(Ask.ITEMS, d.ask(Ask.GROUPS, LIVE)[0])[0])!!.run { assertEquals("One", label) }
     }
+
+    // What is over
+
+    private fun keeping(): BloodCore { val c = BloodCore(); pour(ByteArrayInputStream("#EXTM3U\n#EXTINF:-1 tvg-id=\"a\" tvg-chno=\"7\" catchup=\"shift\" catchup-days=\"2\",One\nhttp://x/live/1.ts\n#EXTINF:-1 tvg-id=\"b\",Two\nhttp://x/live/2.ts\n".toByteArray()), c); return c }
+    private fun small(pastS: Long): ByteArray {
+        val f = File.createTempFile("guide", ".xml").apply { deleteOnExit(); writeText("<tv>" + show("a", -7200, -3600, "Match", "Two teams") + show("a", -3600, 1200, "News", "") + "</tv>") }
+        val own = BloodCore(); return smallGuide(listOf(f), own, now, pastS)!!.also { own.close() }
+    }
+    @Test fun the_past_is_kept_only_when_it_is_asked_for() {
+        val c = keeping(); assertTrue(c.guide(small(0))); assertEquals(listOf("News"), day(c, 0, now - 86_400, now + 3600).map { it.title })
+        assertTrue(c.guide(small(86_400))); assertEquals(listOf("Match", "News"), day(c, 0, now - 86_400, now + 3600).map { it.title })
+        assertTrue(keepsPast(c)); assertFalse(keepsPast(core(true))); assertEquals(2, Card.of(c, 0)!!.days); assertEquals(0, Card.of(c, 1)!!.days)
+    }
+    @Test fun a_programme_that_is_over_plays_as_a_film_of_its_own() {
+        val c = keeping(); val s = Slot(now - 7200, now - 3600, "Match", ""); val own = "http://x/live/1.ts|User-Agent=Me"
+        val i = again(c, 0, s, now, 180, own)!!
+        assertEquals("past:${now - 7200}-${now - 3600}:${c.text(Text.KEY, 0)}", i.key); assertEquals("Match", i.title); assertEquals("One", i.sub); assertFalse(i.live)
+        assertEquals("http://x/live/1.ts?utc=${now - 7200}&lutc=$now|User-Agent=Me", i.url)
+        assertNull(again(c, 0, Slot(now - 3 * 86_400, now - 3 * 86_400 + 60, "Old", ""), now, 180, own)); assertNull(again(c, 1, s, now, 180, "http://x/live/2.ts")); assertNull(again(c, 9, s, now, 180, own))
+        assertNull(OnAir.of(c, i.key, now)) // it is no channel
+    }
 }

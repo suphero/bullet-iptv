@@ -24,7 +24,7 @@ final class Home {
         var arrived: (ListFile.Outcome) -> Void = { _ in }
         fetch = Fetch(list.fetched { arrived($0) })
         renewal = Renewal(Defaults(), vault: Vault(), now: clock, playing: { [unowned self] in session.status.item != nil }, missing: { [unowned self] in list.current == nil }, wait: { [unowned self] in guide.busy }, fetch: fetch.start)
-        let guides = GuideFetch(guideFile)
+        let guides = GuideFetch(guideFile, past: { UserDefaults.standard.bool(forKey: "past") ? Hours.day : 0 })
         guide = Renewal(Defaults(), vault: Vault(), name: "guide-", now: clock, playing: { [unowned self] in session.status.item != nil },
             missing: { [unowned self] in guideFile.current == nil && guide.last > 0 && guide.why.isEmpty }, // tvOS throws files away
             good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }) { [unowned self] a, done in
@@ -34,7 +34,7 @@ final class Home {
         house.onChange = { [unowned self] in stir() }
         book.onNews = { [unowned self] in house.arrivedNow($0) }
         book.onChange = { [unowned self] in tell($0) }
-        book.onGuides = { [unowned self] in ofList = GuideFile.own($0); guide.beat() }
+        book.onGuides = { [unowned self] in UserDefaults.standard.set($1, forKey: "past"); ofList = GuideFile.own($0); guide.beat() } // the past also counts before the list is read again
         renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in guide.beat() } }
         guide.onChange = { [unowned self] in tell(false, settingsOnly: true) }
     }
@@ -64,6 +64,11 @@ final class Home {
             }
             return (items, at)
         }) { [self] items, at in if !items.isEmpty { Watching.show(over: top); session.watch(items, at, from: from) } }
+    }
+    /// A programme of a channel that is over.
+    func again(_ rec: UInt32, _ s: Slot) {
+        let now: Int64 = clock() / 1000, east = TimeZone.current.secondsFromGMT() / 60
+        book.ask({ $0.again(rec, s, now: now, east: east) }) { [self] i in if let i { Watching.show(over: top); session.watch([i], 0, from: nil) } else { say(Said.say("past_is_gone")) } }
     }
     func mine(_ rec: UInt32, _ on: Bool) { book.ask({ c in on ? [c.text(.listKey, rec)] : c.text(.keptKeys, rec).split(separator: "\n").map(String.init) }) { [self] in house.mine($0, on) } }
     func off(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.off($0) } }

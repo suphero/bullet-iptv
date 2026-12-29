@@ -16,8 +16,11 @@ import android.widget.LinearLayout
 import android.widget.FrameLayout
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Card
+import ev.iptv.box.list.Core
 import ev.iptv.box.list.LIVE
+import ev.iptv.box.list.Slot
 import ev.iptv.box.list.Text
+import ev.iptv.box.list.again
 import ev.iptv.box.play.Item
 import ev.iptv.box.ui.Hands
 import ev.iptv.box.ui.Menu
@@ -96,11 +99,17 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
             val all = c.ask(Ask.PLAYS, rec); val keys = c.text(Text.PLAY_KEYS, rec).split('\n'); val names = HashMap<Int, String>()
             val items = (1 until all.size).mapNotNull { n ->
                 val x = Card.of(c, all[n]) ?: return@mapNotNull null
-                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), (b.address(x.urlAt, x.urlLen) ?: return@mapNotNull null) + c.text(Text.HEADERS, x.rec).let { if (it.isEmpty()) "" else "|$it" }, x.kind == LIVE)
+                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), stream(c, x) ?: return@mapNotNull null, x.kind == LIVE)
             }
             items to (all.firstOrNull() ?: 0)
         }) { (items, at) -> if (items.isNotEmpty()) s.remote.watch(items, at.coerceIn(items.indices), if (fromStart) 0 else null) }
     }
+    override fun again(rec: Int, s: Slot) {
+        val b = this.s.book; val now = System.currentTimeMillis(); val east = java.util.TimeZone.getDefault().getOffset(now) / 60_000
+        b.ask({ c -> Card.of(c, rec)?.let { x -> stream(c, x)?.let { again(c, rec, s, now / 1000, east, it) } } }) { if (it == null) stage.toast(Said.say("past_is_gone")) else this.s.remote.watch(listOf(it), 0, null) }
+    }
+    /** An entry's address with its headers. Only inside [Book.ask]. */
+    private fun stream(c: Core, x: Card) = s.book.address(x.urlAt, x.urlLen)?.let { u -> u + c.text(Text.HEADERS, x.rec).let { if (it.isEmpty()) "" else "|$it" } }
     override fun mine(rec: Int, on: Boolean) = s.book.ask({ c -> if (on) listOf(c.text(Text.LIST_KEY, rec)) else c.text(Text.KEPT_KEYS, rec).split('\n').filter { it.isNotEmpty() } }) { s.remote.mine(it, on) }
     override fun off(rec: Int) = s.book.ask({ it.text(Text.KEY, rec) }) { s.remote.off(it) }
     override fun settings(): List<Menu.Row> = setup.rows()

@@ -8,6 +8,8 @@ struct Card {
     let season: Int, number: Int?, episodes, year, pos, dur: Int, done, mine: Bool
     /// The channel's number, 0 without one.
     let channel: Int
+    /// How long a channel's programmes can be watched again.
+    var days = 0
     /// Its name in a row, a channel's number before it.
     var label: String { channel > 0 ? "\(channel)  \(title)" : title }
     var begun: Bool { kind != .live && pos >= 60 && dur > 0 && !done }
@@ -23,8 +25,8 @@ struct OnAir {
 /// The list part written in Blood. Entries cross as their number in the list; a series is meant by one of its episodes. On one thread only.
 final class Core {
     /// Numbered as in tv/lib.blood.
-    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on, numbered, between }
-    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers, aboutIt, day }
+    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on, numbered, between, past }
+    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers, aboutIt, day, pastUrl }
     private let h: UInt64
     private var file: FileHandle?
     private var numbers = [UInt32](repeating: 0, count: 4096), bytes = [UInt8](repeating: 0, count: 4096)
@@ -78,6 +80,14 @@ final class Core {
             return Slot(from: Int64(a[2 * i]), to: Int64(a[2 * i + 1]), title: p.first.map(String.init) ?? "", about: p.count > 1 ? p[1].trimmingCharacters(in: .whitespaces) : "")
         }
     }
+    /// Whether any channel of the list can be watched after the hour: only then the guide keeps the past.
+    var keepsPast: Bool { let a = ask(.count); return a.count > 2 && a[2] != 0 }
+    /// A programme of the channel that is over, to be watched as a film; nil when it is not there any more. `east`: how many minutes the
+    /// clock here is ahead of UTC. The key is that of the phones (phone/app/past.blood).
+    func again(_ rec: UInt32, _ s: Slot, now: Int64, east: Int) -> Item? {
+        guard let x = card(rec), let own = stream(x), !ask(.past, rec, UInt32(s.from), "\(s.to) \(now) \(east) \(own)").isEmpty else { return nil }
+        return Item(key: "past:\(s.from)-\(s.to):" + text(.key, rec), title: s.title, sub: x.title, url: text(.pastUrl), live: false)
+    }
     func ask(_ what: Ask, _ a: UInt32 = 0, _ b: UInt32 = 0, _ text: String = "") -> [UInt32] {
         var t = text
         return t.withUTF8 { s in
@@ -95,7 +105,7 @@ final class Core {
         let a = ask(.about, rec); guard a.count >= 14, let kind = Kind(rawValue: a[0]) else { return nil }
         func range(_ i: Int) -> Range<UInt64> { UInt64(a[i])..<UInt64(a[i]) + UInt64(a[i + 1]) }
         return Card(rec: rec, kind: kind, group: a[1], title: text(.title, rec), own: kind == .show ? text(.episode, rec) : "", url: range(2), logo: range(4),
-                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1, channel: a.count > 14 ? Int(a[14]) : 0)
+                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1, channel: a.count > 14 ? Int(a[14]) : 0, days: a.count > 15 ? Int(a[15]) : 0)
     }
     /// What a player opens: the address, and behind a bar what its server wants to be told (core/extra.blood).
     func stream(_ c: Card) -> String? { address(c.url).map { let h = text(.headers, c.rec); return h.isEmpty ? $0 : $0 + "|" + h } }
