@@ -68,7 +68,8 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
     let x = s.link.state
     let w = s.fit(460.0)
     // The picture gives way first when the screen is low.
-    let art = std.num.clamp<f32>(s.view_h - s.edges.top - s.edges.bottom - BAR_H - 580.0, 0.0, w * 0.5625)
+    let air = s.air_there()
+    let art = std.num.clamp<f32>(s.view_h - s.edges.top - s.edges.bottom - BAR_H - 580.0 - if air.is_some() { AIR_MORE } else { 0.0 }, 0.0, w * 0.5625)
     v.col("remote", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: s.edges.bottom + 12.0 } }) { mut v =>
         v.col("card", ui.Box { w: .Fixed(w), h: .Fill, gap: 6.0 }) { mut v =>
             if x.phase == .Idle {
@@ -106,7 +107,8 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                     v.rect("space", ui.Box {})
                     v.text("end", if x.dur == 0 { "" } else { clock(x.dur) }, quiet)
                 }
-            } else {
+            } else if air is .Some(a) { air_lines(s, mut v, a.0, a.1, w, s.phase_text()) }
+            else {
                 let quiet = v.style(words(15.0, SEMIBOLD, amber()))
                 v.text("live", if s.phase_text().is_empty() { s.say("live") } else { s.phase_text() }, quiet)
             }
@@ -181,6 +183,7 @@ fn State.tracks_open(s: State) -> Option<bool> {
 }
 
 fn State.track_lines(s: State) -> u64 {
+    if s.day_open() is .Some(rec) { return s.day_lines(rec).len() }
     if s.tracks_open() is .Some(audio) { if audio { s.link.state.audio.len() } else { s.link.state.subs.len() + 1 } } else { 0 }
 }
 

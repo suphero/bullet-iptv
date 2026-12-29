@@ -20,7 +20,7 @@ priv fn nameless(s: State) -> u64 {
 
 test "every_button_has_a_name" {
     for page in [Page.Home, Page.Live, Page.Films, Page.Shows, Page.Find, Page.Settings, Page.Device, Page.Film { rec: 1 }, Page.Show { show: 0 },
-        Page.Groups { kind: .Live }, Page.Choose { kind: .Live }, Page.Watch, Page.Remote] {
+        Page.Groups { kind: .Live }, Page.Choose { kind: .Live }, Page.Watch, Page.Remote, Page.Day { rec: 0 }] {
         let widths: Vec<f32> = [390.0, 640.0, 700.0, 1100.0]
         for wide in widths {
             let s = watching(FILM)

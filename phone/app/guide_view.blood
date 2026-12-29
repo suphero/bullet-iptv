@@ -1,0 +1,82 @@
+/// What is on, on the remote control and in the player, and the rest of a channel's day.
+namespace phoneapp
+
+/// What a channel shows now and next. A tap opens the rest of the day. `said`: what the stream does, when that is worth a word.
+fn air_lines(s: State, mut v: ui.View<Msg>, a: Air, rec: u32, w: f32, said: str) {
+    v.col("air", ui.Box { w: .Fixed(w), h: .Hug, gap: 6.0 }) { mut v =>
+        v.on_click(.DayOf { rec })
+        let bold = v.style(words(16.0, SEMIBOLD, ink()))
+        let small = v.style(words(14.0, REGULAR, ink()))
+        let warn = v.style(words(14.0, SEMIBOLD, amber()))
+        if a.title.is_empty() { v.text("live", s.say("live"), warn) }
+        else {
+            v.row("now", ui.Box { h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+                one_line(mut v, "title", a.title, w - TIMES_W - 10.0, 16.0, bold)
+                v.rect("space", ui.Box {})
+                v.text("times", "${s.hour(a.from)} – ${s.hour(a.to)}", small)
+            }
+            progress(mut v, w, (s.day_ms() / 1000 - a.from.to_u64()).to_f32() / std.num.max<u64>(1, (a.to - a.from).to_u64()).to_f32())
+        }
+        if !said.is_empty() { v.text("phase", said, warn) }
+        else if !a.next.is_empty() { one_line(mut v, "next", s.say_with("next_at", [s.hour(a.next_from), a.next.clone()]), w, 14.0, small) }
+    }
+}
+
+/// `19:00 – 20:00` in small letters.
+const TIMES_W: f32 = 96.0
+
+/// How much higher this is than the one word it takes the place of.
+const AIR_MORE: f32 = 44.0
+
+/// What the channel that plays shows now and next, if the guide knows.
+fn State.air_there(s: State) -> Option<(Air, u32)> {
+    if !s.link.state.live { return .None }
+    let .Some(rec) = s.on_tv else { return .None }
+    let .Some(a) = s.on_air(rec) else { return .None }
+    .Some((a, rec))
+}
+
+/// The channel whose day is on the screen.
+fn State.day_open(s: State) -> Option<u32> {
+    if s.nav.page() is .Day { rec } { return .Some(rec) }
+    if s.nav.page() == .Watch && s.own.panel.is_some() { s.own.day } else { .None }
+}
+
+/// Opens it; in the player beside the picture.
+fn State.open_day(mut s: State, rec: u32) {
+    if s.nav.page() == .Watch {
+        s.own.panel = .Some(true)
+        s.own.day = .Some(rec)
+    } else { s.nav.open(.Day { rec }) }
+    s.places.insert(TRACKS, 0.0)
+}
+
+/// What a channel shows from now until midnight here: when it begins, and its title.
+fn State.day_lines(s: State, rec: u32) -> Vec<(u32, str)> {
+    let out: Vec<(u32, str)> = []
+    if s.wall == 0 || rec.to_u64() >= s.cat.count() { return out }
+    let now = (s.day_ms() / 1000).to_i64()
+    let here = now + s.east * 60
+    let midnight = here - here % 86400 + 86400 - s.east * 60
+    for x in s.guide.rest(s.cat, rec, now.to_u64(), midnight.to_u64()) { out.push((x.from, s.guide.title(x))) }
+    out
+}
+
+fn guide_page(s: State, mut v: ui.View<Msg>, rec: u32) {
+    let all = s.day_lines(rec)
+    let w = if s.nav.page() == .Watch { if s.panel_beside() { s.panel_w() } else { s.view_w } } else { s.frame().main.w }
+    let now = s.day_ms() / 1000
+    let at = s.track_window(all.len())
+    v.list("day", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            let on = all[i].0.to_u64() <= now
+            let back = v.style(ui.Style { bg: if on { .Some(raised_more()) } else { .None }, clip_children: true })
+            v.row_ix(i, ui.Box { h: .Fixed(TRACK_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: back }) { mut v =>
+                let time = v.style(words(15.0, SEMIBOLD, if on { amber() } else { muted() }))
+                let name = v.style(words(16.0, if on { SEMIBOLD } else { REGULAR }, ink()))
+                v.text_box("time", s.hour(all[i].0), .Fixed(48.0), .Hug, time)
+                v.text_box("title", lines_of(all[i].1, w - 2.0 * SIDE - 62.0, 16.0, 2), .Fill, .Hug, name)
+            }
+        }
+    }
+}

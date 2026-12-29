@@ -88,7 +88,8 @@ fn Cast.tv_load(mut c: Cast, f: CastFilm, mut out: Vec<Order>) {
     c.tv.ran_out = false
     c.tv.cut = false
     let can = if c.tv.whole { "DLNA.ORG_OP=01;DLNA.ORG_CI=0" } else { "DLNA.ORG_OP=00;DLNA.ORG_CI=1" }
-    let about = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>${xml_text(f.title)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo=\"http-get:*:$kind:$can;DLNA.ORG_FLAGS=01700000000000000000000000000000\">${xml_text(c.given)}</res></item></DIDL-Lite>"
+    let name = if f.on.is_empty() { f.title.clone() } else { "${f.title} · ${short(f.on, 80)}" }
+    let about = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\"><item id=\"1\" parentID=\"0\" restricted=\"1\"><dc:title>${xml_text(name)}</dc:title><upnp:class>object.item.videoItem</upnp:class><res protocolInfo=\"http-get:*:$kind:$can;DLNA.ORG_FLAGS=01700000000000000000000000000000\">${xml_text(c.given)}</res></item></DIDL-Lite>"
     c.tv_say(mut out, TV_PLAY, "SetAVTransportURI", "<CurrentURI>${xml_text(c.given)}</CurrentURI><CurrentURIMetaData>${xml_text(about)}</CurrentURIMetaData>")
 }
 

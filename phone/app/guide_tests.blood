@@ -215,3 +215,121 @@ test "guide_hour" {
     s.linked(text_event(LINK_WAKE, 0, "$DAY0 330"))
     assert s.hour(1798560000 - 57600) == "05:30"
 }
+
+// On the screens
+
+/// A phone alone at 16:00 UTC on a page, with a guide in which A has something on.
+fn guided(page: Page) -> State {
+    let s = lone("")
+    s.take_guide(small_guide())
+    s.nav.over = [page]
+    s
+}
+
+/// The same while a channel plays: 0 has a programme, 1 has none.
+fn guided_playing(page: Page, rec: u32) -> State {
+    let s = guided(page)
+    s.on_tv = .Some(rec)
+    s.link.state.phase = .Playing
+    s.link.state.live = true
+    s.link.state.title = "A"
+    s.own.show_until = s.now + 4000
+    s
+}
+
+test "guide_in_the_channels_row" {
+    let s = guided(.Live)
+    s.nav.tab = .Live
+    s.nav.over = []
+    let with = names(s)
+    assert with.contains("Haber") && !with.contains("Dizi")
+    s.guide = liste.Guide.none()
+    assert !names(s).contains("Haber")
+}
+
+test "guide_on_the_remote_and_the_player" {
+    for page in [Page.Remote, Page.Watch] {
+        let s = guided_playing(page, 0)
+        let on = names(s)
+        assert on.contains("Haber") && on.contains("19:00") && on.contains("20:00") && on.contains("Dizi") && !on.contains("\n${s.say("live")}, text")
+        let none = names(guided_playing(page, 1))
+        assert !none.contains("Haber") && none.contains("\n${s.say("live")}, text")
+        let film = guided_playing(page, 2)
+        film.link.state.live = false
+        assert !names(film).contains("Haber")
+    }
+}
+
+test "guide_rest_of_the_day" {
+    let s = guided_playing(.Remote, 0)
+    apply(mut s, .DayOf { rec: 0 })
+    assert s.nav.page() == .Day { rec: 0 }
+    let on = names(s)
+    assert on.contains("19:00") && on.contains("Haber") && on.contains("20:00") && on.contains("Dizi")
+    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].1 == "Haber"
+    apply(mut s, .Back)
+    assert s.nav.page() == .Remote
+    // Seven hours east of UTC the day ends when the second one begins.
+    s.east = 420
+    assert s.day_lines(0).len() == 1 && s.day_lines(1).is_empty()
+    s.now += 3600000
+    assert s.day_lines(0).len() == 1 && s.day_lines(0)[0].1 == "Dizi"
+}
+
+test "guide_rest_of_the_day_beside_the_picture" {
+    let s = guided_playing(.Watch, 0)
+    apply(mut s, .DayOf { rec: 0 })
+    assert s.nav.page() == .Watch && s.own.panel.is_some() && names(s).contains("Dizi")
+    apply(mut s, .Panel { of: .Some(true) })
+    assert s.day_open().is_none()
+    apply(mut s, .DayOf { rec: 0 })
+    apply(mut s, .Back)
+    assert s.nav.page() == .Watch && s.own.panel.is_none()
+    apply(mut s, .DayOf { rec: 0 })
+    apply(mut s, .Panel { of: .None })
+    assert s.day_open().is_none() && s.own.panel.is_none()
+}
+
+test "guide_long_titles_end_at_a_letter" {
+    let long = ""
+    for _ in 0..50 { long.push("ğış ") }
+    for page in [Page.Remote, Page.Watch, Page.Day { rec: 0 }] {
+        let s = guided_playing(page, 0)
+        let again = liste.GuideMaker.new(DAY0 / 1000)
+        let _ = again.feed(std.bytes.of_str("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a.tr\"><title>$long</title></programme></tv>"), true)
+        s.take_guide(liste.GuideMaker.finish(move again))
+        assert names(s).contains("19:00")
+    }
+}
+
+test "guide_told_to_a_tv_once" {
+    let s = guided(.Live)
+    let film = s.cast_film("http://p/1", 0)
+    assert film.on.is_empty()
+    s.on_tv = .Some(0)
+    s.link.state.live = true
+    assert s.cast_film("http://p/1", 0).on == "Haber"
+    s.on_tv = .Some(1)
+    assert s.cast_film("http://p/1", 0).on.is_empty()
+}
+
+test "guide_a_usual_title_is_not_cut_in_the_row" {
+    let s = guided(.Live)
+    s.nav.tab = .Live
+    s.nav.over = []
+    s.view_w = 390.0
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a.tr\"><title>Muge Anli ile Tatli Sert</title></programme></tv>"), true)
+    s.take_guide(liste.GuideMaker.finish(move m))
+    assert names(s).contains("Muge Anli ile Tatli Sert")
+}
+
+test "guide_is_asked_for_as_soon_as_the_list_is_open" {
+    // The clock is known before the list is there, as when the app starts.
+    let s = turkish()
+    s.resize(390.0, 700.0)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    assert s.house.guide.job == 0
+    let _ = s.attach(list("#EXTM3U url-tvg=\"http://g/a.xml\"\n#EXTINF:-1 tvg-id=\"a.tr\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n"), 1)
+    assert s.house.guide.job == GUIDE_FETCH
+}

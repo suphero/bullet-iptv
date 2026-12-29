@@ -30,6 +30,8 @@ pub enum Msg {
     GuideAddress
     GuideNow
     GuideForget
+    /// The rest of a channel's day.
+    DayOf { rec: u32 }
     /// Opens the page for choosing a group; Lands shows the lands in it, or its groups again.
     ChooseGroup
     /// What looks like the search field was touched: its page opens and the keyboard with it.
@@ -261,6 +263,8 @@ pub fn State.attach(mut s: State, move cat: liste.Catalog, version: u32) -> Vec<
     s.fill()
     s.seek()
     s.settle()
+    // Only now it is known whether the list names a guide.
+    s.renew_guide()
     s.posters.forget()
 }
 
@@ -516,6 +520,7 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Watch => (TRACKS, .None)
         .Remote => (DEVICE, .None)
         .Tracks { .. } => (TRACKS, .None)
+        .Day { .. } => (TRACKS, .None)
         page => {
             let beside = s.beside().is_some()
             if (is_detail(page) && !beside) || (beside && x >= f.main.x + f.main.w) { (DETAIL, s.detail_row(if beside { y - f.main.y } else { y })) }
@@ -564,7 +569,12 @@ fn State.act(mut s: State, msg: Msg) {
             s.nav.go(page)
             s.edit_row(.None)
         }
-        .Back => { if s.editing.is_some() && s.nav.page() == .Home { s.edit_row(.None) } else { let _ = s.nav.back() } }
+        .Back => {
+            if s.editing.is_some() && s.nav.page() == .Home { s.edit_row(.None) }
+            // What is open beside the picture goes first, not the stream.
+            else if s.nav.page() == .Watch && s.own.panel.is_some() { s.own.panel = .None }
+            else { let _ = s.nav.back() }
+        }
         .Open { rec } => {
             match s.cat.rec(rec).kind {
                 .Film => { s.nav.open(.Film { rec }) }
@@ -614,6 +624,7 @@ fn State.act(mut s: State, msg: Msg) {
         .Wake => { s.own.show_until = if s.controls_shown() && !s.mac { 0 } else { s.now + CONTROLS_MS } }
         .Panel { of } => {
             s.own.panel = of
+            s.own.day = .None
             s.places.insert(TRACKS, 0.0)
         }
         .Unslide => {
@@ -662,6 +673,7 @@ fn State.act(mut s: State, msg: Msg) {
         .GuideAddress => { s.guide_act(msg) }
         .GuideNow => { s.guide_act(msg) }
         .GuideForget => { s.guide_act(msg) }
+        .DayOf { rec } => { s.open_day(rec) }
         .ChooseGroup => { s.choose_open(false) }
         .AskField => { apply(mut s, .Tab { page: .Find }) }
         .TakeOffer => {

@@ -7,7 +7,7 @@ const SIZES_H: f32 = 60.0
 pub struct Area { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
 /// The panel stands beside the picture on a wide screen and below it on an upright one.
-priv fn State.panel_beside(s: State) -> bool { s.view_w > s.view_h }
+fn State.panel_beside(s: State) -> bool { s.view_w > s.view_h }
 
 /// Where the video is. The panel never lies over it.
 fn State.video_area(s: State) -> Area {
@@ -64,12 +64,17 @@ priv fn panel(s: State, mut v: ui.View<Msg>, audio: bool) {
     let top = if s.panel_beside() { s.edges.top } else { 0.0 }
     v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: s.edges.bottom }, style: back }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(PANEL_HEAD), align: .Center, gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-            pill(mut v, 0, s.say("sound"), 76.0, audio, .Panel { of: .Some(true) })
-            pill(mut v, 1, s.say("subtitles"), 100.0, !audio, .Panel { of: .Some(false) })
+            if s.day_open().is_some() {
+                let bold = v.style(words(17.0, SEMIBOLD, ink()))
+                v.text("day", s.say("rest_of_day"), bold)
+            } else {
+                pill(mut v, 0, s.say("sound"), 76.0, audio, .Panel { of: .Some(true) })
+                pill(mut v, 1, s.say("subtitles"), 100.0, !audio, .Panel { of: .Some(false) })
+            }
             v.rect("space", ui.Box {})
             round(s.tongue, mut v, "close", .Close, 24.0, 44.0, .Panel { of: .None })
         }
-        tracks_page(s, mut v, audio)
+        if s.day_open() is .Some(rec) { guide_page(s, mut v, rec) } else { tracks_page(s, mut v, audio) }
     }
 }
 
@@ -118,7 +123,8 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
         }
         let wide = s.view_w - 2.0 * side
         v.col("bottom", ui.Box { h: .Hug, pad: ui.Insets { left: side, top: 24.0, right: side, bottom: s.edges.bottom + 8.0 }, style: down }) { mut v =>
-            if x.live {
+            if s.air_there() is .Some(a) { air_lines(s, mut v, a.0, a.1, wide, "") }
+            else if x.live {
                 let on = v.style(words(15.0, SEMIBOLD, amber()))
                 v.text("live", s.say("live"), on)
             } else {

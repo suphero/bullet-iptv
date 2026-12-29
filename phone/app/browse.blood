@@ -272,7 +272,17 @@ fn channel(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, w: f32) {
             if !image.is_none() { v.image("picture", ui.Size { w: 96.0, h: 60.0 }, image) }
         }
         let name = v.style(words(16.0, SEMIBOLD, ink()))
-        v.text_box("name", s.cat.name(rec).to_owned(), .Fill, .Hug, name)
+        let shows = if s.on_air(rec) is .Some(a) { a.title } else { "" }
+        if shows.is_empty() { v.text_box("name", s.cat.name(rec).to_owned(), .Fill, .Hug, name) }
+        else {
+            // One line for each, so that the row stays as high as the others.
+            let room = w - 96.0 - 48.0 - 2.0 * 14.0
+            v.col("names", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                let quiet = v.style(words(14.0, REGULAR, muted()))
+                one_line(mut v, "name", s.cat.name(rec).to_owned(), room, 16.0, name)
+                one_line(mut v, "on", shows, room, 14.0, quiet)
+            }
+        }
         let on = s.has(rec)
         v.col("list", ui.Box { w: .Fixed(48.0), h: .Fixed(CHANNEL_H), align: .Center, justify: .Center }) { mut v =>
             v.on_click(.Mine { rec })

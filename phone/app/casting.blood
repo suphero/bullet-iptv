@@ -83,7 +83,7 @@ fn State.own_on(mut s: State, at: Option<u64>) {
     }
 }
 
-fn State.close_pages(mut s: State) { s.nav.over.retain { p => p != .Remote && p != .Device && p != .Watch && !(p is .Tracks { .. }) } }
+fn State.close_pages(mut s: State) { s.nav.over.retain { p => p != .Remote && p != .Device && p != .Watch && !(p is .Tracks { .. }) && !(p is .Day { .. }) } }
 
 /// The box plays on; this phone lets go of it.
 fn State.leave_box(mut s: State) {
@@ -91,7 +91,7 @@ fn State.leave_box(mut s: State) {
     s.own.leave = false
     s.own.bring = .None
     s.link.pending.clear()
-    s.nav.over.retain { p => p != .Remote && !(p is .Tracks { .. }) }
+    s.nav.over.retain { p => p != .Remote && !(p is .Tracks { .. }) && !(p is .Day { .. }) }
     s.happen(.Leave)
 }
 
@@ -125,10 +125,14 @@ fn State.cast_fresh(mut s: State) {
     s.cast.ahead = s.house.ahead
 }
 
+fn State.cast_film(s: State, address: str, from: u64) -> CastFilm {
+    let x = s.link.state.clone()
+    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" } }
+}
+
 fn State.cast_open(mut s: State, address: str, from: u64) {
     s.cast_fresh()
-    let x = s.link.state.clone()
-    let film = CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone() }
+    let film = s.cast_film(address, from)
     for o in s.cast.open(s.now, s.own.turn, film) { s.orders.push(o.clone()) }
 }
 

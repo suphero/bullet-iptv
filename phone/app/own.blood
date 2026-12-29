@@ -45,6 +45,8 @@ pub struct Own {
     show_until: u64 = 0
     /// The panel with the languages: sound or subtitles.
     panel: Option<bool> = .None
+    /// The channel whose day the panel shows in place of the tracks.
+    day: Option<u32> = .None
     framed: str = ""
     /// The open stream is on the Chromecast, not on this screen.
     there: bool = false

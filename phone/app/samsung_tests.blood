@@ -314,3 +314,21 @@ test "a_samsung_is_offered_by_its_plain_name_and_gets_no_pictures" {
     apply(mut s, .UseCast { id: "samsung-1" })
     assert s.casting() && s.slides().is_empty() && s.where_now() == "Samsung LED40"
 }
+
+priv fn tv_first(on: str) -> str {
+    let c = Cast.new(CastSpot { id: TV_ID, name: "Samsung LED40" })
+    let f = tv_film(true)
+    f.on = on.clone()
+    let _ = c.open(0, 1, f)
+    let _ = c.on(10, .Connected { gen: c.gen })
+    let _ = tv_said(mut c, 20, "GetVolume", "<CurrentVolume>5</CurrentVolume>")
+    std.text.join(tv_served(mut c, 40), "")
+}
+
+test "a_channels_title_has_its_programme_on_a_samsung" {
+    assert tv_first("Ana \"Haber\"").contains("Jerry&amp;quot; · Ana &amp;quot;Haber&amp;quot;&lt;/dc:title&gt;")
+    assert tv_first("").contains("Jerry&amp;quot;&lt;/dc:title&gt;")
+    let long = ""
+    for _ in 0..50 { long.push("ğış ") }
+    assert tv_first(long).contains("ğış…&lt;/dc:title&gt;")
+}

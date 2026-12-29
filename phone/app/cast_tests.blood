@@ -415,3 +415,11 @@ test "after_another_app_the_tv_is_taken_back_for_the_next_film" {
     let o = cast_told(c.open(61, 2, cast_film()))
     assert c.phase == .Dialing && cast_holds(o, "dial")
 }
+
+test "a_channels_programme_is_the_line_below_its_name" {
+    let f = cast_film()
+    f.sub = "TR"
+    assert f.below() == "TR"
+    f.on = "Haber"
+    assert f.below() == "Haber"
+}

@@ -20,7 +20,18 @@ const CAST_STUCK_MS: u64 = 60000
 
 pub struct CastSpot { pub id: str, pub name: str }
 
-pub struct CastFilm { pub address: str, pub live: bool, pub from: u64, pub title: str, pub sub: str }
+pub struct CastFilm {
+    pub address: str
+    pub live: bool
+    pub from: u64
+    pub title: str
+    pub sub: str
+    /// What the channel shows when it opens. The TV is not told when that changes: it would take a new stream.
+    pub on: str = ""
+}
+
+/// The line below the title.
+fn CastFilm.below(f: CastFilm) -> str { if f.on.is_empty() { f.sub.clone() } else { f.on.clone() } }
 
 @derive(Copy, Eq)
 pub enum CastPhase { Off, Dialing, Asking, Launching, Up, Waiting }
@@ -239,7 +250,7 @@ fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
     let from = c.base
     c.given = if c.worded { "${c.url}m.m3u8" } else { "${c.url}$from.mkv" }
     let goes = c.state.phase != .Paused
-    let names = "\"metadata\":{\"metadataType\":0,\"title\":${std.json.encode<str>(f.title)},\"subtitle\":${std.json.encode<str>(f.sub)}}"
+    let names = "\"metadata\":{\"metadataType\":0,\"title\":${std.json.encode<str>(f.title)},\"subtitle\":${std.json.encode<str>(f.below())}}"
     let room = c.room.clone()
     if c.worded { // this one has all places of the film in it, so its clock is the film's own
         c.base = 0

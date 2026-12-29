@@ -1,7 +1,7 @@
 namespace phoneapp
 
 /// What a screen reader finds on the page, one name a line. `speak` garbles letters outside ASCII.
-priv fn names(s: State) -> str {
+fn names(s: State) -> str {
     let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
     let sh = ui.FakeShell {}
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, nothing_more)
