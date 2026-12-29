@@ -111,6 +111,7 @@ fn State.linked(mut s: State, data: [u8]) {
         s.happen(.Tick)
         s.speak_to_tv()
         if s.cast.phase != .Off { s.cast_on(.Tick) }
+        s.look_on()
         s.own_tick()
     } else if kind == LINK_CONNECTED { s.happen(.Connected { gen }) }
     else if kind == LINK_CLOSED { s.happen(.Closed { gen }) }
@@ -133,6 +134,7 @@ fn State.linked(mut s: State, data: [u8]) {
         s.pin_sleeps()
         s.house_write()
         s.own_sleep()
+        s.look_sleeps()
         s.slides_sleep()
         s.happen(.Sleep)
     }

@@ -312,13 +312,13 @@ test "an_app_opened_again_sees_what_another_phone_plays" {
     assert !g_has(g_out(mut s), "hang") && s.link.state.phase == .Idle
 }
 
-test "a_tv_with_nothing_on_is_left_alone_again" {
+test "a_tv_with_nothing_on_is_only_listened_to" {
     let s = g_again("c1")
     s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
     g_said(mut s, G_OURS)
     g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[]}")
     let o = g_out(mut s)
-    assert g_has(o, "hang") && !g_has(o, "STOP") && s.cast.phase == .Off
+    assert !g_has(o, "hang") && !g_has(o, "STOP") && !g_has(o, "LAUNCH")
     let t = g_again("samsung-1")
     t.linked(text_event(LINK_CAST_UP, t.cast.gen, ""))
     g_tv_is(mut t, "NO_MEDIA_PRESENT", "")
@@ -346,4 +346,116 @@ test "coming_back_does_not_disturb_ones_own_film" {
     let _ = g_out(mut s)
     s.linked(text_event(LINK_WAKE, 0, "1000"))
     assert !g_has(g_out(mut s), "hang") && s.own.there && !s.cast.quiet
+}
+
+// ---- the TV's own remote ends it
+
+/// What a Mi Box says when no Chromecast app runs any more: it leaves `applications` out.
+const G_NONE: str = "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"version\":2,\"volume\":{\"level\":1.0,\"muted\":false}}}"
+
+priv fn g_playing() -> State {
+    let s = g_app()
+    apply(mut s, .UseCast { id: "c1" })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    g_said(mut s, G_OURS)
+    apply(mut s, .Play { rec: 0 })
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://me:5/1/\n600000\n0"))
+    g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":2,\"playerState\":\"PLAYING\",\"currentTime\":5,\"media\":{\"contentId\":\"http://me:5/1/0.mkv\"}}]}")
+    let _ = g_out(mut s)
+    s
+}
+
+test "a_film_ended_with_the_tvs_remote_is_over_here_too" {
+    let s = g_playing()
+    g_said(mut s, G_NONE)
+    let o = g_out(mut s)
+    assert g_has(o, "serve drop") && s.link.state.phase == .Idle && s.cast.phase == .Off
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    // The next one starts the player there anew instead of talking to the one that is gone.
+    apply(mut s, .Play { rec: 1 })
+    let o = g_out(mut s)
+    assert g_has(o, "dial c1") && !g_has(o, "LOAD")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_NONE)
+    assert g_has(g_out(mut s), "LAUNCH")
+}
+
+test "a_guest_sees_that_the_tvs_remote_ended_it" {
+    let s = g_visiting()
+    assert s.guest()
+    g_said(mut s, G_NONE)
+    assert !s.guest() && s.link.state.phase == .Idle
+}
+
+test "what_begins_later_is_seen_and_every_change_of_it" {
+    let s = g_again("c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_NONE)
+    let o = g_out(mut s)
+    assert !g_has(o, "hang") && !g_has(o, "LAUNCH") && s.cast.idle
+    // It listens for as long as the app is in front, and costs one ping every five seconds.
+    for _ in 0..60 {
+        s.now += 1000
+        g_said(mut s, G_NONE)
+        s.linked(text_event(LINK_TICK, 0, ""))
+    }
+    let o = g_out(mut s)
+    assert g_has(o, "PING") && !g_has(o, "hang") && !g_has(o, "dial") && !g_has(o, "LAUNCH")
+    g_said(mut s, G_OURS)
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 0))
+    assert s.guest() && s.link.state.title == "Film 1" && s.strip_shown()
+    g_said(mut s, g_theirs(s, 0, "PLAYING", 0))
+    assert s.guest() && s.link.state.title == "Film 0"
+    g_said(mut s, G_NONE)
+    assert !s.guest() && s.link.state.phase == .Idle && s.cast.idle
+}
+
+test "a_film_goes_to_a_tv_that_was_listened_to" {
+    let s = g_again("c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_NONE)
+    let _ = g_out(mut s)
+    apply(mut s, .Play { rec: 0 })
+    let o = g_out(mut s)
+    assert g_has(o, "serve open") && !g_has(o, "dial") && !s.guest_asks()
+    g_said(mut s, G_NONE)
+    assert g_has(g_out(mut s), "LAUNCH")
+    g_said(mut s, G_OURS)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://me:5/1/\n600000\n0"))
+    assert g_has(g_out(mut s), "LOAD")
+}
+
+test "a_line_that_broke_is_tried_again_but_not_behind_the_screen" {
+    let s = g_again("c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_NONE)
+    s.linked(text_event(LINK_CAST_DOWN, s.cast.gen, ""))
+    let _ = g_out(mut s)
+    s.now += LOOK_AGAIN_MS - 1
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !g_has(g_out(mut s), "dial")
+    s.now += 1
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert g_has(g_out(mut s), "dial c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_NONE)
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    assert g_has(g_out(mut s), "hang")
+    s.now += 60000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !g_has(g_out(mut s), "dial")
+    s.linked(text_event(LINK_WAKE, 0, "1000"))
+    assert g_has(g_out(mut s), "dial c1")
+}
+
+test "a_samsung_is_not_asked_again_and_again" {
+    let s = g_again("samsung-1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_tv_is(mut s, "NO_MEDIA_PRESENT", "")
+    let _ = g_out(mut s)
+    s.now += 60000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !g_has(g_out(mut s), "dial")
 }

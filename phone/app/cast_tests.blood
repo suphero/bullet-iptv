@@ -266,16 +266,19 @@ test "a_chosen_one_gets_ready_but_disturbs_nobody" {
     let _ = d.warm(0)
     let _ = d.on(10, .Connected { gen: 1 })
     let o = cast_said(mut d, 20, RECEIVER, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"applications\":[{\"appId\":\"NETFLIX\",\"sessionId\":\"n\",\"transportId\":\"n\"}]}}")
-    assert !cast_holds(o, "LAUNCH") && cast_holds(o, "hang") && d.phase == .Off
+    assert !cast_holds(o, "LAUNCH") && !cast_holds(o, "hang") && d.idle
 }
 
-test "a_ready_one_that_went_idle_is_dialled_again" {
+test "a_ready_one_that_went_idle_is_started_again" {
     let c = Cast.new(CastSpot { id: "c1", name: "Salon" })
     let _ = c.warm(0)
     let _ = c.on(10, .Connected { gen: 1 })
     let _ = cast_said(mut c, 30, RECEIVER, OURS)
     let _ = cast_said(mut c, 300000, RECEIVER, NOTHING_ON)
-    assert c.phase == .Off && !c.taken && cast_holds(cast_told(c.open(300001, 1, cast_film())), "dial 2 c1")
+    assert c.idle && !c.taken
+    let o = cast_told(c.open(300001, 1, cast_film()))
+    assert !cast_holds(o, "dial") && cast_holds(o, "GET_STATUS") && !c.idle
+    assert cast_holds(cast_said(mut c, 300002, RECEIVER, NOTHING_ON), "LAUNCH")
 }
 
 priv fn words_there() -> Cast {
