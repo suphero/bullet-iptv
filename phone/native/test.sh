@@ -5,7 +5,7 @@ cd "$(dirname "$0")"; out=$(mktemp -d); trap 'rm -rf "$out"' EXIT; B=/opt/homebr
 clips() { cd "$out"; F="ffmpeg -loglevel error -y"
     $F -f lavfi -i testsrc2=s=1280x720:r=25:d=20 -f lavfi -i "sine=440:d=20:r=48000" -c:v libx264 -preset veryfast -b:v 2M -g 50 -bf 3 -c:a aac -ac 2 aac.mkv
     for a in ac3 eac3 mp2; do $F -i aac.mkv -c:v copy -c:a $a $a.mkv & done; wait
-    $F -i aac.mkv -c:v copy -c:a ac3 -ac 6 ac351.mkv & $F -i aac.mkv -c:v copy -c:a ac3 -f mpegts live.ts & $F -i aac.mkv -c:v copy -c:a ac3 ac3.mp4 & $F -i aac.mkv -vn -c copy sound.mkv &
+    $F -i aac.mkv -c:v copy -c:a ac3 -ac 6 ac351.mkv & $F -i aac.mkv -c:v copy -c:a ac3 -f mpegts live.ts & $F -i aac.mkv -c:v copy -c:a ac3 -output_ts_offset 3000 -f mpegts later.ts & $F -i aac.mkv -c:v copy -c:a ac3 ac3.mp4 & $F -i aac.mkv -vn -c copy sound.mkv &
     $F -i aac.mkv -c:v libx265 -preset ultrafast -x265-params log-level=none:keyint=50 -c:a copy hevc.mkv & $F -i aac.mkv -vf scale=624:352 -c:v mpeg4 -bf 2 -b:v 1M -g 60 -c:a mp3 old.avi & $F -i aac.mkv -t 2 -vf scale=3840:2160 -r 50 -c:v libx265 -preset ultrafast -x265-params log-level=none -an huge.mkv &
     { $F -i aac.mkv -vf scale=1280:720,interlace=scan=tff -r 25 -c:v libx264 -preset veryfast -g 50 -flags +ildct+ilme -x264opts tff=1 -c:a mp2 woven.mkv; $F -i woven.mkv -c copy woven.ts; } &
     $F -i aac.mkv -f lavfi -i sine=300:d=34:r=48000 -map 0:v -map 1:a -c:v copy -c:a ac3 longsound.mkv & $F -i aac.mkv -c copy -f matroska -live 1 pipe:1 | cat > notable.mkv &

@@ -19,6 +19,10 @@
 #define LIVE_PIECE 2.0 // a channel's: less waiting at the start
 #define LEAD 0.25      // the picture's order of decoding may run this far ahead of the order of showing
 #define PATIENCE 40.0  // seconds a film waits for a line that is gone
+#define AGAIN_MOST 30.0 // seconds a provider may send once more after a break; more than that is another clock
+#define AGAIN_WAIT 3.0  // so long they may take to arrive
+#define STEADY 20.0     // a channel's line that held for so long was a good one: its next break is a first one again
+static const double BREAKS[] = {0.5, 2, 4, 8}; // seconds before a channel is called again; a provider must not be pestered
 enum { VIDEO_BASE = 90000 };
 
 struct list { AVPacket **p; int n, cap; };
@@ -32,6 +36,7 @@ struct repack {
     AVFormatContext *in, *mux; int v, a; bool copy_sound;
     struct repack_buf head, *to; bool no_room;
     double *starts, end, base; int count, next; bool based;
+    bool line, joining; double from, sound_to, joined; int breaks; // a channel over a network: its line may break, and then the piece that began at `from` is made once more. Sound was given out until `sound_to`
     AVPacket *pending; struct list video, audio; struct sound s; bool recode; struct picture pic; uint8_t *conf; int conf_n; // conf: what the encoder says of itself before the first picture
 };
 
@@ -284,11 +289,25 @@ static bool picture_in(struct repack *r, const AVPacket *p) {
     while (avcodec_receive_frame(r->pic.dec, r->pic.in) >= 0) if (!picture_frame(r)) return false;
     return p || (give(r, r->pic.enc, NULL, picture_out) >= 0 && picture_out(r));
 }
+static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+/// After a break the provider often sends the last seconds once more: they are passed over up to the place where the piece began.
+/// If it goes on later, or counts anew, what comes follows at once: a hole in the times would be a standing picture.
+static bool joined(struct repack *r, const AVPacket *p, double raw) {
+    if (p->stream_index != r->v || !(p->flags & AV_PKT_FLAG_KEY)) return false;
+    const double t = raw - r->shift, near = 0.01;
+    if (t < r->from - near && t > r->from - AGAIN_MOST && clock_now() < r->joined + AGAIN_WAIT) return false;
+    if (fabs(t - r->from) > near) r->shift = raw - r->from;
+    r->shift_before = r->shift; r->latest = r->from; r->joining = false; return true;
+}
 /// A channel may begin to count anew when its provider changes something. What comes after is moved to where it belongs;
 /// for a while picture and sound may still come from both sides of the change.
 static int read_packet(struct repack *r, AVPacket *p) {
-    const int e = av_read_frame(r->in, p); if (e < 0) return e;
-    const double raw = when(r->in, p); if (isnan(raw)) return e;
+    int e; double raw;
+    for (;; av_packet_unref(p)) {
+        if ((e = av_read_frame(r->in, p)) < 0) return e;
+        raw = when(r->in, p); if (r->joining ? !isnan(raw) && joined(r, p, raw) : true) break;
+    }
+    if (isnan(raw)) return e;
     if (r->count) { r->latest = fmax(r->latest, raw); return e; }
     const double most = 5;
     if (r->timed && fabs(raw - r->shift - r->latest) > most && p->stream_index != r->w) {
@@ -356,6 +375,10 @@ static bool flush_piece(struct repack *r, struct repack_buf *out, double *last) 
         if (r->copy_sound) { p->pts = llround((when(r->in, p) - r->base + LEAD) / av_q2d(q)); p->duration = av_rescale_q(p->duration, r->in->streams[r->a]->time_base, q); }
         else av_packet_rescale_ts(p, r->s.enc->time_base, q);
         p->dts = p->pts; p->stream_index = 1; p->pos = -1;
+        if (r->line) { // a new encoder begins a little before its first sound
+            const double t = (double)p->pts * av_q2d(q) - LEAD + r->base; if (t < r->sound_to - 0.012) continue;
+            r->sound_to = t + (double)p->duration * av_q2d(q);
+        }
         if (p->pts >= 0) ok = av_write_frame(r->mux, p) >= 0;
     }
     empty(&r->video); empty(&r->audio);
@@ -432,7 +455,7 @@ static void words_in(struct repack *r, const AVPacket *p, double t) {
 static bool jump(struct repack *r, int i) {
     av_packet_unref(r->pending); empty(&r->video); empty(&r->audio);
     AVStream *v = r->in->streams[r->v];
-    if (av_seek_frame(r->in, r->v, llround(r->starts[i] / av_q2d(v->time_base)), AVSEEK_FLAG_BACKWARD) < 0) return false;
+    if (r->count && av_seek_frame(r->in, r->v, llround(r->starts[i] / av_q2d(v->time_base)), AVSEEK_FLAG_BACKWARD) < 0) return false;
     if ((r->a >= 0 && !r->copy_sound && !sound_open(r)) || (r->recode && !picture_open(r))) return false;
     return mux_open(r, NULL);
 }
@@ -444,9 +467,9 @@ static bool at_the_end(const struct repack *r, double last) {
 }
 /// 1 piece, 0 end, -1 failed (try again), -2 no use trying.
 static int gather(struct repack *r, int i, struct repack_buf *out, double *seconds) {
-    const bool whole = r->count > 0; const double from = whole ? r->starts[i] - 0.01 : 0, to = whole && i + 1 < r->count ? r->starts[i + 1] - 0.01 : INFINITY;
+    const bool whole = r->count > 0; const double from = whole ? r->starts[i] - 0.01 : r->joining ? r->from - 0.01 : 0, heard = r->joining && r->sound_to > -INFINITY ? r->sound_to - 0.04 : from, to = whole && i + 1 < r->count ? r->starts[i + 1] - 0.01 : INFINITY;
     if (!r->in) return -1; // it could not be opened again yet
-    const bool jumped = whole && r->next != i; if (jumped && !jump(r, i)) return -1;
+    const bool jumped = whole ? r->next != i : r->joining; if (jumped && !jump(r, i)) return -1;
     AVPacket *p = av_packet_alloc(); if (!p) return -2;
     double began = NAN; int got = 1; bool cut = false;
     if (r->pending->data) { av_packet_move_ref(p, r->pending); goto have; }
@@ -458,12 +481,12 @@ static int gather(struct repack *r, int i, struct repack_buf *out, double *secon
         if (p->stream_index == r->v) {
             if (isnan(began)) {
                 if (!key || t < from) { av_packet_unref(p); continue; }
-                began = t; if (!r->based) { r->base = t; r->based = true; }
+                began = t; if (r->line) r->from = t; if (!r->based) { r->base = t; r->based = true; }
             } else if (key && (whole ? t >= to : t - began >= LIVE_PIECE)) { av_packet_move_ref(r->pending, p); cut = true; *seconds = t - began; break; }
             else if (jumped && t < began) { av_packet_unref(p); continue; } // leans on pictures that were jumped over
             if (!keep(&r->video, p)) { av_packet_free(&p); return -2; }
         } else {
-            const bool early = whole ? jumped && t < from : !r->based || t < r->base;
+            const bool early = whole || jumped ? jumped && t < heard : !r->based || t < r->base;
             if (!early && !sound_in(r, p)) { av_packet_free(&p); return -2; }
             av_packet_unref(p);
         }
@@ -471,7 +494,7 @@ static int gather(struct repack *r, int i, struct repack_buf *out, double *secon
     av_packet_free(&p); double last;
     if (!cut) {
         if (stopped(r)) return -2;
-        if (got != AVERROR_EOF) return -1;
+        if (got != AVERROR_EOF || r->line) return -1; // a channel has no end, only a line that broke
         if (!r->video.n) return whole ? -1 : 0;
         if (!sound_end(r)) return -2;
     }
@@ -481,14 +504,21 @@ static int gather(struct repack *r, int i, struct repack_buf *out, double *secon
 }
 int repack_piece(struct repack *r, int i, struct repack_buf *out, double *seconds) {
     if (r->count && (i < 0 || i >= r->count)) return 0;
-    struct timespec t; double since = 0;
+    double since = 0;
     for (int k = 0;; k++) {
         out->n = 0; const int g = gather(r, i, out, seconds);
         if (g >= 0) { r->next = i + 1; return g; }
-        r->next = -1; clock_gettime(CLOCK_MONOTONIC, &t); if (!k) since = (double)t.tv_sec; // from when it failed: noticing may take long
-        if (g == -2 || !r->count || (double)t.tv_sec - since > PATIENCE) return -1;
-        for (int w = 0; w < (k < 5 ? 5 * (k + 1) : 25); w++) { if (stopped(r)) return -1; nanosleep(&(struct timespec){0, 100000000}, NULL); }
+        r->next = -1; const double now = clock_now(); if (!k) since = now; // from when it failed: noticing may take long
+        if (g == -2) return -1;
+        double wait = k < 5 ? 0.5 * (k + 1) : 2.5;
+        if (r->line) {
+            if (now > r->joined + STEADY) r->breaks = 0;
+            if (r->breaks == sizeof BREAKS / sizeof *BREAKS) return -1;
+            wait = BREAKS[r->breaks++]; avformat_close_input(&r->in); // most subscriptions allow one line only, and this one is of no use any more
+        } else if (!r->count || now - since > PATIENCE) return -1;
+        for (int w = 0; w < (int)(wait * 10); w++) { if (stopped(r)) return -1; nanosleep(&(struct timespec){0, 100000000}, NULL); }
         if (open_source(r) >= 0 && !same_tracks(r, true)) avformat_close_input(&r->in); // the table of pieces stays as it was
+        r->joining = r->line; r->joined = clock_now();
     }
 }
 
@@ -604,6 +634,7 @@ struct repack *repack_open(const char *url, const char *agent, struct repack_wan
         }
     }
     if (!same_tracks(r, false) || !plan(r) || (r->live = r->live && !r->count, false) || !mux_open(r, &r->head)) goto no;
+    r->line = r->live && !strncmp(r->url, "http", 4); r->joined = clock_now(); r->sound_to = -INFINITY;
     if (r->tv) { as_it_is(r); if (!r->whole) r->w = -1; }
     return r;
 no: strcpy(why, bad); repack_close(r); return NULL;

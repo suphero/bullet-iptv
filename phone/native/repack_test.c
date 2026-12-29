@@ -113,6 +113,47 @@ static void ten_seconds_without_a_line_are_survived(void) {
     char u[64], why[24]; snprintf(u, sizeof u, "http://127.0.0.1:%d/x.mkv", ntohs(a.sin_port)); struct repack *r = repack_open(u, "t", BEST, &no, why); assert(r);
     assert(repack_count(r) >= 4); pieces(r, 0, 1); line.cut = true; struct seen s = pieces(r, 1, 99); assert(line.away > 0 && clock_now() - line.away > 9); assert(s.video >= look(at("ac3.mkv")).video - 101 && s.v1 > 19.5 && s.ordered); repack_close(r); shutdown(line.door, SHUT_RDWR); close(line.door);
 }
+// A channel's provider: every call gets a stretch of a file, in hundredths of it, and then the line breaks. After the last stretch nobody is let in.
+struct stretch { const char *file; int from, to; bool hard; };
+static struct { const struct stretch *s; int n, door; atomic_int calls; } channel;
+static void *channel_provider(void *arg) {
+    for (int c; (c = accept(channel.door, NULL, NULL)) >= 0;) {
+        const int k = atomic_fetch_add(&channel.calls, 1); char q[2048]; recv(c, q, sizeof q, 0); if (k >= channel.n) { close(c); continue; }
+        const struct stretch x = channel.s[k]; FILE *f = fopen(x.file, "rb"); fseek(f, 0, SEEK_END); const long all = ftell(f) / 188; long at = all * x.from / 100; const long to = all * x.to / 100; fseek(f, at * 188, SEEK_SET);
+        dprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n"); char b[188]; for (; at < to && fread(b, 1, 188, f) == 188 && send(c, b, 188, 0) == 188; at++) {}
+        if (x.hard) { usleep(300000); setsockopt(c, SOL_SOCKET, SO_LINGER, &(struct linger){1, 0}, sizeof(struct linger)); }
+        fclose(f); close(c);
+    }
+    return arg;
+}
+static struct repack *open_channel(const struct stretch *s, int n) {
+    signal(SIGPIPE, SIG_IGN); struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; channel.door = socket(AF_INET, SOCK_STREAM, 0); channel.s = s; channel.n = n; channel.calls = 0;
+    assert(!bind(channel.door, (void *)&a, l) && !listen(channel.door, 8) && !getsockname(channel.door, (void *)&a, &l)); pthread_t t; pthread_create(&t, NULL, channel_provider, NULL); pthread_detach(t);
+    char u[64], why[24] = ""; snprintf(u, sizeof u, "http://127.0.0.1:%d/1", ntohs(a.sin_port)); struct repack *r = repack_open(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, true, false}, &no, why); if (!r) { printf("channel: %s\n", why); abort(); } return r;
+}
+static void close_channel(struct repack *r) { repack_close(r); shutdown(channel.door, SHUT_RDWR); close(channel.door); }
+static void a_broken_channel_goes_on_where_it_was(bool hard) { // the provider sends the last seconds once more
+    char f[512]; snprintf(f, sizeof f, "%s", at("live.ts")); const struct stretch s[] = {{f, 0, 45, hard}, {f, 25, 70, hard}, {f, 55, 100, hard}};
+    struct repack *r = open_ok("live.ts"); const struct seen want = pieces(r, 0, 8); repack_close(r); r = open_channel(s, 3); const struct seen is = pieces(r, 0, 8);
+    if (!(is.video == want.video && is.hash == want.hash && is.ordered && is.worst_gap < .1 && fabs(is.v1 - want.v1) < .01 && fabs(is.a1 - want.a1) < .1)) { printf("channel: pictures %d of %d until %.2f of %.2f, sound until %.2f of %.2f, gap %.3f ordered %d\n", is.video, want.video, is.v1, want.v1, is.a1, want.a1, is.worst_gap, is.ordered); abort(); }
+    close_channel(r);
+}
+static void a_channel_leaves_no_hole(const char *second, int from) { // what was missed is missed: what comes next follows at once
+    char f[512], g[512]; snprintf(f, sizeof f, "%s", at("live.ts")); snprintf(g, sizeof g, "%s", at(second)); const struct stretch s[] = {{f, 0, 45, false}, {g, from, 100, false}};
+    struct repack *r = open_channel(s, 2); const struct seen is = pieces(r, 0, 6);
+    if (!(is.ordered && is.worst_gap < .1 && is.video == 300 && fabs(is.v1 - is.v0 - 11.96) < .05 && fabs(is.a1 - is.v1) < .3)) { printf("%s from %d: pictures %d in %.2f, sound until %.2f of %.2f, gap %.3f ordered %d\n", second, from, is.video, is.v1 - is.v0, is.a1, is.v1, is.worst_gap, is.ordered); abort(); }
+    close_channel(r);
+}
+static void a_channel_made_anew_goes_on_too(void) {
+    char f[512]; snprintf(f, sizeof f, "%s", at("woven.ts")); const struct stretch s[] = {{f, 0, 45, false}, {f, 25, 100, false}}; struct repack *r = open_channel(s, 2); const struct seen is = pieces(r, 0, 6);
+    if (!(channel.calls == 2 && is.video_codec == AV_CODEC_ID_H264 && is.ordered && is.worst_gap < .1 && fabs(is.v1 - is.v0 - is.video * (is.v1 - is.v0) / (is.video - 1)) < .1 && is.v1 - is.v0 > 10)) { printf("woven channel: %d calls, pictures %d in %.2f, gap %.3f ordered %d\n", channel.calls, is.video, is.v1 - is.v0, is.worst_gap, is.ordered); abort(); }
+    close_channel(r);
+}
+static void a_channel_that_is_gone_is_given_up(void) { // and its provider is not called again and again
+    char f[512]; snprintf(f, sizeof f, "%s", at("live.ts")); const struct stretch s[] = {{f, 0, 45, false}}; struct repack *r = open_channel(s, 1); const double t = clock_now();
+    int k = 1; for (int i = 0; k == 1; i++) { struct repack_buf b = {0}; double l; k = repack_piece(r, i, &b, &l); free(b.p); assert(i < 9); }
+    const double took = clock_now() - t; const int calls = channel.calls; if (!(k == -1 && took > 10 && took < 20 && calls == 5)) { printf("gone: %d after %.1f s and %d calls\n", k, took, calls); abort(); } close_channel(r);
+}
 static int all_pieces(struct repack *r, double *longest, double *sum) { // how many until the end; -1 when it failed
     int n = 0; *longest = *sum = 0;
     for (;; n++) { struct repack_buf b = {0}; double s = 0; const int k = repack_piece(r, n, &b, &s); free(b.p); if (k <= 0) return k ? -1 : n; *longest = fmax(*longest, s); *sum += s; }
@@ -154,5 +195,6 @@ int main(int c, char **v) {
     mkv_h264_aac_copies_the_picture(); sound_becomes_aac("ac3.mkv"); sound_becomes_aac("eac3.mkv"); sound_becomes_aac("mp2.mkv"); sound_becomes_aac("ac351.mkv"); sound_becomes_aac("ac3.mp4");
     words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_stand_where_they_should(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
     a_channel_comes_piece_by_piece(); stop_ends_a_wait();
-    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 29 ok, at most %ld MB\n", u.ru_maxrss >> 20);
+    a_broken_channel_goes_on_where_it_was(false); a_broken_channel_goes_on_where_it_was(true); a_channel_leaves_no_hole("live.ts", 60); a_channel_leaves_no_hole("later.ts", 45); a_channel_made_anew_goes_on_too(); a_channel_that_is_gone_is_given_up();
+    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 35 ok, at most %ld MB\n", u.ru_maxrss >> 20);
 }
