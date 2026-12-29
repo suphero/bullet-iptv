@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 416] = [
+const WORD_KEYS: [str; 417] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -396,6 +396,7 @@ const WORD_KEYS: [str; 416] = [
     "tv.paired",
     "tv.paired_devices",
     "tv.paused",
+    "tv.preparing",
     "tv.ready",
     "tv.refused",
     "tv.scan",
@@ -422,7 +423,7 @@ const WORD_KEYS: [str; 416] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 416] = [
+const WORDS: [[str; 2]; 417] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -815,6 +816,7 @@ const WORDS: [[str; 2]; 416] = [
     ["{0} is paired", "{0} eşleşti"],
     ["Paired devices", "Eşleşmiş cihazlar"],
     ["Paused · ", "Duraklatıldı · "],
+    ["Preparing… {0}%", "Hazırlanıyor… %{0}"],
     ["Ready. Press OK on the remote, or choose on your phone", "Hazır. Kumandada OK'e bas ya da telefondan seç"],
     ["The stream did not open. It may be in use on another device", "Yayın açılamadı. Başka bir cihazda açık olabilir"],
     ["Scan to pair", "Eşleştirmek için okut"],

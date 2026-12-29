@@ -392,6 +392,7 @@
   "menu.full_screen": "Full Screen",
   "menu.minimize": "Minimize",
   "tv.opening": "Opening…",
+  "tv.preparing": "Preparing… {0}%",
   "tv.waiting": "Waiting…",
   "tv.lost": "Connection lost, trying again…",
   "tv.no_network": "The box has no internet connection",

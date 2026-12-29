@@ -23,8 +23,8 @@ object Words {
         return if (t.name.isEmpty() || t.name == name || t.name == t.lang) name else "$name, ${t.name}"
     }
 
-    /** Null while all is well. */
-    fun trouble(s: Status): String? = when (s.phase) {
+    /** Null while all is well. [prepared] is how much of a large index is here, in percent. */
+    fun trouble(s: Status, prepared: Int? = null): String? = if (prepared != null && (s.phase == Phase.OPENING || s.phase == Phase.WAITING)) Said.say("tv.preparing", "$prepared") else when (s.phase) {
         Phase.OPENING -> Said.say("tv.opening")
         Phase.WAITING -> if (s.why == null) Said.say("tv.waiting") else Said.say("tv.lost")
         Phase.FAILED -> when (s.why) {

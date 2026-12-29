@@ -356,6 +356,7 @@
   "menu.full_screen": "Tam Ekran",
   "menu.minimize": "Küçült",
   "tv.opening": "Açılıyor…",
+  "tv.preparing": "Hazırlanıyor… %{0}",
   "tv.waiting": "Bekleniyor…",
   "tv.lost": "Bağlantı koptu, yeniden deneniyor…",
   "tv.no_network": "Kutunun internet bağlantısı yok",

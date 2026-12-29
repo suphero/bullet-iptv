@@ -30,6 +30,8 @@ class InfoBar(context: Context) : View(context) {
     private var asked = false
     private val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
     private fun hour(s: Long): String { clock.timeZone = java.util.TimeZone.getDefault(); return clock.format(java.util.Date(s * 1000)) }
+    /** How much of a film's index is here, in percent; asked twice a second while the film opens. */
+    var prepared: () -> Int? = { null }
     private var until = 0L
     private var out = false
     /** Told when the bar appears or goes, so that the subtitles make room. */
@@ -49,7 +51,10 @@ class InfoBar(context: Context) : View(context) {
     override fun onDraw(c: Canvas) {
         val i = status.item ?: return
         val left = until - SystemClock.elapsedRealtime()
-        val trouble = Words.trouble(status)
+        val opening = status.phase == Phase.OPENING || status.phase == Phase.WAITING
+        val ready = if (opening) prepared() else null
+        if (opening) postInvalidateDelayed(500)
+        val trouble = Words.trouble(status, ready)
         val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null
         if (on != out) { out = on; post { onShown(on) }; if (on && i.live && !asked) { asked = true; post(onAsk) } }
         if (!on) return
@@ -69,6 +74,11 @@ class InfoBar(context: Context) : View(context) {
             line(c, times, end, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), tw + 1)
             fill.color = 0x55FFFFFF; c.drawRoundRect(x, 960 * u, x + w, 964 * u, 2 * u, 2 * u, fill)
             fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, 960 * u, x + w * ((now - a.from).toFloat() / (a.to - a.from)).coerceIn(0f, 1f), 964 * u, 2 * u, 2 * u, fill)
+        }
+        if (ready != null) {
+            fill.color = 0x55FFFFFF; c.drawRoundRect(x, 985 * u, x + w, 991 * u, 6 * u, 6 * u, fill)
+            fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, 985 * u, x + w * ready / 100, 991 * u, 6 * u, 6 * u, fill)
+            return
         }
         if (i.live || status.dur <= 0 || status.sound) {
             if (!i.live) return
