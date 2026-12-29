@@ -35,7 +35,6 @@ import ev.iptv.box.list.Book
 import ev.iptv.box.list.household
 import ev.iptv.box.list.smallGuide
 import ev.iptv.box.play.Last
-import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Player
 import ev.iptv.box.play.PositionDb
 import ev.iptv.box.play.Positions
@@ -74,7 +73,7 @@ class BoxService : Service() {
         Renewal(kept("renewal.json"), Vault(this, "list-address"), System::currentTimeMillis,
             playing = ::playing, fetch = { url, done -> download.start(url) { why -> main.post { done(why) } } }, wait = { guide.busy }) { desk.tell(); main.post(guide::beat) }
     }
-    private fun playing() = player.status().phase !in setOf(Phase.IDLE, Phase.ENDED, Phase.FAILED)
+    private fun playing() = remote.busy
     /** A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on. */
     private val guideFile by lazy { GuideFile(File(filesDir, "guide")) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000) } finally { c.close() } } }
     val guide: GuideDesk by lazy {

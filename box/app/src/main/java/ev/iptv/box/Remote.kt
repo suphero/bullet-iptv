@@ -99,6 +99,8 @@ class Remote(
     /** During the countdown it means the next episode. */
     private fun go() { if (countdown != null) return step(1); front(); player.resume() }
     fun status() = player.status()
+    /** The connection is in use or will be in a moment, as in the countdown to the next episode: nothing else may be fetched. */
+    val busy get() = countdown != null || player.status().phase !in setOf(Phase.IDLE, Phase.ENDED, Phase.FAILED)
 
     /** What the TV's own pages show may be out of date: favourites, places, hidden groups. */
     var onHouse: () -> Unit = {}
@@ -118,7 +120,7 @@ class Remote(
     fun seek(ms: Long) { if (player.status().item?.live == false) { wind(ms); done {} } }
     /** The next or the previous of the list; at its end only the title shows. */
     fun surf(by: Int) { if (index + by in items.indices) step(by) else if (items.isNotEmpty()) onAct() }
-    fun jump(i: Int) { if (i in items.indices && i != index) step(i - index) }
+    fun jump(i: Int) { if (i in items.indices && i != index) step(i - index, 0) }
     fun choose(sound: Boolean, id: Int) { if (player.status().item != null) { if (sound) player.audio(id) else player.subtitle(id); done {} } }
     fun stop(done: () -> Unit = {}) { calm(); keep(); items = emptyList(); player.stop(done); changed(player.status()) }
 
@@ -179,15 +181,16 @@ class Remote(
         start(from)
     }
 
-    private fun step(by: Int) {
+    /** Through the channels a person presses on and on: only the last one is opened. */
+    private fun step(by: Int, wait: Long = if (items.getOrNull(index + by)?.live == true) SURF_MS else 0) {
         if (index + by !in items.indices) throw No("end")
         calm(); keep()
         index += by
         front()
-        start(null)
+        start(null, wait)
     }
 
-    private fun start(from: Long?) { uncovered(); val i = items[index]; onAct(); player.play(i, from ?: positions.resume(i.key)) }
+    private fun start(from: Long?, wait: Long = 0) { uncovered(); val i = items[index]; onAct(); player.play(i, from ?: positions.resume(i.key), wait) }
 
     private fun wind(to: Long) {
         some()
@@ -209,11 +212,13 @@ class Remote(
     private fun keep() {
         val s = player.status(); val i = s.item ?: return
         if (i.live || s.phase == Phase.OPENING || s.phase == Phase.FAILED || s.phase == Phase.IDLE) return
-        positions.save(i.key, if (s.phase == Phase.ENDED && s.dur > 0) s.dur else s.pos, s.dur)
+        val end = if (s.phase == Phase.ENDED) (if (s.dur > 0) s.dur else s.pos) else null // it is as long as it went when nobody knew its length
+        positions.save(i.key, end ?: s.pos, end ?: s.dur)
         onHouse()
     }
 
     private companion object {
+        const val SURF_MS = 500L
         val LANG = Regex("[a-z]{2,3}(-[A-Za-z]{2,4})?")
         /** A paused film holds the subscription's only connection, and a still picture burns into the TV. */
         const val PARK_MS = 3 * 60_000L

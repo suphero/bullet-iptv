@@ -13,10 +13,10 @@ import org.junit.Test
 
 class RemoteTest {
     private class Fake : Machine {
-        var now = Status(); val did = ArrayList<String>(); var closing: (() -> Unit)? = null; var holdStop = false
+        var now = Status(); val did = ArrayList<String>(); val waits = ArrayList<Long>(); var closing: (() -> Unit)? = null; var holdStop = false
         lateinit var changed: (Status) -> Unit
         fun set(s: Status) { now = s; changed(s) }
-        override fun play(item: Item, from: Long) { did += "play ${item.key} $from"; set(Status(item, Phase.OPENING, pos = from, dur = if (item.live) 0 else HOUR)) }
+        override fun play(item: Item, from: Long, wait: Long) { did += "play ${item.key} $from"; waits += wait; set(Status(item, Phase.OPENING, pos = from, dur = if (item.live) 0 else HOUR)) }
         override fun pause() { did += "pause"; if (now.phase != Phase.ENDED) set(now.copy(phase = Phase.PAUSED)) }
         override fun resume() { did += "resume"; set(now.copy(phase = Phase.PLAYING)) }
         override fun seek(ms: Long) { did += "seek $ms"; now = now.copy(pos = ms) }
@@ -193,6 +193,27 @@ class RemoteTest {
         r.surf(-1); assertEquals(emptyList<String>(), fake.did)
         r.surf(1); assertEquals("play b 0", fake.did.last()); r.surf(1); assertEquals("play b 0", fake.did.last())
         assertEquals(1, r.at); assertEquals(listOf("Ta", "Tb"), r.watching.map { it.title })
+    }
+    /** Pressing on through the channels opens only the last one; its name shows at once. */
+    @Test fun aChannelIsOpenedOnceThePressesStop() {
+        play("a", "b", "c", live = true); assertEquals(listOf(0L), fake.waits)
+        r.surf(1); assertEquals("Tb", r.state().getString("title")); ok(say("""{"t":"next"}""")); ok(say("""{"t":"prev"}"""))
+        assertEquals(listOf(0L, 500L, 500L, 500L), fake.waits)
+        r.jump(2); assertEquals(0L, fake.waits.last())
+    }
+    @Test fun anEpisodeIsOpenedAtOnce() {
+        play("a", "b", "c"); ok(say("""{"t":"next"}""")); r.surf(-1); ended(); pass(10_000); assertEquals(listOf(0L, 0L, 0L, 0L), fake.waits)
+    }
+    /** A list that is due would be begun and stopped again in each gap between two episodes. */
+    @Test fun theGapBeforeTheNextEpisodeCountsAsPlaying() {
+        assertFalse(r.busy); play("a", "b"); assertTrue(r.busy); var told: Boolean? = null; r.onState = { _, _, _ -> told = r.busy }
+        ended(); assertTrue(r.busy); assertEquals(true, told); ok(say("""{"t":"cancel_next"}""")); assertEquals(false, told)
+        play("b"); ended(); assertFalse(r.busy)
+    }
+    @Test fun aFilmOfUnknownLengthThatEndedWasWatched() {
+        play("a"); fake.set(fake.now.copy(phase = Phase.ENDED, pos = 700_000, dur = 0))
+        assertEquals(0, positions.resume("a")); assertTrue(positions.since(0).single().watched)
+        say("""{"t":"stop"}"""); assertEquals(0, positions.resume("a"))
     }
     @Test fun theTvPicksAnEpisode() { play("a", "b", "c"); r.jump(2); assertEquals("play c 0", fake.did.last()); r.jump(9); assertEquals("play c 0", fake.did.last()) }
     @Test fun thePhonesHearWhatTheTvsKeysDid() {

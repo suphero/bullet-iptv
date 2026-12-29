@@ -2,6 +2,7 @@ package ev.iptv.box.play
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -13,12 +14,14 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player.Listener
+import androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
 import androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
@@ -27,8 +30,6 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.SubtitleView
 
@@ -49,29 +50,28 @@ class Player(private val context: Context) : Machine {
     private var subtitles: SubtitleView? = null
     private var ratio = 0f
 
-    private var item: Item? = null
+    @Volatile private var item: Item? = null
     private var phase = Phase.IDLE
     private var why: Why? = null
     private var seen = false // this item had a picture
     private var radio = false // it has none, only sound
     @Volatile private var shown = false // this connection had a picture
     private var chosen = false // languages were set for this item
-    private var attempt = 0
+    @Volatile private var tries = Tries(::now)
     private var parked = false // paused for long: nothing is open
-    private var known = 0L // the length, also while nothing is open
+    @Volatile private var known = 0L // the length, also while nothing is open
     private var resting = false // between two tries: nothing is open
     private var keep = 0L // where to go on after a break
     private var began = 0L
     private var asked = 0L
     @Volatile private var heard = 0L // when data last came
-    private var steadySince = 0L
     private var choices = listOf<Pair<Tracks.Group, Int>>()
 
-    /** Before the first picture a server's "no" is final; later the film goes on from its buffer while Media3 asks again. */
-    private val patience = object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) =
-            if (!shown && info.exception is HttpDataSource.InvalidResponseCodeException) C.TIME_UNSET else super.getRetryDelayMsFor(info)
-    }
+    /**
+     * A film that shows a picture goes on from its buffer while its next try waits. Everything else ends in [failed] and is opened anew:
+     * a channel, or a film without a length, would be asked for again without any wait once its buffer is empty.
+     */
+    private val patience = Patience { e -> if (shown && known > 0 && item?.live == false) tries.next(true, reason(e, true)).also { Log.i("BOX", "load broke wait=$it") } else null }
 
     init {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF) // its log would hold addresses
@@ -90,7 +90,7 @@ class Player(private val context: Context) : Machine {
             override fun onRenderedFirstFrame() {
                 if (item == null || shown) return
                 Log.i("BOX", "play first_ms=${now() - began} again=$seen")
-                seen = true; shown = true; steadySince = now()
+                seen = true; shown = true
                 look()
             }
             override fun onVideoSizeChanged(size: VideoSize) {
@@ -101,7 +101,8 @@ class Player(private val context: Context) : Machine {
             /** A call or an assistant took the sound: the person starts it again, not the system. */
             override fun onPlaybackSuppressionReasonChanged(reason: Int) { if (reason == PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) pause() }
             override fun onPlaybackStateChanged(state: Int) = look()
-            override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) = look()
+            /** Another app took the sound for good, or the TV was unplugged: a channel must not keep its connection then either. */
+            override fun onPlayWhenReadyChanged(ready: Boolean, reason: Int) { if (!ready && reason != PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) pause(); look() }
             override fun onPlayerError(e: PlaybackException) = failed(e)
         })
     }
@@ -116,17 +117,18 @@ class Player(private val context: Context) : Machine {
     /** The screen is gone. */
     fun hide(surface: SurfaceView) { exo.clearVideoSurfaceView(surface); frame = null; subtitles = null }
 
-    override fun play(item: Item, from: Long) {
+    override fun play(item: Item, from: Long, wait: Long) {
         close()
         this.item = item
-        seen = false; radio = false; chosen = false; pickedAudio = null; pickedSub = null; attempt = 0; why = null; choices = emptyList(); ratio = 0f
+        seen = false; radio = false; chosen = false; pickedAudio = null; pickedSub = null; tries = Tries(::now); why = null; choices = emptyList(); ratio = 0f
         keep = if (item.live) 0 else from
-        asked = now()
+        asked = now() + wait
         val p = exo.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
         // Asked for from the start: changing it later interrupts the sound.
         exo.trackSelectionParameters = p.setPreferredAudioLanguages(*listOfNotNull(last?.audio, "tr").distinct().toTypedArray()).build()
         exo.playWhenReady = true
-        open()
+        if (item.live && !exo.playWhenReady) return // the sound was refused, and [pause] parked it
+        if (wait > 0) { resting = true; main.postDelayed(::open, wait) } else open()
         enter(Phase.OPENING)
     }
 
@@ -134,7 +136,7 @@ class Player(private val context: Context) : Machine {
         val i = item ?: return
         exo.pause()
         // Going on starts at what is on air anyway, so the connection is of no use meanwhile.
-        if (i.live && !resting && phase != Phase.FAILED) { park(); enter(Phase.PAUSED) }
+        if (i.live && phase != Phase.FAILED) { cut(); resting = false; parked = true; enter(Phase.PAUSED) }
     }
 
     /** Also the "try again" after a failure or the end. */
@@ -144,7 +146,8 @@ class Player(private val context: Context) : Machine {
         if (phase == Phase.ENDED) exo.seekTo(0)
         if (parked || (i.live && phase == Phase.PAUSED)) {
             exo.playWhenReady = true
-            attempt = 0; asked = now()
+            if (i.live && !exo.playWhenReady) return
+            tries = Tries(::now); asked = now()
             cut(); open()
             return enter(Phase.OPENING)
         }
@@ -186,7 +189,12 @@ class Player(private val context: Context) : Machine {
     private fun open() {
         shown = false; resting = false; parked = false; began = now()
         // An address of a kind that this player does not know throws here.
-        try { exo.setMediaItem(MediaItem.fromUri(item!!.url), keep) } catch (e: RuntimeException) { main.post { broke(Why.UNSUPPORTED) }; return }
+        try {
+            val at = Uri.parse(item!!.url); val m = MediaItem.fromUri(at); val hls = Util.inferContentType(at) == C.CONTENT_TYPE_HLS
+            connection.several = hls
+            // The start of a live HLS list is its oldest piece, not what is on air.
+            if (hls && item!!.live) exo.setMediaItem(m) else exo.setMediaItem(m, keep)
+        } catch (e: RuntimeException) { main.post { broke(Why.UNSUPPORTED) }; return }
         exo.prepare()
         main.postDelayed(watch, STEP)
     }
@@ -211,15 +219,15 @@ class Player(private val context: Context) : Machine {
         val sound = Retry.soundAlone(exo.playbackState == ExoPlayer.STATE_READY, kinds.any { it.type == C.TRACK_TYPE_AUDIO }, kinds.any { it.type == C.TRACK_TYPE_VIDEO })
         if (!shown && sound) {
             Log.i("BOX", "play first_ms=${now() - began} sound only")
-            seen = true; shown = true; radio = true; steadySince = now()
+            seen = true; shown = true; radio = true
         }
         if (!shown && Retry.tooLong(now() - began, now() - maxOf(began, heard))) return broke(if (exo.totalBufferedDuration > 0) Why.UNSUPPORTED else Why.UNAVAILABLE)
         if (exo.playbackState == ExoPlayer.STATE_ENDED) {
-            if (Retry.cutShort(exo.currentPosition, length(), i.live)) return broke(Why.UNAVAILABLE)
+            if (Retry.cutShort(exo.currentPosition, length(), i.live) && (i.live || !tries.over(exo.currentPosition))) return broke(Why.UNAVAILABLE)
             return enter(Phase.ENDED)
         }
         if (shown) keep = if (i.live) 0 else exo.currentPosition
-        if (exo.isPlaying) { if (attempt > 0 && now() - steadySince > STEADY_MS) attempt = 0 } else steadySince = now()
+        tries.plays(exo.isPlaying, heard)
         enter(when {
             !shown && !seen -> Phase.OPENING
             !exo.playWhenReady -> Phase.PAUSED
@@ -229,20 +237,21 @@ class Player(private val context: Context) : Machine {
     }
 
     private fun failed(e: PlaybackException) {
-        if (item == null) return
-        val status = generateSequence(e.cause) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
+        if (item != null) broke(reason(e.cause, e.errorCode in 2000..2999)) // 2xxx is loading
+    }
+
+    private fun reason(e: Throwable?, transfer: Boolean): Why {
+        val status = generateSequence(e) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
         val online = context.getSystemService(ConnectivityManager::class.java).activeNetwork != null
-        // 2xxx is loading
-        broke(Why.of(status, online, e.errorCode in 2000..2999, seen))
+        return Why.of(status, online, transfer, seen)
     }
 
     private fun broke(reason: Why) {
-        val wait = Retry.next(attempt, seen, reason, now() - asked)
-        Log.i("BOX", "broke why=$reason attempt=$attempt wait=$wait")
+        val wait = tries.next(seen, reason, now() - asked)
+        Log.i("BOX", "broke why=$reason attempt=${tries.attempt} wait=$wait")
         cut()
         why = reason
-        if (wait == null) return enter(Phase.FAILED)
-        attempt++
+        if (wait == null) { why = tries.reason(reason); return enter(Phase.FAILED) }
         resting = true
         phase = Phase.WAITING
         main.postDelayed(::open, wait)
@@ -305,6 +314,5 @@ class Player(private val context: Context) : Machine {
 
     private companion object {
         const val STEP = 500L
-        const val STEADY_MS = 10_000L
     }
 }
