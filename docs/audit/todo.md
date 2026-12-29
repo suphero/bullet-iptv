@@ -52,7 +52,10 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 | C6 | Done: `phone/native/tries.c` for iPhone, Mac and Apple TV. A stream that never showed a picture gets no second call there; the box makes one |
 | C8 | Looked at and left: what the two shells share is about 45 straight lines each. In C it would need JSON and calls back through JNI, and be longer |
 | C9 | The unused text is gone. Used by nothing and still there: `stores/foreground-service.mp4` and the tools named below; some are run by hand |
-| C3, C4, C5, C7 | The owner decides; not begun |
+| C3 | Done: only the changed host files are in the repository (about 6,000 lines); `tools/host.py` copies the other 41 from the packages that `package.lock` names by hash, before every build. `vulkan_android_test.c` is gone. With a new toolkit version, compare the changed files with the new originals by hand |
+| C4 | Decided on 2026-12-30: casting to the Samsung TV and the slides on an idle Chromecast stay, the owner uses both. `repack.c` is not split |
+| C5 | Decided on 2026-12-30: not frozen. There is still no device |
+| C7 | After the trials on devices |
 
 ### To be tried on a device
 

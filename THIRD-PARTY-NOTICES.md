@@ -6,7 +6,7 @@ Bullet IPTV itself is under the GNU General Public License, version 3 (see [LICE
 
 | Part | Where | Licence |
 |---|---|---|
-| Blood UI host code, copied from [Blood](https://github.com/anomalyco/blood) 0.0.23 and changed in places | `phone/ios/host/`, `phone/droid/android/host/` | MIT, text below |
+| Blood UI host code, from [Blood](https://github.com/anomalyco/blood) 0.0.23: the files changed here are in the repository, the others are copied from its packages when building (`tools/host.py`) | `phone/ios/host/`, `phone/droid/`, `phone/android/app/src/main/java/org/bloodlang/` | MIT, text below |
 | Bricolage Grotesque | `phone/assets/fonts/` | SIL Open Font License 1.1, `BricolageGrotesque-OFL.txt` |
 | Hanken Grotesk | `phone/assets/fonts/` | SIL Open Font License 1.1, `HankenGrotesk-OFL.txt` |
 | Gradle wrapper | `box/gradle/wrapper/`, `phone/android/gradle/wrapper/` | Apache License 2.0 |
