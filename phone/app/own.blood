@@ -8,6 +8,10 @@ const PARK_MS: u64 = 180000
 const BRING_MS: u64 = 8000
 const CONTROLS_MS: u64 = 4000
 const CHECK_MS: u64 = 5000
+/// A stream that was told to close and never said so counts as closed after this, or nothing would ever open again.
+pub const CLOSE_MS: u64 = 15000
+/// Channels passed on the way to another one are not opened: each would be a connection to the provider.
+const PASSING_MS: u64 = 500
 
 /// A stream has the connection to the provider in these.
 fn streams(p: PlayPhase) -> bool { p == .Opening || p == .Playing || p == .Waiting || p == .Paused }
@@ -27,6 +31,10 @@ pub struct Own {
     index: u64 = 0
     /// Opened as soon as the stream before it is closed.
     then: Option<Want> = .None
+    /// But not before this.
+    then_at: u64 = 0
+    /// Since when it is closing.
+    pub closing_at: u64 = 0
     /// Connects to the box as soon as the stream here is closed, and plays there what was `taken` along.
     leave: bool = false
     /// What comes from the TV once it has stopped there.
@@ -92,6 +100,7 @@ fn State.own_start(mut s: State, from: Option<u64>) {
     let knowing = s.guest()
     s.own_shows(rec, at)
     s.own.then = .Some(Want { rec, from: .Some(at) })
+    s.own.then_at = 0
     s.own.parked = false
     s.own.failed = false
     s.own.over = false
@@ -117,6 +126,7 @@ fn State.own_shows(mut s: State, rec: u32, at: u64) {
 priv fn State.own_shut(mut s: State) {
     if s.own.stage != .Open { return }
     s.own.stage = .Closing
+    s.own.closing_at = s.now
     s.own_say("close", "")
 }
 
@@ -139,7 +149,7 @@ fn State.own_say(mut s: State, what: str, more: str) {
 }
 
 /// What may be opened now.
-fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.own.look.is_none() && s.house.list.job != LIST_FETCH && s.house.guide.job != GUIDE_FETCH { s.own.then } else { .None } }
+fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.now >= s.own.then_at && s.own.look.is_none() && s.house.list.job != LIST_FETCH && s.house.guide.job != GUIDE_FETCH { s.own.then } else { .None } }
 
 /// The order to open it. Empty when it goes to a Chromecast.
 fn State.own_open(mut s: State, w: Want, address: str) -> str {
@@ -188,11 +198,16 @@ fn State.own_step(mut s: State, by: i64) {
     let at = s.own.index.to_i64() + by
     if at < 0 || at >= s.own.items.len().to_i64() {
         s.link.state.countdown = 0
-        s.toast("there_are_no_more_episodes")
+        s.toast(if s.link.state.live { "there_are_no_more_channels" } else { "there_are_no_more_episodes" })
         return
     }
     s.own.index = at.to_u64()
     s.own_start(.None)
+    // The person may only be passing by on the way to another channel.
+    if s.link.state.live && s.own.then.is_some() {
+        s.own.then_at = s.now + PASSING_MS
+        s.orders.push(.Later { ms: PASSING_MS.to_u32() + 20 })
+    }
 }
 
 /// News from the shell's player.
@@ -276,6 +291,7 @@ fn State.own_tick(mut s: State) {
         else if s.now >= c.at + CHECK_MS { s.check_failed() }
         else { s.toast("checking_the_mi_box") }
     }
+    if s.own.stage == .Closing && s.now >= s.own.closing_at + CLOSE_MS { s.own_told(s.own.turn, .None) }
     if s.on_box() { return }
     s.looked()
     if s.link.state.countdown > 0 {
@@ -290,7 +306,16 @@ fn State.own_tick(mut s: State) {
 
 /// The app left the screen: nobody sees the picture, and a sleeping app could not let go of the stream later.
 fn State.own_sleep(mut s: State) {
-    if s.far() || s.own.stage != .Open { return }
+    if s.far() { return }
+    // What only waits to open must not open where nobody sees it.
+    if s.own.then.is_some() {
+        s.own.then = .None
+        s.own.parked = true
+        s.own.paused_at = s.now
+        s.link.state.phase = .Paused
+        return
+    }
+    if s.own.stage != .Open { return }
     let p = s.link.state.phase
     if !streams(p) || s.own.parked { return }
     if p != .Paused {

@@ -99,7 +99,7 @@ priv fn mark_of(urls: Vec<str>) -> u64 {
 fn State.renew_guide(mut s: State) {
     let g = s.house.guide.clone()
     let phase = s.link.state.phase
-    let moving = phase == .Opening || phase == .Playing || phase == .Waiting
+    let moving = phase == .Opening || phase == .Playing || phase == .Waiting || s.own.stage == .Closing
     if g.job == GUIDE_FETCH && moving && !g.stopping {
         s.house.guide.stopping = true
         s.list_order(GUIDE_STOP, "")
@@ -118,7 +118,7 @@ fn State.renew_guide(mut s: State) {
     let own = s.cat.guide_urls()
     if own.is_empty() && !g.has_url { return }
     let of = if own.is_empty() { g.of } else { mark_of(own) }
-    if !g.wanted && of == g.of && !((g.halted || s.long_since(g.last, GUIDE_EVERY_MS)) && s.long_since(g.tried, HOUR_MS)) { return }
+    if !g.wanted && of == g.of && !((g.halted && !s.tv_on || s.renew_due(g.last, GUIDE_EVERY_MS)) && s.long_since(g.tried, HOUR_MS)) { return }
     s.house.guide.job = GUIDE_FETCH
     s.house.guide.wanted = false
     s.house.guide.halted = false

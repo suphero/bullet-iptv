@@ -361,3 +361,23 @@ test "guide_is_asked_for_as_soon_as_the_list_is_open" {
     s.linked(text_event(LINK_OPEN, 0, ""))
     assert s.house.guide.job == GUIDE_FETCH
 }
+
+test "guide_day_stays_with_its_channel_in_a_new_list" {
+    let before = "#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let after = "#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Sifir\nhttp://h/live/u/p/0.ts\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let s = ready()
+    let _ = s.attach(list(before), 2)
+    apply(mut s, .DayOf { rec: 1 })
+    let _ = s.attach(list(after), 3)
+    assert s.day_open() is .Some(rec) && s.cat.name(rec) == "Iki"
+    // Beside the picture as well.
+    let t = ready()
+    let _ = t.attach(list(before), 2)
+    apply(mut t, .Play { rec: 1 })
+    apply(mut t, .DayOf { rec: 1 })
+    let _ = t.attach(list(after), 3)
+    assert t.day_open() is .Some(at) && t.cat.name(at) == "Iki"
+    // A channel that is gone takes its page along.
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n"), 4)
+    assert s.day_open().is_none()
+}

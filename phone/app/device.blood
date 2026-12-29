@@ -171,6 +171,7 @@ fn order_wire(o: Order) -> (u32, u32, Vec<u8>) {
         .CastHangUp { gen } => (14, gen, [])
         .Serve { turn, body } => (15, turn, std.bytes.of_str(body))
         .CastFind => (16, 0, [])
+        .Later { ms } => (20, ms, [])
         .Share { body } => (17, 0, std.bytes.of_str(body))
         .Slide { n, body } => (19, n, std.bytes.of_str(body))
         .Speak { code } => (18, 0, std.bytes.of_str(code))

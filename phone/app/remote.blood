@@ -220,19 +220,19 @@ fn State.hear_replies(mut s: State) {
         let why = all[i].why.clone()
         if why == "lost" { s.toast("the_command_did_not_reach_the_mi") }
         else if why == "unknown" || why == "bad" { s.toast("the_mi_box_does_not_know_this") }
-        else if why == "end" { s.toast("there_are_no_more_episodes") }
+        else if why == "end" { s.toast(if s.link.state.live { "there_are_no_more_channels" } else { "there_are_no_more_episodes" }) }
         else if why == "full" { s.toast("the_mi_box_is_full_delete_an") }
     }
 }
 
 /// Finds the entry the box plays, when that changed.
 /// What plays or was chosen, by its key: a new list has other row numbers.
-struct Played { want: str, items: Vec<liste.Key>, index: u64, taken: str, bring: str, then: str }
+struct Played { want: str, items: Vec<liste.Key>, index: u64, taken: str, bring: str, then: str, day: str }
 
 priv fn State.mark(s: State, w: Option<Want>) -> str { if w is .Some(x) { key_text(s.cat.key(x.rec)) } else { "" } }
 
 fn State.remember_played(s: State) -> Played {
-    Played { want: s.mark(s.want), items: s.cat.keys(s.own.items), index: s.own.index, taken: s.mark(s.own.taken), bring: s.mark(s.own.bring), then: s.mark(s.own.then) }
+    Played { want: s.mark(s.want), items: s.cat.keys(s.own.items), index: s.own.index, taken: s.mark(s.own.taken), bring: s.mark(s.own.bring), then: s.mark(s.own.then), day: if s.own.day is .Some(rec) { key_text(s.cat.key(rec)) } else { "" } }
 }
 
 priv fn State.found_again(s: State, w: Option<Want>, key: str) -> Option<Want> {
@@ -247,6 +247,7 @@ fn State.find_played(mut s: State, was: Played) {
     s.own.bring = s.found_again(s.own.bring, was.bring)
     let waited = s.own.then.is_some()
     s.own.then = s.found_again(s.own.then, was.then)
+    if s.own.day.is_some() { s.own.day = entry_of(s.cat, was.day) }
     let all = s.cat.find_all(was.items)
     let items: Vec<u32> = []
     let index: Option<u64> = .None

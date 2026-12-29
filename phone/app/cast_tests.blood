@@ -338,13 +338,15 @@ test "the_size_of_the_words_changes_at_once" {
 test "a_broken_line_is_opened_anew_where_it_was" {
     let c = playing_there()
     let _ = cast_said(mut c, 60, MEDIA, status_of("PLAYING", 90.0))
-    let o = cast_told(c.on(61, .Broke { turn: 1, why: "unreachable" }))
-    assert cast_holds(o, "serve 1 open\nhttp://p/1.mkv") && cast_last(mut c).phase == .Waiting
-    let again = cast_told(c.on(62, .Served { turn: 1, url: "http://192.168.0.11:5/x/4/", length: 600250, worded: false, audio: [], subs: [] }))
+    // The provider is never dialled again without a wait.
+    assert !cast_holds(cast_told(c.on(61, .Broke { turn: 1, why: "unreachable" })), "open") && cast_last(mut c).phase == .Waiting
+    assert cast_holds(cast_told(c.on(1061, .Tick)), "serve 1 open\nhttp://p/1.mkv")
+    let again = cast_told(c.on(1062, .Served { turn: 1, url: "http://192.168.0.11:5/x/4/", length: 600250, worded: false, audio: [], subs: [] }))
     assert cast_holds(again, "/x/4/90000.mkv")
-    let o2 = cast_told(c.on(63, .Broke { turn: 1, why: "unreachable" }))
+    let o2 = cast_told(c.on(1063, .Broke { turn: 1, why: "unreachable" }))
     assert !cast_holds(o2, "open") && cast_last(mut c).phase == .Waiting
-    assert cast_holds(cast_told(c.on(2100, .Tick)), "serve 1 open")
+    assert !cast_holds(cast_told(c.on(3000, .Tick)), "open")
+    assert cast_holds(cast_told(c.on(3100, .Tick)), "serve 1 open")
 }
 
 test "a_channel_that_stops_is_opened_anew" {
@@ -360,7 +362,9 @@ test "a_channel_that_stops_is_opened_anew" {
     let _ = cast_said(mut c, 50, MEDIA, status_from("PLAYING", 5.0, 7, 0))
     let ended = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":0}]}"
     let o = cast_said(mut c, 60, MEDIA, ended)
-    assert cast_holds(o, "serve 1 open") && !cast_holds(o, "LOAD")
+    assert !cast_holds(o, "serve 1 open") && !cast_holds(o, "LOAD")
+    let later = cast_told(c.on(1060, .Tick))
+    assert cast_holds(later, "serve 1 open") && !cast_holds(later, "LOAD")
 }
 
 test "a_failure_lets_the_provider_go" {

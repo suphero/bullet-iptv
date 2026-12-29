@@ -221,7 +221,7 @@ test "watching_on_this_phone_stops_the_download" {
     assert jobs(s).len() == 3 && s.house.list.why.is_empty()
     s.link.state.phase = .Idle
     s.linked(text_event(LINK_TICK, 0, ""))
-    assert jobs(s).len() == 4
+    assert jobs(s).len() == 3 // not after every stream, see a_download_stopped_for_a_stream_waits_the_usual_hour
 }
 
 test "the_file_may_be_read_after_the_list" {
@@ -241,4 +241,53 @@ test "a_phone_without_any_list_gets_the_boxs" {
     t.status = .Missing
     from_box(mut t, "{\"t\":\"list_info\",\"version\":0,\"size\":0,\"sha\":\"\",\"count\":0,\"every\":24,\"last\":0}")
     assert jobs(t).is_empty()
+}
+
+test "a_download_stopped_for_a_stream_waits_the_usual_hour" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    listed(mut s, "address\nhttp://h/a")
+    for i in 0..3u64 {
+        s.link.state.phase = .Playing
+        s.linked(text_event(LINK_TICK, 0, ""))
+        if i == 0 { listed(mut s, "done\n3\nstopped") }
+        s.link.state.phase = .Idle
+        s.now += 60000
+        s.linked(text_event(LINK_TICK, 0, ""))
+    }
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_STOP]
+    s.now += 3600000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_STOP, LIST_FETCH]
+}
+
+test "no_download_begins_while_a_stream_still_closes" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    s.own.stage = .Closing
+    s.own.closing_at = s.now
+    listed(mut s, "address\nhttp://h/a")
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS]
+    s.own.stage = .Shut
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH]
+}
+
+test "a_phone_that_left_a_playing_tv_leaves_the_provider_alone_for_a_day" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "sha\naaa")
+    listed(mut s, "address\nhttp://h/a")
+    listed(mut s, "done\n3\n")
+    s.tv_on = true
+    s.now += 25 * HOUR_MS
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH]
+    // What was last heard of the TV does not hold for ever.
+    s.now += 24 * HOUR_MS
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_FETCH]
 }

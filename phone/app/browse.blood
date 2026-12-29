@@ -108,7 +108,7 @@ fn State.regroup(mut s: State) {
 // Another list numbers everything anew, so what is open is kept by name.
 
 struct Kept { groups: Vec<str>, pages: Vec<KeptPage> }
-enum KeptPage { Film { key: liste.Key }, Show { title: str, year: u32 }, Other { page: Page } }
+enum KeptPage { Film { key: liste.Key }, Day { key: liste.Key }, Show { title: str, year: u32 }, Other { page: Page } }
 
 fn State.remember(s: State) -> Kept {
     let groups: Vec<str> = []
@@ -117,6 +117,7 @@ fn State.remember(s: State) -> Kept {
     for i in 0..s.nav.over.len() {
         match s.nav.over[i] {
             .Film { rec } => pages.push(.Film { key: s.cat.key(rec) })
+            .Day { rec } => pages.push(.Day { key: s.cat.key(rec) })
             .Show { show } => pages.push(.Show { title: s.cat.show(show).title.clone(), year: s.cat.show(show).year })
             other => pages.push(.Other { page: other })
         }
@@ -130,6 +131,7 @@ fn State.find_again(mut s: State, kept: Kept) {
     for i in 0..kept.pages.len() {
         match kept.pages[i] {
             .Film { key } => { if s.cat.find(key) is .Some(rec) { s.nav.over.push(.Film { rec }) } }
+            .Day { key } => { if s.cat.find(key) is .Some(rec) { s.nav.over.push(.Day { rec }) } }
             .Show { title, year } => { if s.cat.find_show(title, year) is .Some(show) { s.nav.over.push(.Show { show }) } }
             .Other { page } => { s.nav.over.push(page) }
         }

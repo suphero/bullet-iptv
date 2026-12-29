@@ -49,6 +49,8 @@ pub struct Renew {
     job: u32 = 0
     stopping: bool = false
     wanted: bool = false
+    /// The last download was stopped for a stream.
+    halted: bool = false
     choosing: bool = false
     hand: bool = false
     /// Not before this, in the time of `State.now`.
@@ -101,6 +103,10 @@ fn State.box_is_up(s: State) -> bool { s.on_box() && s.link.phase == .Up }
 
 fn State.day_ms(s: State) -> u64 { s.wall + s.now }
 
+/// Whether it is time again for something fetched every so often, 0 for never.
+/// The TV this phone left was playing when last heard, and the provider allows one connection: then it may be a day late.
+fn State.renew_due(s: State, last: u64, every: u64) -> bool { every > 0 && s.long_since(last, if s.tv_on { every + 24 * HOUR_MS } else { every }) }
+
 /// Called whenever something changed that could matter to the list or the guide.
 fn State.renew(mut s: State) {
     s.renew_list()
@@ -111,7 +117,8 @@ fn State.renew(mut s: State) {
 priv fn State.renew_list(mut s: State) {
     let r = s.house.list.clone()
     let phase = s.link.state.phase
-    let moving = phase == .Opening || phase == .Playing || phase == .Waiting
+    // A stream that still closes has the connection too.
+    let moving = phase == .Opening || phase == .Playing || phase == .Waiting || s.own.stage == .Closing
     if r.job == LIST_FETCH && moving && !r.stopping {
         s.house.list.stopping = true
         s.list_order(LIST_STOP, "")
@@ -128,12 +135,13 @@ priv fn State.renew_list(mut s: State) {
         else if b.sha != r.useless { LIST_GET }
         else { 0 }
     } else if !r.has_url || moving || phase == .Paused { 0 }
-    else if r.wanted || (r.every > 0 && s.wall > 0 && s.long_since(r.last, r.every * HOUR_MS) && s.long_since(r.tried, HOUR_MS)) { LIST_FETCH }
+    else if r.wanted || (s.wall > 0 && (s.renew_due(r.last, r.every * HOUR_MS) || r.halted && !s.tv_on) && s.long_since(r.tried, HOUR_MS)) { LIST_FETCH }
     else { 0 }
     if what == 0 { return }
     s.house.list.job = what
     if what == LIST_FETCH {
         s.house.list.wanted = false
+        s.house.list.halted = false
         s.house.list.tried = s.day_ms()
         s.house.dirty = true
         s.list_order(what, "")
@@ -219,7 +227,7 @@ priv fn State.list_done(mut s: State, text: str) {
     let why = f[1].clone()
     s.house.list.job = 0
     s.house.list.stopping = false
-    if job == LIST_FETCH && why == "stopped" { s.house.list.wanted = true }
+    if job == LIST_FETCH && why == "stopped" { s.house.list.halted = true } // again after the usual hour, not after every stream
     else if job == LIST_FETCH {
         if why.is_empty() { s.house.list.last = s.day_ms() }
         s.house.list.why = why.clone()

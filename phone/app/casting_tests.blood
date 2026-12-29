@@ -216,3 +216,17 @@ test "the_buttons_outside_the_app_show_a_film_on_the_chromecast" {
     t.linked(text_event(LINK_SERVE, t.own.turn, "dropped"))
     assert t.now_news() == .Some("none")
 }
+
+test "another_tv_may_be_chosen_while_the_one_before_still_closes" {
+    let s = film_on_cast(0)
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c2\nYatak\n192.168.0.17"))
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"PLAYING\",\"currentTime\":595}]}")
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":599}]}")
+    let turn = s.own.turn
+    apply(mut s, .UseCast { id: "c2" })
+    apply(mut s, .Play { rec: 1 })
+    // The line to the provider is still there: nothing opens yet.
+    assert s.own.stage == .Closing && s.own_opening().is_none()
+    s.linked(text_event(LINK_SERVE, turn, "dropped"))
+    assert s.own.stage == .Shut && s.own_opening() is .Some(w) && w.rec == 1
+}

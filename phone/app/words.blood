@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 416] = [
+const WORD_KEYS: [str; 417] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -361,6 +361,7 @@ const WORD_KEYS: [str; 416] = [
     "the_tv_cannot_reach_the_internet_check",
     "the_tv_did_not_answer_the_stream",
     "the_tv_is_playing",
+    "there_are_no_more_channels",
     "there_are_no_more_episodes",
     "there_are_no_streams_in_the_list",
     "there_is_no_list_at_this_address",
@@ -422,7 +423,7 @@ const WORD_KEYS: [str; 416] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 416] = [
+const WORDS: [[str; 2]; 417] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -780,6 +781,7 @@ const WORDS: [[str; 2]; 416] = [
     ["The TV cannot reach the internet. Check the Mi Box's connection, then try again.", "TV internete ulaşamıyor. Mi Box'ın bağlantısına bak, sonra yeniden dene."],
     ["The TV did not answer. The stream was not opened here.", "TV'den cevap gelmedi. Yayın burada açılmadı."],
     ["The TV is playing", "TV'de yayın sürüyor"],
+    ["There are no more channels.", "Başka kanal yok."],
     ["There are no more episodes.", "Başka bölüm yok."],
     ["There are no streams in the list. Choose another file.", "Listede hiç yayın yok. Başka bir dosya seç."],
     ["There is no list at this address.", "Bu adreste liste yok."],

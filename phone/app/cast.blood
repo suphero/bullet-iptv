@@ -569,6 +569,8 @@ fn Cast.resume_there(mut c: Cast, now: u64, broke: bool, mut out: Vec<Order>) ->
     c.loaded = false
     // A channel's line does not come back by itself, nor does one that was given up: the phone opens it anew.
     c.anew = c.state.live || broke
+    // Loading again from this phone costs nothing; the provider is never dialled again without a wait.
+    if c.anew { wait = std.num.max<u64>(wait, 1000) }
     c.retry_at = now + wait
     c.report(.Waiting, "")
     if wait == 0 { c.try_again(mut out) }

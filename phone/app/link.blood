@@ -53,6 +53,8 @@ pub enum Order {
     CastHangUp { gen: u32 }
     /// Looks for them on the network, for as long as the app is in front.
     CastFind
+    /// A tick after so many milliseconds, for what cannot wait for the next second.
+    Later { ms: u32 }
     /// A text for the system's own sheet, where the person says whom to give it.
     Share { body: str }
     /// The language of the shell's own texts, like "en".
