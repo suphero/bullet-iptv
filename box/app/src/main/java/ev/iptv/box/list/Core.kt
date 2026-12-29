@@ -29,7 +29,7 @@ interface Core {
 /** What can be asked, numbered as in tv/lib.blood. */
 object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; const val MINE = 3; const val RECENT = 4; const val ARRIVED = 5; const val SEASONS = 6
     const val EPISODES = 7; const val SEARCH = 8; const val PLAYS = 9; const val ABOUT = 10; const val ALL_GROUPS = 11; const val NEXT_UP = 12; const val GROUP = 13; const val COUNT = 14; const val SHOWCASE = 15
-    /** a = entry, b = Unix seconds: from, to, from, to of what is on and of what follows, 0 where nothing is known. The titles are then [Text.ON] and [Text.NEXT]. */
+    /** a = entry, or its key as the text, b = Unix seconds: from, to, from, to of what is on and of what follows, 0 where nothing is known. The titles are then [Text.ON] and [Text.NEXT]. */
     const val ON = 16 }
 object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
     const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11 }
@@ -90,6 +90,20 @@ private fun pour(from: InputStream, size: Int, feed: (ByteArray, Int, Boolean) -
 fun household(shared: JSONObject, places: List<Entry>, arrived: List<String>): String = JSONObject()
     .put("fav", shared.getJSONArray("fav")).put("recent", shared.getJSONArray("recent")).put("hidden", shared.getJSONArray("hidden")).put("arrived", JSONArray(arrived))
     .put("places", JSONArray(places.map { JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at) })).toString()
+
+/** What a channel shows, in Unix seconds. Without a programme at the moment [title] is empty; without a next one [next] is. */
+class OnAir(val title: String, val from: Long, val to: Long, val next: String, val nextFrom: Long) {
+    /** Whether something else is on by now. */
+    fun over(nowS: Long) = nowS >= if (to > 0) to else nextFrom
+
+    companion object {
+        fun of(core: Core, key: String, nowS: Long): OnAir? {
+            val a = core.ask(Ask.ON, 0, nowS.toInt(), key).map { it.toLong() and 0xFFFFFFFFL }
+            if (a.size < 4 || a[1] == 0L && a[2] == 0L) return null
+            return OnAir(core.text(Text.ON), a[0], a[1], core.text(Text.NEXT), a[2])
+        }
+    }
+}
 
 const val LIVE = 0; const val FILM = 1; const val SHOW = 2
 

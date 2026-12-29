@@ -87,7 +87,7 @@ class BoxService : Service() {
     private val desk: ListDesk by lazy { ListDesk(list, renewal) { server?.broadcast(it); MainActivity.shown?.let { a -> readList(); a.settled() } } }
     private lateinit var shared: Shared
     private lateinit var positions: Positions
-    private val setup by lazy { Setup(this, remote, renewal, list, phones, book) }
+    private val setup by lazy { Setup(this, remote, renewal, guide, list, phones, book) }
     fun setup() = setup
     /** No list and nobody paired: as it came. */
     fun fresh() = !list.there && phones.all().isEmpty()

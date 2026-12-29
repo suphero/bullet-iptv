@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 402] = [
+const WORD_KEYS: [str; 409] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -136,6 +136,12 @@ const WORD_KEYS: [str; 402] = [
     "groups",
     "groups_n",
     "groups_n.one",
+    "guide_address",
+    "guide_from_list",
+    "guide_getting",
+    "guide_help",
+    "guide_none",
+    "guide_not_a_guide",
     "has_only",
     "hide_all",
     "home",
@@ -371,6 +377,7 @@ const WORD_KEYS: [str; 402] = [
     "tv.entries",
     "tv.list_broken",
     "tv.lost",
+    "tv.next_at",
     "tv.next_in",
     "tv.no_link",
     "tv.no_list",
@@ -408,7 +415,7 @@ const WORD_KEYS: [str; 402] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 402] = [
+const WORDS: [[str; 2]; 409] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -541,6 +548,12 @@ const WORDS: [[str; 2]; 402] = [
     ["Groups", "Gruplar"],
     ["{0} groups", "{0} grup"],
     ["{0} group", "{0} grup"],
+    ["Programme guide address", "Yayın akışı adresi"],
+    ["Your list brings its own", "Listenin kendi rehberi kullanılıyor"],
+    ["Getting the guide…", "Yayın akışı alınıyor…"],
+    ["The address of an XMLTV guide. You can enter up to four, separated by spaces.", "Bir XMLTV rehberinin adresi. Boşlukla ayırarak en fazla dört adres girebilirsin."],
+    ["Shows what is on now and next", "Şimdiki ve sıradaki programı gösterir"],
+    ["No programme guide came from an address.", "Bir adresten yayın akışı gelmedi."],
     ["It has only {0} entries", "İçinde yalnızca {0} kayıt var"],
     ["Hide all", "Tümünü gizle"],
     ["Home", "Ana sayfa"],
@@ -776,6 +789,7 @@ const WORDS: [[str; 2]; 402] = [
     ["{0} entries", "{0} kayıt"],
     ["The list could not be read. Refresh it in Settings", "Liste okunamadı. Ayarlar'dan yenile"],
     ["Connection lost, trying again…", "Bağlantı koptu, yeniden deneniyor…"],
+    ["Next {0}  {1}", "Sırada {0}  {1}"],
     ["Next: {0} · {1} s", "Sıradaki: {0} · {1} sn"],
     ["The connection did not open, trying again", "Bağlantı açılamadı, yeniden deneniyor"],
     ["There is no list yet. Add its address in Settings, or pair your phone", "Henüz liste yok. Adresini Ayarlar'dan ekle ya da telefonunu eşleştir"],

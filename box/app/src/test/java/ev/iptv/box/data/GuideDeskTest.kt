@@ -52,6 +52,13 @@ class GuideDeskTest {
         assertEquals("bad", say("""{"t":"guide_urls"}""").getString("why")); assertEquals("", vault.text)
         assertEquals("ok", urls("http://h/1", " https://h/2 ").getString("t")); assertEquals(listOf("http://h/1", "https://h/2"), asked.single())
     }
+    /** Typed with the remote: apart from each other by spaces. */
+    @Test fun enteredOnTheBox() {
+        assertNull(desk.enter(" http://h/1  https://h/2\n")); assertEquals(listOf("http://h/1", "https://h/2"), asked.single()); assertTrue(sent.last().getBoolean("has_url")); assertTrue(desk.hasUrl)
+        for (bad in listOf("", "  ", "h/1", "http://h/1 h/2", (1..5).joinToString(" ") { "http://h/$it" })) assertEquals(bad, "bad", desk.enter(bad))
+        desk.forget(); assertFalse(desk.hasUrl); assertFalse(sent.last().getBoolean("has_url"))
+    }
+    @Test fun givenByAPhoneItCountsOnTheBox() { urls("http://h/a"); assertTrue(desk.hasUrl); assertFalse(desk.ofList); desk.fromList(listOf("http://l/x")); assertTrue(desk.ofList) }
     @Test fun noneForgetsThem() { urls("http://h/a"); end(null); assertEquals("ok", urls().getString("t")); assertFalse(info().getBoolean("has_url")); assertEquals("", vault.text); assertEquals("no_url", say("""{"t":"guide_refresh"}""").getString("why")) }
     @Test fun anAddressNeverComesBack() {
         urls("http://h/get?u=secret&p=word"); end("refused"); desk.fromList(listOf("http://l/secret"))

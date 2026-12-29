@@ -7,6 +7,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import ev.iptv.box.play.Item
+import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Status
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Card
@@ -65,7 +66,8 @@ class MainActivity : Activity() {
             // A new box shows its code first: a phone is the easiest way to give it a list.
             if (s.fresh()) rest() else awake()
         }
-        s.book.onChange = { new -> browser?.refresh(new); if (new) films(s) }; s.book.onTiles = { browser?.tiles() }
+        player.bar.onAsk = ::air
+        s.book.onChange = { new -> browser?.refresh(new); if (new) films(s); air() }; s.book.onTiles = { browser?.tiles() }
         browser?.refresh(true); films(s)
     }
     /** What the waiting screen shows, from the list at hand. */
@@ -82,11 +84,23 @@ class MainActivity : Activity() {
     fun show(s: Status, next: Item?, countdown: Int?) {
         val on = s.item != null
         player.bar.set(s, next, countdown)
+        if (s.item?.key != aired) { aired = s.item?.key; player.bar.air = null; told = false; air() }
+        tellAir()
         fill?.let { if (!on || s.item?.key != of) close() else player.panel.menu = Menu(it(s), player.panel.menu) }
         if (on == playing) return
         playing = on
         if (on) { idle.removeCallbacks(tire); lay() } else awake()
     }
+
+    /** The channel whose programme was asked for, and whether the bar has shown it once its picture was there. */
+    private var aired: String? = null
+    private var told = false
+    private fun air() {
+        val i = hands.status().item ?: return
+        if (i.live) BoxService.now?.book?.onAir(i.key) { if (i.key == aired) { player.bar.air = it; tellAir() } }
+    }
+    /** While a channel opens the bar has other things to say, and it may be gone before the picture comes. */
+    private fun tellAir() { if (!told && player.bar.air != null && hands.status().phase == Phase.PLAYING) { told = true; player.bar.poke() } }
 
     private val hands = object : Keys.Hands {
         private val r get() = BoxService.now?.remote

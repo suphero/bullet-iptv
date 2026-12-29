@@ -77,6 +77,9 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
         }
     }
 
+    /** What the channel with this key shows; null when the guide does not know. */
+    fun onAir(key: String, nowS: Long = System.currentTimeMillis() / 1000, then: (OnAir?) -> Unit) = ask({ OnAir.of(it, key, nowS) }, then)
+
     fun <T> ask(work: (Core) -> T, then: (T) -> Unit) {
         val t = turn
         own.execute {

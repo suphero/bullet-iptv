@@ -1,6 +1,7 @@
 package ev.iptv.box
 
 import android.content.Context
+import ev.iptv.box.data.GuideDesk
 import ev.iptv.box.data.ListFile
 import ev.iptv.box.data.Renewal
 import ev.iptv.box.link.Phones
@@ -11,9 +12,9 @@ import ev.iptv.box.ui.Menu
 import org.json.JSONObject
 
 /** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
-class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val list: ListFile, private val phones: Phones, private val book: Book) {
+class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val guide: GuideDesk, private val list: ListFile, private val phones: Phones, private val book: Book) {
     /** What only the screen can do. */
-    interface Screen { fun pair(); fun askAddress(); fun toast(text: String); fun again() }
+    interface Screen { fun pair(); fun askAddress(); fun askGuide(); fun toast(text: String); fun again() }
     lateinit var screen: Screen
 
     private val open = ArrayList<() -> List<Menu.Row>>()
@@ -42,6 +43,9 @@ class Setup(private val context: Context, private val remote: Remote, private va
         ) + kinds.mapIndexedNotNull { kind, name -> groups[kind]?.takeIf { it.isNotEmpty() }?.let { g ->
             row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } + listOf(
             row(Said.say("list"), if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
+            if (guide.ofList) row(Said.say("guide_address"), Said.say("guide_from_list")) {}
+            else if (!guide.hasUrl) row(Said.say("guide_address"), Said.say("guide_none")) { screen.askGuide() }
+            else row(Said.say("guide_address"), guideLately()) { go(::guideRows) },
             row(Said.say("tv.pair")) { screen.pair() },
             row(Said.say("tv.paired_devices"), "${phones.all().size}") { if (phones.all().isNotEmpty()) go(::devices) },
             row(Said.say("privacy"), "github.com/suphero/bullet-iptv/PRIVACY.md") {}, // a TV has no browser to open it in
@@ -72,14 +76,25 @@ class Setup(private val context: Context, private val remote: Remote, private va
     }
     fun address(text: String) { if (renewal.set(text, renewal.every) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
 
+    private fun guideRows(): List<Menu.Row> = if (!guide.hasUrl || guide.ofList) { back(); rows() } else listOf(
+        row(Said.say("guide_address"), Said.say("saved_and_kept_hidden_tap_to_change")) { screen.askGuide() },
+        row(Said.say("refresh_now"), guideLately()) { if (guide.refresh() != null) screen.toast(Said.say("close_the_stream_first_your_subscription_plays")) },
+        row(if (sure == "guide") Said.say("tap_again_to_remove") else Said.say("forget_the_address")) { twice("guide") { guide.forget() } },
+    )
+    fun guide(text: String) { if (guide.enter(text) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
+
     private fun devices() = phones.all().map { p -> row(p.name, if (sure == p.id) Said.say("tap_again_to_remove") else "") { twice(p.id) { remote.unpair(p.id); if (phones.all().isEmpty()) back() } } }
     /** The first press asks, the second does it. */
     private fun twice(what: String, act: () -> Unit) { if (sure == what) { sure = null; act() } else sure = what }
 
     private fun often(h: Int) = when (h) { 12 -> Said.say("every_12_hours"); 24 -> Said.say("every_day"); 168 -> Said.say("every_week"); else -> Said.say("only_by_hand") }
-    private fun lately(): String {
-        if (renewal.busy) return Said.say("getting_the_list")
-        when (renewal.why) {
+    private fun guideLately() = if (guide.busy) Said.say("guide_getting") else when (guide.why) {
+        "not_a_guide", "not_found", "too_big" -> Said.say("guide_not_a_guide")
+        else -> lately(guide.why, guide.last)
+    }
+    private fun lately() = if (renewal.busy) Said.say("getting_the_list") else lately(renewal.why, renewal.last)
+    private fun lately(why: String, last: Long): String {
+        when (why) {
             "" -> {}
             "refused" -> return Said.say("the_provider_refused_check_the_address")
             "not_found" -> return Said.say("there_is_no_list_at_this_address")
@@ -90,8 +105,8 @@ class Setup(private val context: Context, private val remote: Remote, private va
             "asks" -> return Said.say("this_list_is_much_shorter")
             else -> return Said.say("the_download_was_cut_off_it_will")
         }
-        if (renewal.last == 0L) return Said.say("not_refreshed_yet")
-        val m = ((System.currentTimeMillis() - renewal.last) / 60_000).toInt()
+        if (last == 0L) return Said.say("not_refreshed_yet")
+        val m = ((System.currentTimeMillis() - last) / 60_000).toInt()
         return Said.say("refreshed", if (m < 2) Said.say("just_now") else if (m < 60) Said.count("minutes_ago", m) else if (m < 48 * 60) Said.count("hours_ago", m / 60) else Said.count("days_ago", m / 1440))
     }
 }

@@ -104,10 +104,12 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
 
     override fun pair() = rest()
     override fun again() = stage.again()
-    override fun askAddress() {
+    override fun askAddress() = askFor("list_address", "address_help", setup::address)
+    override fun askGuide() = askFor("guide_address", "guide_help", setup::guide)
+    private fun askFor(title: String, help: String, take: (String) -> Unit) {
         val field = EditText(context).apply { setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; hint = "https://"; imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI }
-        fun save() { if (field.text.isNotBlank()) setup.address(field.text.toString().trim()); again() }
-        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say("list_address")).setMessage(Said.say("address_help")).setView(field)
+        fun save() { if (field.text.isNotBlank()) take(field.text.toString().trim()); again() }
+        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title)).setMessage(Said.say(help)).setView(field)
             .setPositiveButton(Said.say("save")) { _, _ -> save() }.setNegativeButton(Said.say("cancel"), null).create()
         // The keyboard's own key saves as well: with a remote, the way from the keyboard to the button is long.
         field.setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) { save(); asked.dismiss() }; true }

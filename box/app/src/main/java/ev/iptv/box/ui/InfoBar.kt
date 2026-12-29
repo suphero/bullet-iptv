@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.View
+import ev.iptv.box.list.OnAir
 import ev.iptv.box.play.Item
 import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Status
@@ -22,6 +23,13 @@ class InfoBar(context: Context) : View(context) {
     /** Where a jump with the remote would land. */
     var aim: Long? = null
         set(v) { field = v; if (v != null) poke() else invalidate() }
+    /** What the channel shows; [onAsk] is told when it may have changed. */
+    var air: OnAir? = null
+        set(v) { field = v; asked = false; invalidate() }
+    var onAsk: () -> Unit = {}
+    private var asked = false
+    private val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
+    private fun hour(s: Long): String { clock.timeZone = java.util.TimeZone.getDefault(); return clock.format(java.util.Date(s * 1000)) }
     private var until = 0L
     private var out = false
     /** Told when the bar appears or goes, so that the subtitles make room. */
@@ -40,15 +48,31 @@ class InfoBar(context: Context) : View(context) {
         val left = until - SystemClock.elapsedRealtime()
         val trouble = Words.trouble(status)
         val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null
-        if (on != out) { out = on; post { onShown(on) } }
+        if (on != out) { out = on; post { onShown(on) }; if (on && i.live && !asked) { asked = true; post(onAsk) } }
         if (!on) return
+        val now = System.currentTimeMillis() / 1000
+        val a = air?.takeIf { i.live && !it.over(now) }
+        if (a == null && air != null && !asked) { asked = true; post(onAsk) }
         if (left > 0) postInvalidateDelayed(minOf(left, 500))
         val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
         fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height.toFloat(), fill); fill.shader = null
         line(c, i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
         val under = countdown?.let { Said.say("tv.next_in", next?.title ?: "", "$it") } ?: trouble ?: i.sub
-        line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
-        if (i.live || status.dur <= 0 || status.sound) { if (i.live) line(c, Said.say("live"), x, 1000 * u, 28 * u, 0xFFFF6B5E.toInt(), w); return }
+        if (a == null || a.title.isEmpty() || trouble != null || countdown != null) line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
+        else {
+            // The times stay whole however long the title is.
+            val times = "   ${hour(a.from)} – ${hour(a.to)}"; text.textSize = 32 * u; val tw = text.measureText(times)
+            val end = line(c, a.title, x, 940 * u, 32 * u, 0xFFFFFFFF.toInt(), w - tw)
+            line(c, times, end, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), tw + 1)
+            fill.color = 0x55FFFFFF; c.drawRoundRect(x, 960 * u, x + w, 964 * u, 2 * u, 2 * u, fill)
+            fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, 960 * u, x + w * ((now - a.from).toFloat() / (a.to - a.from)).coerceIn(0f, 1f), 964 * u, 2 * u, 2 * u, fill)
+        }
+        if (i.live || status.dur <= 0 || status.sound) {
+            if (!i.live) return
+            val end = line(c, Said.say("live"), x, 1005 * u, 28 * u, 0xFFFF6B5E.toInt(), w)
+            if (a != null && a.next.isNotEmpty()) line(c, Said.say("tv.next_at", hour(a.nextFrom), a.next), end + 28 * u, 1005 * u, 28 * u, 0xFFD0D8DE.toInt(), x + w - end - 28 * u)
+            return
+        }
         val pos = aim ?: status.pos
         val y = 985 * u; val h = (if (aim != null) 12 else 6) * u
         fill.color = 0x55FFFFFF; c.drawRoundRect(x, y, x + w, y + h, h, h, fill)
@@ -57,8 +81,11 @@ class InfoBar(context: Context) : View(context) {
         line(c, "$sign${Words.time(pos)} / ${Words.time(status.dur)}", x, 1032 * u, 28 * u, 0xFFD0D8DE.toInt(), w)
     }
 
-    private fun line(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, w: Float) {
+    /** Returns where the text ends. */
+    private fun line(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, w: Float): Float {
         text.textSize = size; text.color = color
-        c.drawText(TextUtils.ellipsize(s, text, w, TextUtils.TruncateAt.END).toString(), x, y, text)
+        val t = TextUtils.ellipsize(s, text, w, TextUtils.TruncateAt.END).toString()
+        c.drawText(t, x, y, text)
+        return x + text.measureText(t)
     }
 }

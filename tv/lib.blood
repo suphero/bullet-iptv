@@ -310,7 +310,7 @@ pub const NEXT_UP: u32 = 12
 pub const GROUP: u32 = 13
 pub const COUNT: u32 = 14
 pub const SHOWCASE: u32 = 15
-/// Answered by `Tv.on`.
+/// Answered by `Tv.on` for the entry `a`, or the one whose key is given, at the Unix second `b`.
 pub const ON_AIR: u32 = 16
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
@@ -456,6 +456,13 @@ fn Tv.arrivals(t: Tv, old: liste.Catalog) -> str {
     out
 }
 
+/// The entry that a key means, also in a hidden group; NONE without one.
+pub fn Tv.rec_of(t: Tv, key: str) -> u32 {
+    let .Some(k) = read_key(key) else { return liste.NONE }
+    let keys: Vec<liste.Key> = [k]
+    t.cat.find_all(keys)[0] ?? liste.NONE
+}
+
 /// What a channel shows at a moment and after it: from, to, from, to in Unix seconds, 0 where nothing is known.
 pub fn Tv.on(mut t: Tv, rec: u32, now_s: u32) -> Vec<u32> {
     t.now = ""
@@ -505,7 +512,8 @@ pub fn c_house(h: u64, text: [u8]) -> bool {
 @export("tv_ask")
 pub fn c_ask(h: u64, what: u32, a: u32, b: u32, text: [u8], mut out: [u32]) -> u32 {
     let t = std.hot.box_take<Tv>(h)
-    let v = if what == ON_AIR { t.on(a, b) } else { t.ask(what, a, b, std.text.from_utf8_slice(text) catch { _ => "" }) }
+    let s = std.text.from_utf8_slice(text) catch { _ => "" }
+    let v = if what == ON_AIR { t.on(if s.is_empty() { a } else { t.rec_of(s) }, b) } else { t.ask(what, a, b, s) }
     std.hot.box_put<Tv>(h, move t)
     for i in 0..std.num.min<u64>(v.len(), out.len()) { out[i] = v[i] }
     v.len().to_u32()
