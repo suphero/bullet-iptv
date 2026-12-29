@@ -97,7 +97,7 @@ fn State.regroup(mut s: State) {
 // Another list numbers everything anew, so what is open is kept by name.
 
 struct Kept { groups: Vec<str>, pages: Vec<KeptPage> }
-enum KeptPage { Film { key: liste.Key }, Day { key: liste.Key }, Show { title: str, year: u32 }, Other { page: Page } }
+enum KeptPage { Film { key: liste.Key }, Day { key: liste.Key }, Hours { name: str }, Show { title: str, year: u32 }, Other { page: Page } }
 
 fn State.remember(s: State) -> Kept {
     let groups: Vec<str> = []
@@ -107,6 +107,7 @@ fn State.remember(s: State) -> Kept {
         match s.nav.over[i] {
             .Film { rec } => pages.push(.Film { key: s.cat.key(rec) })
             .Day { rec } => pages.push(.Day { key: s.cat.key(rec) })
+            .Hours { group } => pages.push(.Hours { name: s.cat.group(group).name.clone() })
             .Show { show } => pages.push(.Show { title: s.cat.show(show).title.clone(), year: s.cat.show(show).year })
             other => pages.push(.Other { page: other })
         }
@@ -117,10 +118,12 @@ fn State.remember(s: State) -> Kept {
 fn State.find_again(mut s: State, kept: Kept) {
     for k in 0..3u64 { s.chosen[k] = s.cat.find_group(kind_at(k), kept.groups[k]) ?? liste.NONE }
     s.nav.over.clear()
+    s.about = .None
     for i in 0..kept.pages.len() {
         match kept.pages[i] {
             .Film { key } => { if s.cat.find(key) is .Some(rec) { s.nav.over.push(.Film { rec }) } }
             .Day { key } => { if s.cat.find(key) is .Some(rec) { s.nav.over.push(.Day { rec }) } }
+            .Hours { name } => { if s.cat.find_group(.Live, name) is .Some(group) { if !s.hidden.has(group) { s.nav.over.push(.Hours { group }) } } }
             .Show { title, year } => { if s.cat.find_show(title, year) is .Some(show) { s.nav.over.push(.Show { show }) } }
             .Other { page } => { s.nav.over.push(page) }
         }
@@ -237,20 +240,37 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn count_line(s: State, mut v: ui.View<Msg>, kind: liste.Kind, n: u64) {
-    v.row_ix(0, ui.Box { h: .Fixed(COUNT_H), align: .Center, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+    let narrow = s.frame().cols == 1
+    v.row_ix(0, ui.Box { h: .Fixed(COUNT_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
         let quiet = v.style(words(15.0, REGULAR, muted()))
         let what = match kind { .Live => "channels_n", .Film => "films_n", .Episode => "shows_n" }
         let text = if s.visible(kind).is_empty() { s.say("all_groups_are_hidden") } else { s.count(what, n) }
         v.text_box("count", text, .Fill, .Hug, quiet)
-        if s.frame().cols == 1 {
-            v.row("edit", ui.Box { w: .Hug, h: .Fixed(COUNT_H), align: .Center, gap: 7.0 }) { mut v =>
-                v.on_click(.EditGroups { kind })
-                icon(mut v, "eye", .Eye, 20.0, ink())
-                let name = v.style(words(15.0, SEMIBOLD, ink()))
-                v.text("name", s.say("edit_groups"), name)
-            }
-        }
+        let guide = kind == .Live && s.guide_there && n > 0
+        if guide { if s.shown_group(kind) is .Some(group) { count_button(mut v, "guide", .Guide, s.say(if narrow { "guide_short" } else { "tv.guide" }), true, .Hours { group }) } }
+        // On a very narrow screen both names do not fit beside the count.
+        if narrow { count_button(mut v, "edit", .Eye, s.say("edit_groups"), !guide || s.view_w >= 360.0, .EditGroups { kind }) }
     }
+}
+
+priv fn count_button(mut v: ui.View<Msg>, key: str, what: Icon, say: str, named: bool, msg: Msg) {
+    v.row(key, ui.Box { w: if named { .Hug } else { .Fixed(COUNT_H) }, h: .Fixed(COUNT_H), align: .Center, justify: .Center, gap: 7.0 }) { mut v =>
+        v.on_click(msg.clone())
+        icon(mut v, "icon", what, 20.0, ink())
+        let name = v.style(words(15.0, SEMIBOLD, ink()))
+        if named { v.text("name", say, name) } else { name_it(mut v, say) }
+    }
+}
+
+const NUMBER_GAP: f32 = 8.0
+
+/// What the number before a channel's name takes, with the space behind it.
+fn number_w(number: u32, size: f32) -> f32 { if number == 0 { 0.0 } else { "$number".len().to_f32() * size * 0.58 + NUMBER_GAP } }
+
+/// The list's own number of a channel, quieter than the name: a name may begin with digits too.
+fn number_before(mut v: ui.View<Msg>, number: u32, size: f32) {
+    let quiet = v.style(words(size, REGULAR, muted()))
+    v.text("number", "$number", quiet)
 }
 
 fn channel(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, w: f32) {
@@ -264,13 +284,23 @@ fn channel(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, w: f32) {
         }
         let name = v.style(words(16.0, SEMIBOLD, ink()))
         let shows = if s.on_air(rec) is .Some(a) { a.title } else { "" }
-        if shows.is_empty() { v.text_box("name", s.cat.name(rec).to_owned(), .Fill, .Hug, name) }
+        let number = s.cat.number(rec)
+        let before = number_w(number, 16.0)
+        if shows.is_empty() {
+            v.row("title", ui.Box { w: .Fill, h: .Hug, gap: NUMBER_GAP }) { mut v =>
+                if number > 0 { number_before(mut v, number, 16.0) }
+                v.text_box("name", s.cat.name(rec).to_owned(), .Fill, .Hug, name)
+            }
+        }
         else {
             // One line for each, so that the row stays as high as the others.
             let room = w - 96.0 - 48.0 - 2.0 * 14.0
             v.col("names", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
                 let quiet = v.style(words(14.0, REGULAR, muted()))
-                one_line(mut v, "name", s.cat.name(rec).to_owned(), room, 16.0, name)
+                v.row("title", ui.Box { w: .Fill, h: .Hug, gap: NUMBER_GAP }) { mut v =>
+                    if number > 0 { number_before(mut v, number, 16.0) }
+                    one_line(mut v, "name", s.cat.name(rec).to_owned(), room - before, 16.0, name)
+                }
                 one_line(mut v, "on", shows, room, 14.0, quiet)
             }
         }

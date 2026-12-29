@@ -291,7 +291,10 @@ fn State.guide_lines(s: State) -> Vec<Setting> {
 }
 
 /// Takes another guide; what is none leaves the old one in use.
-fn State.take_guide(mut s: State, d: [u8]) { s.guide = liste.Guide.read(d) catch { liste.Stale {} => return } }
+fn State.take_guide(mut s: State, d: [u8]) {
+    s.guide = liste.Guide.read(d) catch { liste.Stale {} => return }
+    s.guide_there = true
+}
 
 /// What a channel shows now and next; none when the guide does not know.
 fn State.on_air(s: State, rec: u32) -> Option<Air> {

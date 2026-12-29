@@ -72,7 +72,7 @@ How sure each item is:
 Tests to run after a change:
 
 ```sh
-blood test phoneapp --timeout 5   # screens and behaviour
+blood test phoneapp --all-reaching --timeout 5   # screens and behaviour
 blood test liste                  # list core
 blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files

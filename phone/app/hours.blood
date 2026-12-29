@@ -1,0 +1,285 @@
+/// The programme guide by time: the channels of one group as rows, and a few hours across. The rows scroll as any list
+/// does; the hours are moved with buttons, from now to the last programme the guide has for the channels in sight.
+namespace phoneapp
+
+const HALF_HOUR: u32 = 1800
+/// How far the guide is asked for more: it never holds that much.
+const FURTHEST_S: u64 = 259200
+const HOURS_HEAD: f32 = 82.0
+const TICKS_H: f32 = 24.0
+const CELL_H: f32 = 60.0
+/// The channel's name stands above its programmes where there is no room for it beside them.
+const ABOVE_H: f32 = 24.0
+/// The least a finger hits.
+const TOUCH: f32 = 44.0
+const CELL_GAP: f32 = 3.0
+/// The least a title is written on.
+const TITLE_W: f32 = 66.0
+
+/// A channel in sight and its programmes from the open hours on, also those that are not on the screen yet.
+struct HoursRow { rec: u32, slots: Vec<liste.Slot> }
+
+/// Where a programme stands in its row, and which one it is.
+@derive(Copy)
+struct Cell { x: f32, w: f32, ix: u64 }
+
+fn State.hours_span(s: State) -> u32 {
+    let n = columns(s.view_w)
+    if n == 1 { 7200 } else if n == 2 { 10800 } else { 14400 }
+}
+
+/// The half hour that runs here now.
+priv fn State.half_hour(s: State) -> u32 {
+    let now = (s.day_ms() / 1000).to_i64()
+    (now - (now + s.east * 60) % HALF_HOUR.to_i64()).to_u32()
+}
+
+/// The hours on the screen, from and to. Never before now, however long the page is open.
+fn State.hours_window(s: State) -> (u32, u32) {
+    let from = std.num.max<u32>(s.hours_from, s.half_hour())
+    (from, from + s.hours_span())
+}
+
+fn State.hours_group(s: State) -> Option<u32> { if s.nav.page() is .Hours { group } { .Some(group) } else { .None } }
+
+/// The width of the names beside the programmes; 0 where they stand above.
+fn State.hours_names(s: State) -> f32 {
+    let n = columns(s.view_w)
+    if n == 1 { 0.0 } else if n == 2 { 140.0 } else { 190.0 }
+}
+
+fn State.hours_row_h(s: State) -> f32 { CELL_H + 8.0 + if s.hours_names() == 0.0 { ABOVE_H } else { 0.0 } }
+
+/// What the programmes have from left to right.
+fn State.hours_w(s: State) -> f32 { std.num.max<f32>(TOUCH, s.view_w - s.edges.left - s.edges.right - 2.0 * SIDE - s.hours_names()) }
+
+fn State.hours_list(s: State, group: u32) -> ui.ListAt {
+    let count = s.cat.items(group).len()
+    if count == 0 { return ui.ListAt.none() }
+    let h = s.hours_row_h()
+    let y = s.y_of(HOURS)
+    let first = std.num.min<u64>((y / h).to_u64(), count - 1)
+    let end = std.num.min<u64>(count, first + (s.room(HOURS) / h).to_u64() + 2)
+    ui.ListAt { first, end, anchor: first, top: first.to_f32() * h - y, sticky: .None, count }
+}
+
+/// Only channels in sight are looked up: a group may hold thousands.
+fn State.hours_rows(s: State) -> Vec<HoursRow> {
+    let out: Vec<HoursRow> = []
+    let .Some(group) = s.hours_group() else { return out }
+    if s.wall == 0 { return out }
+    let from = s.hours_window().0.to_u64()
+    let at = s.hours_list(group)
+    for i in at.first..at.end {
+        let rec = s.cat.items(group)[i]
+        out.push(HoursRow { rec, slots: s.guide.rest(s.cat, rec, from, from + FURTHEST_S) })
+    }
+    out
+}
+
+priv fn more_after(rows: [HoursRow], to: u32) -> bool {
+    for i in 0..rows.len() {
+        let n = rows[i].slots.len()
+        if n > 0 { if rows[i].slots[n - 1].to > to { return true } }
+    }
+    false
+}
+
+/// Whether a channel in sight has something after the hours on the screen.
+fn State.hours_more(s: State) -> bool { more_after(s.hours_rows(), s.hours_window().1) }
+
+fn State.hours_by(mut s: State, by: i64) {
+    let (from, to) = s.hours_window()
+    if by == 0 { s.hours_from = 0 }
+    else if by > 0 { if s.hours_more() { s.hours_from = to } }
+    else { s.hours_from = if from - s.half_hour() > s.hours_span() { from - s.hours_span() } else { 0 } }
+    s.about = .None
+}
+
+fn State.hours_open(mut s: State, group: u32) {
+    s.hours_from = 0
+    s.about = .None
+    s.places.insert(HOURS, 0.0)
+    s.nav.open(.Hours { group })
+}
+
+/// Places for programmes in a row `w` wide that shows the time from `from` to `to`. Each is as wide as it is long, but
+/// never too narrow for a finger: a short one takes the room from those beside it.
+fn cells(all: [(u32, u32)], from: u32, to: u32, w: f32) -> Vec<Cell> {
+    let out: Vec<Cell> = []
+    let per = w / (to - from).to_f32()
+    let n: u64 = 0
+    for x in all { if x.0 < to && x.1 > from { n += 1 } }
+    if n == 0 { return out }
+    let least = std.num.min<f32>(TOUCH, w / n.to_f32())
+    let end: f32 = 0.0
+    for i in 0..all.len() {
+        let (a, b) = all[i]
+        if a >= to || b <= from { continue }
+        let x = std.num.max<f32>(end, if a <= from { 0.0 } else { (a - from).to_f32() * per })
+        end = std.num.max<f32>(x + least, if b >= to { w } else { (b - from).to_f32() * per })
+        out.push(Cell { x, w: end - x, ix: i })
+    }
+    // What was pushed over the end goes back, from the last one on.
+    let limit = w
+    for k in 0..out.len() {
+        let i = out.len() - 1 - k
+        let right = std.num.min<f32>(out[i].x + out[i].w, limit)
+        out[i].x = std.num.min<f32>(out[i].x, right - least)
+        out[i].w = right - out[i].x
+        limit = out[i].x
+    }
+    out
+}
+
+// Drawing
+
+/// "Yarın": the day of a moment, seen from now.
+priv fn State.day_name(s: State, at_s: u32) -> str {
+    let n = (at_s.to_i64() + s.east * 60) / 86400 - ((s.day_ms() / 1000).to_i64() + s.east * 60) / 86400
+    s.say(if n <= 0 { "today" } else if n == 1 { "tomorrow" } else { "in_two_days" })
+}
+
+fn hours_page(s: State, mut v: ui.View<Msg>, group: u32) {
+    let rows = s.hours_rows()
+    let (from, to) = s.hours_window()
+    let pad = ui.Insets { left: SIDE + s.edges.left, top: 0.0, right: SIDE + s.edges.right, bottom: 0.0 }
+    v.stack("hours", ui.Box { h: .Fill }) { mut v =>
+        v.col("all", ui.Box { h: .Fill }) { mut v =>
+            v.row("head", ui.Box { h: .Fixed(HOURS_HEAD - TICKS_H), align: .Center, gap: 8.0, pad }) { mut v =>
+                v.col("when", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                    let bold = v.style(words(17.0, SEMIBOLD, ink()))
+                    let quiet = v.style(words(13.0, REGULAR, muted()))
+                    v.text("hours", "${s.hour(from)} – ${s.hour(to)}", bold)
+                    v.text("day", "${s.day_name(from)}, ${short(s.cat.group(group).name, if s.hours_names() == 0.0 { 14 } else { 40 })}", quiet)
+                }
+                hours_button(mut v, "earlier", s.say("earlier"), .Back, s.hours_from > s.half_hour(), .HoursBy { by: -1 })
+                pill(mut v, 0, s.say("now"), 76.0, false, .HoursBy { by: 0 })
+                hours_button(mut v, "later", s.say("later"), .On, more_after(rows, to), .HoursBy { by: 1 })
+            }
+            half_hours(s, mut v, from, pad)
+            let at = s.hours_list(group)
+            v.list("rows", ui.Box { h: .Fill }, at) { mut v =>
+                for i in at.first..at.end { hours_row(s, mut v, i, rows[i - at.first], from, to, pad) }
+            }
+        }
+        if s.about is .Some(a) { about_card(s, mut v, a.0, a.1) }
+    }
+}
+
+priv fn hours_button(mut v: ui.View<Msg>, key: str, name: str, what: Icon, on: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(raised()), pressed_bg: .Some(raised_more()), radius: PILL_H * 0.5 })
+    v.row(key, ui.Box { w: .Fixed(PILL_H), h: .Fixed(PILL_H), align: .Center, justify: .Center, style: back }) { mut v =>
+        if on { v.on_click(msg.clone()) }
+        icon(mut v, "icon", what, 22.0, if on { ink() } else { raised_more() })
+        name_it(mut v, name)
+    }
+}
+
+/// The half hours, each above the place where it begins.
+priv fn half_hours(s: State, mut v: ui.View<Msg>, from: u32, pad: ui.Insets) {
+    let n = (s.hours_span() / HALF_HOUR).to_u64()
+    v.row("ticks", ui.Box { h: .Fixed(TICKS_H), align: .Center, pad }) { mut v =>
+        if s.hours_names() > 0.0 { v.rect("names", ui.Box { w: .Fixed(s.hours_names()), h: .Fixed(1.0) }) }
+        let quiet = v.style(words(13.0, REGULAR, muted()))
+        for i in 0..n {
+            v.col_ix(i, ui.Box { w: .Fixed(s.hours_w() / n.to_f32()), h: .Hug }) { mut v => v.text("at", s.hour(from + i.to_u32() * HALF_HOUR), quiet) }
+        }
+    }
+}
+
+/// A touch on the name, on a gap, or on what is on now plays the channel.
+priv fn hours_row(s: State, mut v: ui.View<Msg>, ix: u64, r: HoursRow, from: u32, to: u32, pad: ui.Insets) {
+    let names = s.hours_names()
+    let w = s.hours_w()
+    let press = v.style(ui.Style { pressed_bg: .Some(raised()), clip_children: true })
+    v.col_ix(ix, ui.Box { h: .Fixed(s.hours_row_h()), pad: ui.Insets { left: pad.left, top: 0.0, right: pad.right, bottom: 8.0 }, style: press }) { mut v =>
+        v.on_click(.Play { rec: r.rec })
+        if names == 0.0 { v.row("name", ui.Box { h: .Fixed(ABOVE_H), align: .Center, gap: 6.0 }) { mut v => channel_name(s, mut v, r.rec, w, 14.0) } }
+        v.row("across", ui.Box { h: .Fixed(CELL_H) }) { mut v =>
+            if names > 0.0 { v.row("name", ui.Box { w: .Fixed(names), h: .Fixed(CELL_H), align: .Center, gap: 6.0 }) { mut v => channel_name(s, mut v, r.rec, names - 10.0, 15.0) } }
+            let times: Vec<(u32, u32)> = []
+            for i in 0..r.slots.len() { times.push((r.slots[i].from, r.slots[i].to)) }
+            let all = cells(times, from, to, w)
+            if all.is_empty() {
+                let quiet = v.style(words(14.0, REGULAR, muted()))
+                let none = v.style(ui.Style { bg: .Some(raised().with_alpha(0.5)), radius: 8.0 })
+                v.row("none", ui.Box { w: .Fixed(w - CELL_GAP), h: .Fixed(CELL_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: none }) { mut v => v.text("say", s.say("tv.no_programme"), quiet) }
+                return
+            }
+            let end: f32 = 0.0
+            for i in 0..all.len() {
+                let c = all[i]
+                if c.x > end + 0.5 { v.col_ix(1000 + i, ui.Box { w: .Fixed(c.x - end), h: .Fixed(CELL_H) }) { _v => } }
+                programme(s, mut v, i, r.rec, r.slots[c.ix], c.w)
+                end = c.x + c.w
+            }
+        }
+    }
+}
+
+priv fn channel_name(s: State, mut v: ui.View<Msg>, rec: u32, w: f32, size: f32) {
+    let number = s.cat.number(rec)
+    if number > 0 { number_before(mut v, number, size) }
+    let bold = v.style(words(size, SEMIBOLD, ink()))
+    one_line(mut v, "say", s.cat.name(rec).to_owned(), w - number_w(number, size), size, bold)
+}
+
+priv fn programme(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, x: liste.Slot, w: f32) {
+    let now = (s.day_ms() / 1000).to_u32()
+    let on = x.from <= now && now < x.to
+    let picked = s.about == .Some((rec, x.from))
+    // The space between two is a part of the first one, so that every touch hits something.
+    v.row_ix(ix, ui.Box { w: .Fixed(w), h: .Fixed(CELL_H), pad: ui.Insets { left: 0.0, top: 0.0, right: CELL_GAP, bottom: 0.0 } }) { mut v =>
+        v.on_click(if on { Msg.Play { rec } } else { Msg.About { rec, from: x.from } })
+        let back = v.style(ui.Style { bg: .Some(if on || picked { raised_more() } else { raised() }), pressed_bg: .Some(raised_more()), radius: 8.0, clip_children: true })
+        let side: f32 = if w < 70.0 { 5.0 } else { 9.0 }
+        v.col("in", ui.Box { h: .Fill, justify: .Center, pad: ui.Insets.xy(side, 0.0), style: back }) { mut v =>
+            let time = v.style(words(12.0, SEMIBOLD, if on { amber() } else { muted() }))
+            let name = v.style(words(14.0, if on { SEMIBOLD } else { REGULAR }, ink()))
+            v.text("time", s.hour(x.from), time)
+            // Of a very short one a title would be torn letters.
+            if w < TITLE_W { name_it(mut v, "${s.hour(x.from)} ${s.guide.title(x)}") }
+            else {
+                let title = s.guide.title(x)
+                let line = w - CELL_GAP - 2.0 * side
+                if words_fit(title, line, 14.0) { v.text_box("title", lines_of(title, line, 14.0, 2), .Fill, .Hug, name) } else { one_line(mut v, "title", title, line, 14.0, name) }
+            }
+        }
+    }
+}
+
+/// Whether no word is longer than a line of `size` letters on `w`; it would be torn and take a line more.
+fn words_fit(say: str, w: f32, size: f32) -> bool {
+    for x in say.split(" ") {
+        let n: u64 = 0
+        for _ in x.chars() { n += 1 }
+        if n.to_f32() * size * 0.6 > w { return false }
+    }
+    true
+}
+
+/// What a programme that comes later is about, over the lower end of the page.
+priv fn about_card(s: State, mut v: ui.View<Msg>, rec: u32, from: u32) {
+    let found = s.guide.rest(s.cat, rec, from.to_u64(), from.to_u64() + 1)
+    if found.is_empty() { return }
+    let x = found[0]
+    let w = s.fit(560.0)
+    v.col("over", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: s.under() + 12.0 + if s.frame().tabs_below { 0.0 } else { s.edges.bottom } } }) { mut v =>
+        let back = v.style(ui.Style { bg: .Some(raised_more()), border: .Some(ground()), border_w: 2.0, radius: 14.0, clip_children: true })
+        v.row("card", ui.Box { w: .Fixed(w), h: .Hug, gap: 8.0, pad: ui.Insets { left: 16.0, top: 12.0, right: 6.0, bottom: 14.0 }, style: back }) { mut v =>
+            v.on_click(.Unabout)
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                let room = w - 16.0 - 6.0 - 8.0 - TOUCH
+                let bold = v.style(words(17.0, SEMIBOLD, ink()))
+                let when = v.style(words(14.0, SEMIBOLD, amber()))
+                let quiet = v.style(words(14.0, REGULAR, ink()))
+                v.text_box("title", lines_of(s.guide.title(x), room, 17.0, 2), .Fill, .Hug, bold)
+                v.text_box("when", "${s.day_name(x.from)} ${s.hour(x.from)} – ${s.hour(x.to)}, ${short(s.cat.name(rec).to_owned(), 24)}", .Fill, .Hug, when)
+                let about = s.guide.about(x)
+                if !about.is_empty() { v.text_box("about", about, .Fill, .Hug, quiet) }
+            }
+            round(s.tongue, mut v, "close", .Close, 22.0, TOUCH, .Unabout)
+        }
+    }
+}

@@ -105,6 +105,8 @@ fn State.linked(mut s: State, data: [u8]) {
         return
     }
     if kind == LINK_TICK {
+        s.pin_clock()
+        s.nap_tick()
         s.house_tick()
         s.happen(.Tick)
         s.speak_to_tv()
@@ -128,6 +130,7 @@ fn State.linked(mut s: State, data: [u8]) {
     else if kind == LINK_SLEEP {
         // A phone goes on feeding the TV; a Mac that sleeps cannot, and would keep the subscription's one stream.
         if s.mac && s.own.there { s.own_stop() }
+        s.pin_sleeps()
         s.house_write()
         s.own_sleep()
         s.slides_sleep()
@@ -136,6 +139,8 @@ fn State.linked(mut s: State, data: [u8]) {
     else if kind == LINK_WAKE {
         // The clock `now` comes from may have stood still meanwhile.
         s.tell_time(body)
+        s.pin_clock()
+        s.nap_tick()
         s.happen(.Wake)
         s.slides_wake()
         s.look_quietly()

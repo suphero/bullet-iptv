@@ -1,0 +1,260 @@
+/// A PIN of four digits, asked for before a hidden group is shown again. It belongs to this device: neither the box nor
+/// another phone hears of it, and only a salted hash is kept, in this phone's own file.
+namespace phoneapp
+
+const PIN_LEN: u64 = 4
+const PIN_TRIES: u32 = 5
+const PIN_WAIT_MS: u64 = 60000
+/// Four digits are soon tried out by a program that has the file. This makes it slower, and nobody notices it once.
+const PIN_ROUNDS: u32 = 4096
+
+/// What is kept of it. `until`: the time of day in milliseconds before which no digit counts.
+pub struct Pin { salt: str = "", pub hash: str = "", pub wrong: u32 = 0, until: u64 = 0 }
+
+pub fn Pin.is_set(p: Pin) -> bool { !p.hash.is_empty() }
+
+priv fn pin_hash(salt: str, digits: str) -> str {
+    let key = std.bytes.of_str(salt)
+    let m = std.crypto.HmacSha256.new(key)
+    m.update(std.bytes.of_str(digits))
+    let out = m.finish()
+    for _ in 0..PIN_ROUNDS {
+        let n = std.crypto.HmacSha256.new(key)
+        n.update(out)
+        out = n.finish()
+    }
+    std.enc.hex_32(out)
+}
+
+fn Pin.fits(p: Pin, digits: str) -> bool { p.is_set() && pin_hash(p.salt, digits) == p.hash }
+
+/// The salt only has to be another one each time, not a secret: it stands beside the hash.
+fn Pin.keep(mut p: Pin, digits: str, now: u64) {
+    let salt = "$now-${std.perf.now_ns()}"
+    p = Pin { hash: pin_hash(salt, digits), salt }
+}
+
+fn Pin.text(p: Pin) -> str { "{\"salt\":${std.json.encode<str>(p.salt)},\"hash\":${std.json.encode<str>(p.hash)},\"wrong\":${p.wrong},\"until\":${p.until}}" }
+
+fn Pin.read(c: std.json.Cursor) -> Pin fails { std.json.Bad } {
+    Pin { salt: c.str_or("salt", "")?, hash: c.str_or("hash", "")?, wrong: std.num.min<u64>(c.u64_or("wrong", 0)?, PIN_TRIES.to_u64()).to_u32(), until: c.u64_or("until", 0)? }
+}
+
+/// What the right PIN does. Groups go by name: a new list may come while the digits are typed.
+enum PinFor { Show { kind: liste.Kind, names: Vec<str> }, Set, Remove }
+
+/// The open question. `known`: the old PIN was right. `first`: the new one, typed once. `said`: what was wrong.
+struct Asking { what: PinFor, typed: str = "", known: bool = false, first: str = "", said: str = "" }
+
+/// Whether these groups stay hidden until somebody types the PIN.
+fn State.pin_guards(s: State, groups: [u32]) -> bool {
+    if !s.house.pin.is_set() || s.pin_open { return false }
+    for g in groups { if s.hidden.has(g) { return true } }
+    false
+}
+
+fn State.show_groups(mut s: State, kind: liste.Kind, groups: [u32]) {
+    if !s.pin_guards(groups) {
+        s.set_hidden(kind, groups, false)
+        return
+    }
+    let names: Vec<str> = []
+    for g in groups { names.push(s.cat.group(g).name.clone()) }
+    s.ask_pin(.Show { kind, names })
+}
+
+fn State.ask_pin(mut s: State, move what: PinFor) {
+    s.asking = .Some(Asking { known: !s.house.pin.is_set(), what })
+    s.nav.open(.Pin)
+}
+
+/// Seconds until digits count again.
+fn State.pin_wait(s: State) -> u64 {
+    let now = s.day_ms()
+    if s.house.pin.until <= now { 0 } else { std.num.min<u64>((s.house.pin.until - now + 999) / 1000, PIN_WAIT_MS / 1000) }
+}
+
+/// A clock that was set back would make the minute a long one.
+fn State.pin_clock(mut s: State) {
+    let most = s.day_ms() + PIN_WAIT_MS
+    if s.wall > 0 && s.house.pin.until > most { s.house.pin.until = most }
+}
+
+fn State.digit(mut s: State, n: u32) {
+    let .Some(a) = s.asking.clone() else { return }
+    if n > 9 || s.pin_wait() > 0 { return }
+    a.typed.push("$n")
+    a.said = ""
+    if a.typed.len() < PIN_LEN {
+        s.asking = .Some(a)
+        return
+    }
+    let typed = std.mem.take(mut a.typed)
+    if !a.known {
+        if !s.house.pin.fits(typed) {
+            a.said = "tv.pin_wrong"
+            s.asking = .Some(a)
+            s.pin_missed()
+            return
+        }
+        if s.house.pin.wrong > 0 {
+            s.house.pin.wrong = 0
+            s.pin_write()
+        }
+        a.known = true
+        match a.what {
+            .Set => { s.asking = .Some(a) }
+            .Remove => {
+                s.house.pin = Pin {}
+                s.pin_write()
+                s.pin_done("tv.pin_removed")
+            }
+            .Show { kind, names } => {
+                let groups: Vec<u32> = []
+                for x in names { if s.cat.find_group(kind, x) is .Some(g) { groups.push(g) } }
+                s.pin_open = true
+                s.pin_done("")
+                s.set_hidden(kind, groups, false)
+            }
+        }
+        return
+    }
+    if a.first.is_empty() { a.first = typed.clone() }
+    else if a.first == typed {
+        s.house.pin.keep(typed, s.day_ms())
+        s.pin_write()
+        s.pin_done("tv.pin_saved")
+        return
+    } else {
+        a.first = ""
+        a.said = "tv.pin_differs"
+    }
+    s.asking = .Some(a)
+}
+
+/// Written before the next try, so that a restart does not give the tries back.
+priv fn State.pin_missed(mut s: State) {
+    s.house.pin.wrong += 1
+    if s.house.pin.wrong >= PIN_TRIES {
+        s.house.pin.wrong = 0
+        s.house.pin.until = s.day_ms() + PIN_WAIT_MS
+    }
+    s.pin_write()
+}
+
+priv fn State.pin_write(mut s: State) {
+    s.house.dirty = true
+    s.house_write()
+}
+
+priv fn State.pin_done(mut s: State, say: str) {
+    s.asking = .None
+    if s.nav.page() == .Pin { let _ = s.nav.back() }
+    if !say.is_empty() { s.toast(say) }
+}
+
+fn State.rub(mut s: State) {
+    let .Some(a) = s.asking.clone() else { return }
+    if a.typed.is_empty() { return }
+    a.typed = a.typed[0..a.typed.len() - 1].clone()
+    s.asking = .Some(a)
+}
+
+/// The question goes with its page; once answered it is not asked again until the page with the groups is left.
+fn State.pin_left(mut s: State) {
+    let page = s.nav.page()
+    if page != .Pin { s.asking = .None }
+    if page != .Pin && !(page is .Groups { .. }) { s.pin_open = false }
+}
+
+/// The app left the screen: whoever wakes it is asked anew.
+fn State.pin_sleeps(mut s: State) {
+    s.pin_open = false
+    s.pin_done("")
+}
+
+fn State.pin_lines(s: State) -> Vec<Setting> {
+    if !s.house.pin.is_set() { return [item(.Lock, s.say("tv.pin"), s.say("tv.pin_off"), .PinSet)] }
+    [item(.Lock, s.say("tv.pin_change"), s.say("tv.pin"), .PinSet), item(.Close, s.say("tv.pin_remove"), s.say("pin_remove_about"), .PinRemove)]
+}
+
+// Drawing
+
+/// The buttons: the size of one, and whether the question stands beside them, as on a phone that lies on its side.
+@derive(Copy)
+struct PinKeys { w: f32, h: f32, beside: bool }
+
+const PIN_GAP: f32 = 8.0
+const PIN_HEAD: f32 = 176.0
+
+fn State.pin_keys(s: State) -> PinKeys {
+    let room = s.frame().main.h - s.under()
+    let beside = room < PIN_HEAD + 4.0 * 52.0 + 3.0 * PIN_GAP && s.view_w > 360.0
+    let h = std.num.clamp<f32>((room - 3.0 * PIN_GAP - if beside { 2.0 * PIN_GAP } else { PIN_HEAD }) / 4.0, 44.0, 64.0)
+    PinKeys { w: if beside { 64.0 } else { (s.fit(300.0) - 2.0 * PIN_GAP) / 3.0 }, h, beside }
+}
+
+fn PinKeys.tall(k: PinKeys) -> f32 { 4.0 * k.h + 3.0 * PIN_GAP + if k.beside { 0.0 } else { PIN_HEAD } }
+
+fn pin_page(s: State, mut v: ui.View<Msg>) {
+    let .Some(a) = s.asking else { return }
+    let k = s.pin_keys()
+    let wide = 3.0 * k.w + 2.0 * PIN_GAP
+    if k.beside {
+        v.row("pin", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 24.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
+            v.col("ask", ui.Box { w: .Fixed(std.num.min<f32>(300.0, s.view_w - 2.0 * SIDE - 24.0 - wide)), h: .Hug, align: .Center, gap: 12.0 }) { mut v => pin_ask(s, mut v, a) }
+            pin_pad(s, mut v, k, wide)
+        }
+        return
+    }
+    v.col("pin", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col("ask", ui.Box { w: .Fixed(s.fit(340.0)), h: .Fixed(PIN_HEAD), align: .Center, justify: .Center, gap: 12.0 }) { mut v => pin_ask(s, mut v, a) }
+        pin_pad(s, mut v, k, wide)
+    }
+}
+
+/// The question, what was typed as dots, and a word about it.
+priv fn pin_ask(s: State, mut v: ui.View<Msg>, a: Asking) {
+    let big = v.style(ui.Style { text_align: .Some(.Center), ..words(20.0, SEMIBOLD, ink()) })
+    v.text("say", s.say(if !a.known { "tv.pin_enter" } else if a.first.is_empty() { "tv.pin_new" } else { "tv.pin_again" }), big)
+    v.row("dots", ui.Box { w: .Hug, h: .Fixed(18.0), align: .Center, gap: 16.0 }) { mut v =>
+        name_it(mut v, s.say_with("pin_typed", ["${a.typed.len()}"]))
+        for i in 0..PIN_LEN {
+            let dot = v.style(ui.Style { bg: .Some(if i < a.typed.len() { amber() } else { raised_more() }), radius: 8.0 })
+            v.col_ix(i, ui.Box { w: .Fixed(16.0), h: .Fixed(16.0), style: dot }) { _v => }
+        }
+    }
+    let wait = s.pin_wait()
+    let bad = wait > 0 || !a.said.is_empty()
+    let about = if wait > 0 { s.say_with("tv.pin_wait", ["$wait"]) } else if bad { s.say(a.said) } else if a.known { s.say("pin_about") } else { "" }
+    let small = v.style(ui.Style { text_align: .Some(.Center), ..words(if bad { 15.0 } else { 13.0 }, if bad { SEMIBOLD } else { REGULAR }, if bad { amber() } else { muted() }) })
+    if !about.is_empty() { v.text("about", about, small) }
+}
+
+priv fn pin_pad(s: State, mut v: ui.View<Msg>, k: PinKeys, wide: f32) {
+    let off = s.pin_wait() > 0
+    v.col("pad", ui.Box { w: .Fixed(wide), h: .Hug, gap: PIN_GAP }) { mut v =>
+        for line in 0..4u64 {
+            v.row_ix(line, ui.Box { h: .Fixed(k.h), gap: PIN_GAP }) { mut v =>
+                for i in 0..3u64 {
+                    let at = line * 3 + i
+                    if at == 9 { v.rect("none", ui.Box { w: .Fixed(k.w), h: .Fixed(k.h) }) }
+                    else if at == 11 { pin_key(mut v, i, k, s.say("pin_rub"), 16.0, off, .Rub) }
+                    else {
+                        let n: u32 = if at == 10 { 0 } else { at.to_u32() + 1 }
+                        pin_key(mut v, i, k, "$n", 24.0, off, .Digit { n })
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn pin_key(mut v: ui.View<Msg>, ix: u64, k: PinKeys, say: str, size: f32, off: bool, msg: Msg) {
+    let back = v.style(ui.Style { bg: .Some(raised()), pressed_bg: .Some(raised_more()), radius: 12.0, clip_children: true })
+    v.row_ix(ix, ui.Box { w: .Fixed(k.w), h: .Fixed(k.h), align: .Center, justify: .Center, style: back }) { mut v =>
+        v.on_click(msg.clone())
+        let bold = v.style(words(size, SEMIBOLD, if off { muted() } else { ink() }))
+        v.text("say", say, bold)
+    }
+}

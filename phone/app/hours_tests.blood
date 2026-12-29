@@ -1,0 +1,170 @@
+namespace phoneapp
+
+fn stamp(at_s: u64) -> str {
+    // Everything here lies between 16:00 on the 29th and midnight of the 31st, UTC.
+    let m = (at_s - DAY0 / 1000) / 60 + 16 * 60
+    "202612${29 + m / 1440}${two(m / 60 % 24)}${two(m % 60)}00 +0000"
+}
+
+/// `<programme>` from `from` to `to`, in minutes after 16:00 UTC.
+fn programme_text(channel: str, from: u64, to: u64, title: str, about: str) -> str {
+    let s = DAY0 / 1000
+    "<programme start=\"${stamp(s + from * 60)}\" stop=\"${stamp(s + to * 60)}\" channel=\"$channel\"><title>$title</title>${if about.is_empty() { "" } else { "<desc>$about</desc>" }}</programme>"
+}
+
+fn guide_of(text: str) -> std.bytes.Bytes {
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv>$text</tv>"), true)
+    liste.GuideMaker.finish(move m)
+}
+
+/// Channels of two groups at 16:00 UTC, 19:00 here. The first one has a day, the second one little, the third nothing.
+fn hourly(w: f32, h: f32) -> State {
+    let s = turkish()
+    s.resize(w, h)
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 tvg-id=\"a.tr\" tvg-chno=\"5\" group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 tvg-id=\"b.tr\" group-title=\"TR\",Iki\nhttp://h/live/u/p/2.ts\n#EXTINF:-1 group-title=\"TR\",Uc\nhttp://h/live/u/p/3.ts\n#EXTINF:-1 group-title=\"SPOR\",Mac\nhttp://h/live/u/p/4.ts\n"), 1)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    s.house.lang = "en"
+    s.spoken()
+    s.linked(text_event(LINK_OPEN, 0, ""))
+    apply(mut s, .Tab { page: .Live })
+    s
+}
+
+fn hourly_open(w: f32, h: f32) -> State {
+    let s = hourly(w, h)
+    s.take_guide(guide_of("${programme_text("a.tr", 0, 60, "Haber", "Gunun ozeti")}${programme_text("a.tr", 60, 150, "Dizi", "Bir ailenin oykusu")}${programme_text("a.tr", 150, 1500, "Uzun", "")}${programme_text("a.tr", 1500, 1560, "Yarinki", "")}${programme_text("b.tr", 30, 90, "Mac", "")}"))
+    apply(mut s, .Hours { group: s.shown_group(.Live) ?? 99 })
+    s
+}
+
+test "the_guide_by_time_is_offered_only_with_a_guide" {
+    for w in [320.0f32, 390.0, 844.0, 1200.0] {
+        let s = hourly(w, 700.0)
+        assert !s.guide_there
+        let without = names(s)
+        s.take_guide(small_guide())
+        let with = names(s)
+        assert !without.contains("uide, text") && with.contains(if w < 600.0 { "\nGuide, text" } else { "\nProgramme guide, text" })
+        apply(mut s, .Tab { page: .Films })
+        assert !names(s).contains("uide, text")
+    }
+}
+
+test "channels_are_rows_and_time_goes_across" {
+    for size in [(390.0f32, 844.0f32), (844.0, 390.0), (1200.0, 800.0)] {
+        let s = hourly_open(size.0, size.1)
+        assert s.nav.page() == .Hours { group: 0 }
+        let on = names(s)
+        for x in ["Bir, text", "5, text", "Iki, text", "Uc, text", "Haber, text", "Dizi, text", "19:00, text", "20:30, text"] { assert on.contains("\n$x") }
+        assert !on.contains("Yarinki") && on.contains(s.say("tv.no_programme"))
+        assert s.hours_span() == if size.0 < 600.0 { 7200 } else if size.0 < 1000.0 { 10800 } else { 14400 }
+    }
+}
+
+test "the_span_goes_on_to_the_end_and_back_to_now" {
+    let s = hourly_open(390.0, 844.0)
+    let now = (DAY0 / 1000).to_u32()
+    // It begins at the half hour before now, and nothing lies before that.
+    s.now += 1700000
+    assert s.hours_window() == (now, now + 7200)
+    apply(mut s, .HoursBy { by: -1 })
+    assert s.hours_window().0 == now
+    s.now += 200000
+    assert s.hours_window().0 == now + 1800
+    apply(mut s, .HoursBy { by: 1 })
+    assert s.hours_window().0 == now + 1800 + 7200
+    // As time passes the page stays where it is, but never behind now.
+    s.now += 600000
+    assert s.hours_window().0 == now + 1800 + 7200
+    apply(mut s, .HoursBy { by: -1 })
+    assert s.hours_window().0 == now + 1800
+    // To the last programme of the channels in sight and not further.
+    for _ in 0..40 { apply(mut s, .HoursBy { by: 1 }) }
+    assert names(s).contains("Yarinki") && !s.hours_more()
+    assert names(s).contains(s.say("tomorrow"))
+    apply(mut s, .HoursBy { by: 0 })
+    assert s.hours_window().0 == now + 1800 && s.hours_more()
+    s.now += 90000000
+    assert s.hours_window().0 > now + 86400
+}
+
+test "a_touch_plays_what_is_on_and_tells_of_what_comes" {
+    let s = hourly_open(390.0, 844.0)
+    let now = (DAY0 / 1000).to_u32()
+    apply(mut s, .About { rec: 0, from: now + 3600 })
+    let on = names(s)
+    assert on.contains("Bir ailenin oykusu") && on.contains("21:30")
+    // Back closes that first.
+    apply(mut s, .Back)
+    assert s.nav.page() == .Hours { group: 0 } && !names(s).contains("Bir ailenin")
+    apply(mut s, .About { rec: 0, from: now + 3600 })
+    apply(mut s, .Unabout)
+    assert s.about.is_none()
+    apply(mut s, .Play { rec: 0 })
+    assert s.nav.page() == .Watch
+    apply(mut s, .Back)
+    assert s.nav.page() == .Hours { group: 0 }
+    apply(mut s, .Back)
+    assert s.nav.page() == .Live
+}
+
+/// Minutes as seconds.
+fn mins(from: u32, to: u32) -> (u32, u32) { (from * 60, to * 60) }
+
+test "every_programme_has_a_place_wide_enough_to_touch" {
+    // Two hours on 360 points: three points a minute.
+    let c = cells([mins(0, 60), mins(60, 120)], 0, 7200, 360.0)
+    assert c.len() == 2 && c[0].x == 0.0 && c[0].w == 180.0 && c[1].x == 180.0 && c[1].w == 180.0
+    // What began before and ends later is cut at the edges; a gap stays one.
+    let c = cells([mins(100, 130), mins(150, 400)], 7200, 14400, 360.0)
+    assert c[0].x == 0.0 && c[0].w == TOUCH && c[1].x == 90.0 && c[1].w == 270.0
+    // Short ones take from the long ones beside them, also at the end.
+    let c = cells([mins(0, 5), mins(5, 10), mins(10, 110), mins(110, 115), mins(115, 120)], 0, 7200, 360.0)
+    assert c.len() == 5
+    for i in 0..5u64 {
+        assert c[i].w >= TOUCH - 0.01 && c[i].x >= 0.0 && c[i].x + c[i].w <= 360.01
+        if i > 0 { assert c[i].x >= c[i - 1].x + c[i - 1].w - 0.01 }
+    }
+    // Too many for that share the room.
+    let many: Vec<(u32, u32)> = []
+    for i in 0..24u32 { many.push(mins(i * 5, i * 5 + 5)) }
+    let c = cells(many, 0, 7200, 360.0)
+    assert c.len() == 24 && c[23].x + c[23].w <= 360.01 && c[0].w >= 14.99
+    assert cells([mins(0, 60)], 3600, 7200, 360.0).is_empty()
+}
+
+test "a_new_list_keeps_the_guide_of_its_group_or_closes_it" {
+    let s = hourly_open(390.0, 844.0)
+    apply(mut s, .About { rec: 0, from: 1 })
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"NEU\",A\nhttp://h/live/u/p/9.ts\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n"), 2)
+    assert s.nav.page() == .Hours { group: 1 } && s.about.is_none()
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"NEU\",A\nhttp://h/live/u/p/9.ts\n"), 3)
+    assert s.nav.page() == .Live
+}
+
+test "of_thousands_of_channels_only_those_in_sight_ask_the_guide" {
+    let text = "#EXTM3U\n"
+    let shows = ""
+    for i in 0..3000u64 {
+        text.push("#EXTINF:-1 tvg-id=\"k$i.tr\" group-title=\"TR\",Kanal $i\nhttp://h/live/u/p/$i.ts\n")
+        if i % 10 == 0 { for k in 0..24u64 { shows.push(programme_text("k$i.tr", k * 30, k * 30 + 30, "Program $k", "")) } }
+    }
+    let s = hourly(390.0, 844.0)
+    let _ = s.attach(list(text), 2)
+    s.take_guide(guide_of(shows))
+    apply(mut s, .Hours { group: s.shown_group(.Live) ?? 99 })
+    assert s.hours_rows().len() < 12
+    s.put(HOURS, 1.0e9)
+    let last = s.hours_rows()
+    assert last.len() < 12 && s.cat.name(last[last.len() - 1].rec) == "Kanal 2999"
+    let t = std.perf.now_ns()
+    for _ in 0..100 { assert s.hours_rows().len() > 0 }
+    // A frame has 16 ms; the guide's part is a small one even on a slow phone.
+    assert (std.perf.now_ns() - t) / 100 < 2000000
+}
+
+test "a_word_longer_than_its_programme_is_not_torn" {
+    assert words_fit("Hava Durumu", 60.0, 14.0) && !words_fit("Sabah Haberleri", 60.0, 14.0)
+    assert words_fit("Çığ Ünlü", 40.0, 14.0) && words_fit("", 10.0, 14.0)
+}

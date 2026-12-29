@@ -85,7 +85,7 @@ The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/
 ## Tests
 
 ```sh
-blood test phoneapp --timeout 5   # screens and behavior
+blood test phoneapp --all-reaching --timeout 5   # screens and behavior
 blood test core --timeout 5       # list core
 blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files

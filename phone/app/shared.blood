@@ -47,6 +47,8 @@ pub struct House {
     deaf: bool = false
     pub list: Renew
     pub guide: Guiding
+    /// For hidden groups, on this device only.
+    pub pin: Pin = Pin {}
     dirty: bool = false
     saved_at: Option<u64> = .None
 }
@@ -294,7 +296,7 @@ pub fn House.write(h: House) -> str {
         if i > 0 { out.push(",") }
         out.push("{\"what\":$what,\"kind\":${c.kind},\"key\":${std.json.encode<str>(c.key)},\"on\":${c.on}}")
     }
-    out.push("],\"list\":${h.list.text()},\"guide\":${h.guide.text()}}")
+    out.push("],\"list\":${h.list.text()},\"guide\":${h.guide.text()},\"pin\":${h.pin.text()}}")
     out
 }
 
@@ -325,6 +327,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     h.lang_due = c.bool_or("lang_due", false)?
     if c.opt_field("list")? is .Some(l) { h.list = Renew.of(l)? }
     if c.opt_field("guide")? is .Some(g) { h.guide = Guiding.read(g)? }
+    if c.opt_field("pin")? is .Some(p) { h.pin = Pin.read(p)? }
     let .Some(all) = c.opt_field("changes")? else { return h }
     let list = all
     while list.next_elem()? is .Some(x) {
