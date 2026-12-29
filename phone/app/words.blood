@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 417] = [
+const WORD_KEYS: [str; 424] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -36,6 +36,7 @@ const WORD_KEYS: [str; 417] = [
     "channels",
     "channels_n",
     "channels_n.one",
+    "check_the_account",
     "checking_the_mi_box",
     "choose",
     "choose_a_country",
@@ -261,6 +262,7 @@ const WORD_KEYS: [str; 417] = [
     "pairing_gone_mac",
     "pairing_no_answer",
     "pairing_no_answer_mac",
+    "password",
     "paste",
     "paste_the_address_from_your_provider",
     "paste_the_link",
@@ -306,6 +308,7 @@ const WORD_KEYS: [str; 417] = [
     "selected",
     "send_the_link_only_to_yourself_and",
     "send_to_mac",
+    "server",
     "settings",
     "show_all",
     "show_groups",
@@ -316,6 +319,9 @@ const WORD_KEYS: [str; 417] = [
     "shows",
     "shows_n",
     "shows_n.one",
+    "sign_in",
+    "sign_in_help",
+    "sign_in_long",
     "slides_are_off",
     "slides_are_on",
     "slides_on_the_tv",
@@ -411,6 +417,7 @@ const WORD_KEYS: [str; 417] = [
     "up_next",
     "use_the_new_list",
     "use_the_short_list_that_came",
+    "user_name",
     "volume_percent",
     "volume_to",
     "waiting",
@@ -423,7 +430,7 @@ const WORD_KEYS: [str; 417] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 417] = [
+const WORDS: [[str; 2]; 424] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -456,6 +463,7 @@ const WORDS: [[str; 2]; 417] = [
     ["Channels", "Kanallar"],
     ["{0} channels", "{0} kanal"],
     ["{0} channel", "{0} kanal"],
+    ["Check the server, the user name and the password.", "Sunucuyu, kullanıcı adını ve parolayı denetle."],
     ["Checking the Mi Box.", "Mi Box'a bakılıyor."],
     ["Choose", "Seç"],
     ["Choose a country", "Ülke seç"],
@@ -681,6 +689,7 @@ const WORDS: [[str; 2]; 417] = [
     ["The Mi Box no longer knows this Mac. Tap Add a Mac on your phone to pair again.", "Mi Box bu Mac'i artık tanımıyor. Telefonunda Mac'i ekle'ye basıp yeniden eşleştir."],
     ["The Mi Box did not answer. Check that both are on the same Wi-Fi, then scan the code again.", "Mi Box yanıt vermedi. İkisinin aynı Wi-Fi'da olduğuna bak, sonra kodu yeniden okut."],
     ["The Mi Box did not answer. Check that both are on the same network, then tap Add a Mac on your phone again.", "Mi Box yanıt vermedi. İkisinin aynı ağda olduğuna bak, sonra telefonunda Mac'i ekle'ye yeniden bas."],
+    ["Password", "Parola"],
     ["Paste", "Yapıştır"],
     ["Paste the address from your provider", "Sağlayıcının verdiği adresi yapıştır"],
     ["Paste the link", "Bağlantıyı yapıştır"],
@@ -726,6 +735,7 @@ const WORDS: [[str; 2]; 417] = [
     ["Selected", "Seçili"],
     ["Send the link only to yourself and open it on the Mac that has Bullet IPTV. It works once, for 5 minutes.", "Bağlantıyı yalnızca kendine gönder ve Bullet IPTV kurulu Mac'te aç. Bir kez ve 5 dakika geçerli."],
     ["Send to the Mac", "Mac'e gönder"],
+    ["Server (http://…)", "Sunucu (http://…)"],
     ["Settings", "Ayarlar"],
     ["Show all", "Tümünü göster"],
     ["Show groups", "Dizi grupları"],
@@ -736,6 +746,9 @@ const WORDS: [[str; 2]; 417] = [
     ["Shows", "Diziler"],
     ["{0} shows", "{0} dizi"],
     ["{0} show", "{0} dizi"],
+    ["Sign in with user name", "Kullanıcı adıyla gir"],
+    ["If your provider gave you a server, a user name and a password", "Sağlayıcın sunucu, kullanıcı adı ve parola verdiyse"],
+    ["Enter what your provider sent you. It is kept encrypted and not shown again.", "Sağlayıcının gönderdiklerini gir. Şifreli saklanır, bir daha gösterilmez."],
     ["Off: the Chromecast shows its own screen", "Kapalı: Chromecast kendi ekranını gösterir"],
     ["On: the Chromecast shows films from the home page", "Açık: Chromecast'te ana sayfadaki filmler görünür"],
     ["Slides on the TV", "TV'de slayt"],
@@ -831,6 +844,7 @@ const WORDS: [[str; 2]; 417] = [
     ["Next: {0}", "Sıradaki: {0}"],
     ["Use the new list", "Yeni listeyi kullan"],
     ["Use the short list that came", "Gelen kısa listeyi kullan"],
+    ["User name", "Kullanıcı adı"],
     ["Volume {0} percent", "Ses yüzde {0}"],
     ["Volume {0}%", "Ses %{0}"],
     ["Waiting", "Bekleniyor"],

@@ -54,7 +54,7 @@ final class Home {
             let all = c.ask(.plays, rec), keys = c.text(.playKeys, rec).split(separator: "\n", omittingEmptySubsequences: false).map(String.init); var names: [UInt32: String] = [:]
             var items: [Item] = [], at = 0
             for n in 1..<max(1, all.count) {
-                guard n - 1 < keys.count, let x = c.card(all[n]), let u = c.address(x.url) else { continue }
+                guard n - 1 < keys.count, let x = c.card(all[n]), let u = c.stream(x) else { continue }
                 if n - 1 == Int(all[0]) { at = items.count }
                 let g = names[x.group] ?? c.text(.group, x.group); names[x.group] = g
                 items.append(Item(key: keys[n - 1], title: x.title, sub: x.under(g), url: u, live: x.kind == .live))

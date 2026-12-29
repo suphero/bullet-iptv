@@ -32,7 +32,7 @@ object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; 
     /** a = entry, or its key as the text, b = Unix seconds: from, to, from, to of what is on and of what follows, 0 where nothing is known. The titles are then [Text.ON] and [Text.NEXT]. */
     const val ON = 16 }
 object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
-    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11 }
+    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12 }
 
 /** Its functions are in tv/native/bridge.c. They throw when Blood gave up; nothing more can be asked then. */
 object Native {
@@ -43,6 +43,7 @@ object Native {
     external fun house(h: Long, text: ByteArray): Boolean
     external fun ask(h: Long, what: Int, a: Int, b: Int, text: ByteArray): IntArray
     external fun text(h: Long, what: Int, id: Int): ByteArray
+    external fun account(h: Long, text: ByteArray): ByteArray
     external fun countFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun countEnd(h: Long, before: Long, sized: Boolean): IntArray
     external fun guideOpen(h: Long, nowS: Long)
@@ -74,6 +75,15 @@ class Judge : java.io.Closeable {
     /** [before]: the entries of the list in use. [sized]: the sender told how long the list is. */
     fun end(before: Int, sized: Boolean): Pair<Int, Verdict> { val (n, v) = Native.countEnd(h, before.toLong(), sized); return n to Verdict.entries[v] }
     override fun close() = Native.close(h)
+}
+
+/** The addresses of the list and of the guide for an account, or null when it cannot be one. They are never logged. */
+fun accountOf(server: String, user: String, password: String): Pair<String, String>? {
+    val h = Native.open()
+    try {
+        val two = String(Native.account(h, listOf(server, user, password).joinToString("\n") { it.replace("\n", "") }.toByteArray())).split('\n')
+        return if (two.size == 2) two[0] to two[1] else null
+    } catch (_: IllegalStateException) { return null } finally { Native.close(h) }
 }
 
 /** The small guide out of the files, in the order of their rank. */

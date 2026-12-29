@@ -73,9 +73,11 @@ class Player(private val context: Context) : Machine {
      */
     private val patience = Patience { e -> if (shown && known > 0 && item?.live == false) tries.next(true, reason(e, true)).also { Log.i("BOX", "load broke wait=$it") } else null }
 
+    private val http: OkHttpDataSource.Factory
+
     init {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF) // its log would hold addresses
-        val http = OkHttpDataSource.Factory(connection).setUserAgent(System.getProperty("http.agent")).setTransferListener(object : TransferListener {
+        http = OkHttpDataSource.Factory(connection).setTransferListener(object : TransferListener {
             override fun onTransferInitializing(s: DataSource, d: DataSpec, net: Boolean) {}
             override fun onTransferStart(s: DataSource, d: DataSpec, net: Boolean) { heard = now() }
             override fun onBytesTransferred(s: DataSource, d: DataSpec, net: Boolean, n: Int) { heard = now() }
@@ -190,8 +192,10 @@ class Player(private val context: Context) : Machine {
         shown = false; resting = false; parked = false; began = now()
         // An address of a kind that this player does not know throws here.
         try {
-            val at = Uri.parse(item!!.url); val m = MediaItem.fromUri(at); val hls = Util.inferContentType(at) == C.CONTENT_TYPE_HLS
+            val a = Address.of(item!!.url); val at = Uri.parse(a.url); val m = MediaItem.fromUri(at); val hls = Util.inferContentType(at) == C.CONTENT_TYPE_HLS
             connection.several = hls
+            // The factory adds its User-Agent to the headers and does not look for one there.
+            http.setUserAgent(a.headers["User-Agent"] ?: AGENT).setDefaultRequestProperties(a.headers - "User-Agent")
             // The start of a live HLS list is its oldest piece, not what is on air.
             if (hls && item!!.live) exo.setMediaItem(m) else exo.setMediaItem(m, keep)
         } catch (e: RuntimeException) { main.post { broke(Why.UNSUPPORTED) }; return }
@@ -314,5 +318,6 @@ class Player(private val context: Context) : Machine {
 
     private companion object {
         const val STEP = 500L
+        val AGENT: String? = System.getProperty("http.agent")
     }
 }

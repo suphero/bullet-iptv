@@ -1,0 +1,57 @@
+namespace liste
+
+/// What an account of the usual servers ("Xtream Codes") leads to. The addresses hold the subscription: never show or log them.
+pub struct Account { pub list: str, pub guide: str }
+
+// Everything but letters, digits and -._~ escaped.
+fn escaped(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let marks = b"0123456789ABCDEF"
+    let d = std.bytes.of_str(s)
+    for i in 0..d.len() {
+        let c = d[i]
+        if c < 0x80 && (wordy(c) || c == '-' || c == '.' || c == '_' || c == '~') { out.push_byte(c) } else {
+            out.push_byte('%')
+            out.push_byte(marks[(c / 16).to_u64()])
+            out.push_byte(marks[(c % 16).to_u64()])
+        }
+    }
+    text_of(out.view_of())
+}
+
+/// The addresses for a server, a user name and a password, or none when they cannot be right. The whole list comes in one
+/// request, as the provider wants it: asking for each series would be thousands.
+pub fn account(server: str, user: str, password: str) -> Option<Account> {
+    let u = user.trim()
+    let p = password.trim()
+    let host = server.trim().clone()
+    if u.is_empty() || p.is_empty() { return .None }
+    let scheme = "http://"
+    if host.contains("://") {
+        let at = host.find("://") catch { _ => return .None }
+        let named = std.bytes.of_str(host)
+        let secure = at == 5
+        for i in 0..at { if i < 5 && (named[i] | 32) != b"https"[i] { return .None } }
+        if at != 4 && at != 5 { return .None }
+        if secure { scheme = "https://" }
+        host = host[at + 3..host.len()].clone()
+    }
+    // A person pastes what they were sent, often with a page behind it.
+    let d = std.bytes.of_str(host)
+    let end: u64 = 0
+    while end < d.len() && d[end] != '/' && d[end] != '?' && d[end] != '#' {
+        if d[end] <= ' ' || d[end] == '@' || d[end] == '|' || d[end] == '"' { return .None }
+        end += 1
+    }
+    if end == 0 { return .None }
+    let base = "$scheme${host[0..end]}"
+    let who = "username=${escaped(u)}&password=${escaped(p)}"
+    .Some(Account { list: "$base/get.php?$who&type=m3u_plus&output=ts", guide: "$base/xmltv.php?$who" })
+}
+
+/// The same for a shell: three lines in, two lines out, or nothing.
+pub fn account_lines(text: str) -> str {
+    let f = text.split("\n")
+    if f.len() != 3 { return "" }
+    if account(f[0], f[1], f[2]) is .Some(a) { "${a.list}\n${a.guide}" } else { "" }
+}

@@ -11,6 +11,8 @@ uint32_t tv_ask(uint64_t h, uint32_t what, uint32_t a, uint32_t b, const uint8_t
 uint32_t tv_text(uint64_t h, uint32_t what, uint32_t id, uint8_t *out, size_t room);
 /// Takes a small guide for the answers about what is on; a bad one changes nothing.
 bool tv_guide(uint64_t h, const uint8_t *d, size_t n);
+/// Server, user name and password by line; the addresses of the list and of the guide by line, or nothing.
+uint32_t tv_account(const uint8_t *text, size_t n, uint8_t *out, size_t room);
 /// Judges a list without keeping it: 0 take, 1 ask, 2 empty, 3 not a list, 4 cut.
 uint64_t liste_count_open(void);
 uint64_t liste_count_feed(uint64_t h, const uint8_t *d, size_t n, bool last);

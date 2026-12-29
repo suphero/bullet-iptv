@@ -12,6 +12,7 @@ test "headers_of_a_stream" {
     assert c.headers(1) == "User-Agent=A%20%26%20B%3D100%25&Referer=http://r/x"
     assert c.headers(2) == "User-Agent=J%201&Cookie=a%3Db"
     assert c.headers(3) == ""
+    assert c.stream(2, "http://h/3.ts") == "http://h/3.ts|User-Agent=J%201&Cookie=a%3Db" && c.stream(3, "http://h/4.ts") == "http://h/4.ts" && c.stream(2, "") == ""
 }
 
 test "a_header_cannot_bring_another_one" {

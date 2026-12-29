@@ -25,6 +25,12 @@ pub fn Catalog.shift(c: Catalog, r: u32) -> i64 { if c.extra(r) is .Some(i) { c.
 /// What a stream's server wants to be told, empty for nearly all. It may hold the subscription: never show or log it.
 pub fn Catalog.headers(c: Catalog, r: u32) -> str { if c.extra(r) is .Some(i) { c.extras[i].headers.clone() } else { "" } }
 
+/// What a player is given to open: the address, and behind a bar the headers.
+pub fn Catalog.stream(c: Catalog, r: u32, address: str) -> str {
+    let h = c.headers(r)
+    if h.is_empty() || address.is_empty() { address.clone() } else { "$address|$h" }
+}
+
 /// The first channel with a number that is not in a hidden group.
 pub fn Catalog.numbered(c: Catalog, number: u32, hidden: Hidden) -> Option<u32> {
     for i in 0..c.extras.len() {

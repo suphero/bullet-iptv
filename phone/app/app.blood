@@ -23,6 +23,7 @@ pub enum Msg {
     TakeAllOff
     EditGroups { kind: liste.Kind }
     ListAddress
+    ListAccount
     ListEvery
     ListNow
     ListForget
@@ -671,6 +672,7 @@ fn State.act(mut s: State, msg: Msg) {
         .TakeAllOff => { if s.off_sure { s.take_all_off() } else { s.off_sure = true } }
         .EditGroups { kind } => { s.nav.open(.Groups { kind }) }
         .ListAddress => { s.list_act(msg) }
+        .ListAccount => { s.list_act(msg) }
         .ListEvery => { s.list_act(msg) }
         .ListNow => { s.list_act(msg) }
         .ListForget => { s.list_act(msg) }

@@ -20,7 +20,7 @@ struct OnAir {
 final class Core {
     /// Numbered as in tv/lib.blood.
     enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on }
-    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls }
+    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers }
     private let h: UInt64
     private var file: FileHandle?
     private var numbers = [UInt32](repeating: 0, count: 4096), bytes = [UInt8](repeating: 0, count: 4096)
@@ -75,6 +75,8 @@ final class Core {
         return Card(rec: rec, kind: kind, group: a[1], title: text(.title, rec), own: kind == .show ? text(.episode, rec) : "", url: range(2), logo: range(4),
                     season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1)
     }
+    /// What a player opens: the address, and behind a bar what its server wants to be told (core/extra.blood).
+    func stream(_ c: Card) -> String? { address(c.url).map { let h = text(.headers, c.rec); return h.isEmpty ? $0 : $0 + "|" + h } }
     /// A piece of the list file. The addresses hold the subscription: they are never logged.
     func address(_ r: Range<UInt64>) -> String? {
         guard let file, (1...8000).contains(r.count), (try? file.seek(toOffset: r.lowerBound)) != nil, let d = try? file.read(upToCount: r.count), d.count == r.count else { return nil }

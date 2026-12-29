@@ -88,7 +88,7 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
             val all = c.ask(Ask.PLAYS, rec); val keys = c.text(Text.PLAY_KEYS, rec).split('\n'); val names = HashMap<Int, String>()
             val items = (1 until all.size).mapNotNull { n ->
                 val x = Card.of(c, all[n]) ?: return@mapNotNull null
-                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), b.address(x.urlAt, x.urlLen) ?: return@mapNotNull null, x.kind == LIVE)
+                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), (b.address(x.urlAt, x.urlLen) ?: return@mapNotNull null) + c.text(Text.HEADERS, x.rec).let { if (it.isEmpty()) "" else "|$it" }, x.kind == LIVE)
             }
             items to (all.firstOrNull() ?: 0)
         }) { (items, at) -> if (items.isNotEmpty()) s.remote.watch(items, at.coerceIn(items.indices), if (fromStart) 0 else null) }

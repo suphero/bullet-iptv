@@ -291,3 +291,36 @@ test "a_phone_that_left_a_playing_tv_leaves_the_provider_alone_for_a_day" {
     s.linked(text_event(LINK_TICK, 0, ""))
     assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, LIST_FETCH]
 }
+
+fn offers_account(s: State) -> bool {
+    for x in s.list_lines() { if x.msg is .Some(m) { if m is .ListAccount { return true } } }
+    false
+}
+
+test "an_account_gives_the_list_and_the_guide" {
+    let s = ready()
+    assert offers_account(s)
+    s.list_act(.ListAccount)
+    assert bodies(s) == ["account"]
+    listed(mut s, "account\nh:80\nali\ngizli")
+    let o = bodies(s)
+    assert o.contains("http://h:80/get.php?username=ali&password=gizli&type=m3u_plus&output=ts")
+    assert o.contains("http://h:80/xmltv.php?username=ali&password=gizli")
+    assert jobs(s).contains(LIST_ADDRESS) && jobs(s).contains(GUIDE_ADDRESS)
+    assert s.house.list.has_url && s.house.guide.has_url && !offers_account(s) && !s.house.write().contains("gizli")
+}
+
+test "an_account_that_cannot_be_right_is_said_so" {
+    let s = ready()
+    listed(mut s, "account\n\nali\ngizli")
+    assert s.toast_ == s.say("check_the_account") && !s.house.list.has_url && jobs(s).is_empty()
+}
+
+test "an_account_leaves_a_chosen_guide_alone" {
+    let s = ready()
+    listed(mut s, "guide_address\nhttp://g/x.xml")
+    listed(mut s, "account\nh\nali\ngizli")
+    let n: u64 = 0
+    for j in jobs(s) { if j == GUIDE_ADDRESS { n += 1 } }
+    assert n == 1
+}

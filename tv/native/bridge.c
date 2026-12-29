@@ -126,6 +126,18 @@ JNIEXPORT jintArray JNICALL J(countEnd)(JNIEnv *env, jobject self, jlong h, jlon
   return r;
 }
 
+JNIEXPORT jbyteArray JNICALL J(account)(JNIEnv *env, jobject self, jlong h, jbyteArray text) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (put(env, t, text, (*env)->GetArrayLength(env, text))) return 0;
+  if (!room(t, &t->out, &t->out_len, TEXT)) { fail(env, "out of memory"); return 0; }
+  u32 n = w2c_tvlist_tv_account(&t->core, t->in, (*env)->GetArrayLength(env, text), t->out, t->out_len);
+  if (n > t->out_len) n = 0;
+  jbyteArray r = (*env)->NewByteArray(env, n);
+  if (r) (*env)->SetByteArrayRegion(env, r, 0, n, (jbyte *)at(t, t->out));
+  return r;
+}
+
 JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()

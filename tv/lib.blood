@@ -377,6 +377,14 @@ pub fn c_guide(h: u64, d: [u8]) -> bool {
     ok
 }
 
+/// The addresses of an account: server, user name and password by line; the list and the guide by line, or nothing.
+@export("tv_account")
+pub fn c_account(text: [u8], mut out: [u8]) -> u32 {
+    let d = std.bytes.of_str(liste.account_lines(std.text.from_utf8_slice(text) catch { _ => "" }))
+    for i in 0..std.num.min<u64>(d.len(), out.len()) { out[i] = d[i] }
+    d.len().to_u32()
+}
+
 /// Judges a list on its way to the disk, without keeping it: the pieces are given as to tv_feed.
 @export("liste_count_open")
 pub fn c_count_open() -> u64 { std.hot.box_new<liste.Counting>(liste.Counting.new()) }

@@ -198,7 +198,7 @@ fn State.guide_done(mut s: State, job: u32, why: str, partly: str) {
     s.house_mark()
 }
 
-priv fn State.guide_entered(mut s: State, text: str) {
+fn State.guide_entered(mut s: State, text: str) {
     let urls: Vec<str> = []
     for w in text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ") { if !w.is_empty() { urls.push(w.clone()) } }
     if urls.is_empty() { return }

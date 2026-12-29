@@ -209,6 +209,7 @@ fn State.list_told(mut s: State, body: str) {
         }
     } else if what == "done" { s.list_done(rest) }
     else if what == "address" { s.address_entered(rest.trim()) }
+    else if what == "account" { s.account_entered(rest) }
     else if what == "kept" { if s.box_is_up() { s.give_address(rest) } }
     s.renew()
 }
@@ -268,6 +269,19 @@ priv fn State.address_entered(mut s: State, url: str) {
     s.house_mark()
 }
 
+/// Three lines: the server, the user name and the password.
+priv fn State.account_entered(mut s: State, text: str) {
+    let two = liste.account_lines(text).split("\n")
+    if two.len() != 2 {
+        s.toast("check_the_account")
+        return
+    }
+    s.address_entered(two[0])
+    // A guide that somebody chose stays; one that the list names itself goes before this one anyway.
+    let known = if s.on_box() { if s.house.guide.from_box is .Some(b) { b.has_url } else { false } } else { s.house.guide.has_url }
+    if !known { s.guide_entered(two[1]) }
+}
+
 priv fn State.give_address(mut s: State, url: str) {
     s.ask_list("list_url", ",\"url\":${std.json.encode<str>(url)},\"every\":${s.list_every()}")
     s.house.list.given = s.link.number
@@ -282,6 +296,7 @@ fn State.list_act(mut s: State, msg: Msg) {
     let up = s.box_is_up()
     match msg {
         .ListAddress => { s.list_order(LIST_ENTER, "") }
+        .ListAccount => { s.list_order(LIST_ENTER, "account") }
         .ListEvery => {
             let e = s.list_every()
             let next: u64 = if e == 24 { 168 } else if e == 168 { 0 } else if e == 0 { 12 } else { 24 }
@@ -373,6 +388,7 @@ fn State.list_lines(s: State) -> Vec<Setting> {
         return out
     }
     out.push(item(.Fetch, s.say("list_address"), if has { s.say("saved_and_kept_hidden_tap_to_change") } else { s.say("paste_the_address_from_your_provider") }, .ListAddress))
+    if !has { out.push(item(.Phone, s.say("sign_in"), s.say("sign_in_help"), .ListAccount)) }
     if has {
         out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
         out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))

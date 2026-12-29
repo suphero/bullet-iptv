@@ -126,7 +126,7 @@ fn State.address(s: State, rec: u32) -> str needs { Shell } {
     let b = std.bytes.Bytes.new()
     for _ in 0..x.url_len + 1 { b.push_byte(0) }
     let n = Shell.address(s.version, x.url_at, x.url_len, mut b.slice_mut(0, b.len()))
-    std.text.from_utf8_slice(b.view_of()[0..n.to_u64()]) catch { std.Malformed => "" }
+    s.cat.stream(rec, std.text.from_utf8_slice(b.view_of()[0..n.to_u64()]) catch { std.Malformed => "" })
 }
 
 fn State.send_want(mut s: State) needs { Shell } {
