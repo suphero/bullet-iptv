@@ -1,0 +1,60 @@
+test "audit_switching_tv_after_the_film_ended" {
+    let s = film_on_cast(0)
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c2\nYatak\n192.168.0.17"))
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"PLAYING\",\"currentTime\":595}]}")
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"IDLE\",\"idleReason\":\"FINISHED\",\"currentTime\":599}]}")
+    dbg(s.link.state.phase == .Ended)
+    let turn = s.own.turn
+    apply(mut s, .UseCast { id: "c2" })
+    let _ = sent_out(mut s)
+    s.linked(text_event(LINK_SERVE, turn, "dropped"))
+    dbg(s.own.stage == .Closing)
+    apply(mut s, .Play { rec: 1 })
+    s.now += 6000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    s.linked(text_event(LINK_SERVE, turn, "dropped"))
+    dbg(s.own_opening().is_some())
+    assert s.own.stage == .Shut
+}
+
+test "audit_list_fetch_again_after_every_stream" {
+    let s = ready()
+    s.wall = 1000000000
+    s.house.list.has_url = true
+    s.house.list.last = s.day_ms() - 1000
+    s.house.list.wanted = true
+    s.renew()
+    let a = sent_out(mut s)
+    dbg(a.clone())
+    apply(mut s, .Play { rec: 0 })
+    let b = sent_out(mut s)
+    dbg(b.clone())
+    s.linked(text_event(LINK_LIST, 0, "done\n3\nstopped"))
+    let _ = sent_out(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
+    apply(mut s, .Back)
+    dbg(s.own.stage == .Closing)
+    s.now += 1000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    let n: u64 = 0
+    for o in s.orders { if o is .List { what, .. } { if what == LIST_FETCH { n += 1 } } }
+    dbg(n)
+    assert n == 0
+}
+
+test "audit_day_page_after_a_new_list" {
+    let s = ready()
+    let t = "#EXTM3U\n#EXTINF:-1 group-title=\"TR ULUSAL\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR ULUSAL\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let _ = s.attach(list(t), 2)
+    apply(mut s, .DayOf { rec: 1 })
+    let was = s.cat.name(1).to_owned()
+    let u = "#EXTM3U\n#EXTINF:-1 group-title=\"TR ULUSAL\",Sifir\nhttp://h/live/u/p/0.ts\n#EXTINF:-1 group-title=\"TR ULUSAL\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR ULUSAL\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let _ = s.attach(list(u), 3)
+    let .Some(rec) = s.day_open() else {
+        assert false
+        return
+    }
+    dbg(was.clone())
+    dbg(s.cat.name(rec).to_owned())
+    assert s.cat.name(rec) == was
+}
