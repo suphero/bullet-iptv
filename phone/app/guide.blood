@@ -316,7 +316,7 @@ fn State.shift_guide(mut s: State) {
 
 priv fn State.shift_line(s: State) -> Setting {
     let n = s.house.guide.shift
-    item(.On, s.say("guide_shift"), if n == 0 { s.say("guide_shift_none") } else { s.say_with("guide_shift_by", ["${if n > 0 { "+" } else { "" }}$n"]) }, .GuideShift)
+    item(.Timer, s.say("guide_shift"), if n == 0 { s.say("guide_shift_none") } else { s.say_with("guide_shift_by", ["${if n > 0 { "+" } else { "" }}$n"]) }, .GuideShift)
 }
 
 /// What a channel shows now and next; none when the guide does not know.

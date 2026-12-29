@@ -189,7 +189,7 @@ pub fn State.flush(mut s: State) needs { Shell } {
     for t in std.mem.take(mut s.times) { Shell.note(std.bytes.of_str(t)) }
     s.send_want()
     if s.own_opening() is .Some(w) {
-        let url = s.address_of(w, s.address(w.rec))
+        let url = s.own_address(w, s.address(w.rec))
         let body = s.own_open(w, url)
         if !body.is_empty() { Shell.link(8, s.own.turn, std.bytes.of_str(body)) }
     }

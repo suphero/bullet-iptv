@@ -30,6 +30,58 @@ fn State.past_from(s: State, rec: u32) -> u64 {
     if days == 0 { now } else { now - std.num.min<u64>(now, std.num.min<u64>(days * 86400, PAST_S)) }
 }
 
+/// How long it is, in milliseconds.
+fn Past.long(p: Past) -> u64 { (p.to - p.from).to_u64() * 1000 }
+
+/// So much may be missing at the end of a recording that is whole.
+const PAST_SLACK_MS: u64 = 60000
+/// The last place to begin at.
+const PAST_LAST_MS: u64 = 10000
+
+// Many servers send a recording like a live stream: without a length, and nobody can move in it. The player then takes
+// what has arrived for the whole. Its real length is known here, and the server can be asked to begin at any second.
+
+/// Puts the player's word right: `new` counts from where the stream was opened.
+fn State.past_heard(mut s: State, mut new: BoxState) {
+    let .Some(p) = s.own.past else { return }
+    if s.own.there || new.dur == 0 { return }
+    if s.own.begins + new.dur + PAST_SLACK_MS < p.long() { s.own.flows = true }
+    if !s.own.flows { return }
+    s.own.arrived = new.dur
+    let cut = new.phase == .Ended && s.own.begins + new.dur + PAST_SLACK_MS < p.long()
+    if new.phase == .Ended { new.pos = new.dur }
+    new.pos += s.own.begins
+    new.dur = p.long()
+    // It broke off. Nothing is opened again by itself: it waits like a film that was paused long ago.
+    if cut {
+        new.phase = .Paused
+        s.own.parked = true
+        s.toast("past_broke_off")
+    }
+}
+
+/// Goes to the place the screen shows already. False when the player can do it by itself.
+fn State.past_moves(mut s: State) -> bool {
+    let .Some(p) = s.own.past else { return false }
+    if !s.own.flows || s.own.there { return false }
+    let at = s.link.state.pos
+    if s.own.stage == .Open && at >= s.own.begins && at <= s.own.begins + s.own.arrived {
+        s.own_say("seek", ",\"pos\":${at - s.own.begins}")
+        return true
+    }
+    s.own_start(.Some(std.num.min<u64>(at, p.long() - std.num.min<u64>(p.long(), PAST_LAST_MS))))
+    // A finger that skips on is waited for: one connection for all its touches.
+    s.pass_by()
+    true
+}
+
+/// What the player here opens: the programme, or a channel's own address. One that flows begins at the place itself.
+fn State.own_address(s: State, w: Want, own: str) -> str {
+    let x = w
+    if s.own.flows && !s.casting() && w.past is .Some(p) { x.past = .Some(Past { from: p.from + ((w.from ?? 0) / 1000).to_u32(), to: p.to }) }
+    s.address_of(x, own)
+}
+
 fn State.play_past(mut s: State, rec: u32, from: u32) {
     if rec.to_u64() >= s.cat.count() || s.wall == 0 { return }
     for x in s.guide.rest(s.cat, rec, from.to_u64(), from.to_u64() + 1) {

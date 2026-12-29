@@ -64,9 +64,9 @@ priv fn panel(s: State, mut v: ui.View<Msg>, audio: bool) {
     let top = if s.panel_beside() { s.edges.top } else { 0.0 }
     v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: s.edges.bottom }, style: back }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(PANEL_HEAD), align: .Center, gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-            if s.day_open().is_some() {
+            if s.day_open() is .Some(rec) {
                 let bold = v.style(words(17.0, SEMIBOLD, ink()))
-                v.text("day", s.say("rest_of_day"), bold)
+                v.text("day", s.day_title(rec), bold)
             } else {
                 pill(mut v, 0, s.say("sound"), 76.0, audio, .Panel { of: .Some(true) })
                 pill(mut v, 1, s.say("subtitles"), 100.0, !audio, .Panel { of: .Some(false) })

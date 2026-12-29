@@ -243,7 +243,9 @@ priv fn programme(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32, x: liste.Slo
             else {
                 let title = s.guide.title(x)
                 let line = w - CELL_GAP - 2.0 * side
-                if words_fit(title, line, 14.0) { v.text_box("title", lines_of(title, line, 14.0, 2), .Fill, .Hug, name) } else { one_line(mut v, "title", title, line, 14.0, name) }
+                // With the dots a cut one may have a longer last word.
+                let cut = lines_of(title, line, 14.0, 2)
+                if words_fit(cut, line, 14.0) { v.text_box("title", cut, .Fill, .Hug, name) } else { one_line(mut v, "title", title, line, 14.0, name) }
             }
         }
     }

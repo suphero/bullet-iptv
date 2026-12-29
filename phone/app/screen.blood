@@ -139,7 +139,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
         }
         if f.tabs_below || over {
             let big = v.style(words(if over { 22.0 } else { 30.0 }, TITLE, ink()))
-            v.text_box("title", if page is .Hours { .. } && s.hours_names() == 0.0 { s.say("guide_short") } else { title(page, s.tongue) }, .Fill, .Hug, big)
+            v.text_box("title", if page is .Hours { .. } && s.hours_names() == 0.0 { s.say("guide_short") } else if page is .Day { rec } { s.day_title(rec) } else { title(page, s.tongue) }, .Fill, .Hug, big)
             v.describe_heading()
             if page != .Device { tools(s, mut v) }
             return

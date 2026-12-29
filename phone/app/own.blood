@@ -31,6 +31,10 @@ pub struct Own {
     index: u64 = 0
     /// What plays here is this programme of the channel, and it is over.
     past: Option<Past> = .None
+    /// Its stream has no length, so another place in it is another stream; where this one begins, and how much of it has arrived.
+    flows: bool = false
+    begins: u64 = 0
+    arrived: u64 = 0
     /// Opened as soon as the stream before it is closed.
     then: Option<Want> = .None
     /// But not before this.
@@ -77,6 +81,7 @@ fn State.own_play(mut s: State, w: Want) {
     let one: Vec<u32> = [w.rec]
     let (items, index) = if w.past.is_some() { (one, 0u64) } else { queue_of(s.cat, w.rec, s.hidden) }
     s.own.past = w.past
+    s.own.flows = false
     s.own.items = move items
     s.own.index = index
     s.own_start(w.from)
@@ -121,7 +126,7 @@ fn State.own_start(mut s: State, from: Option<u64>) {
 /// On the screen at once, before it opens.
 fn State.own_shows(mut s: State, rec: u32, at: u64) {
     let (title, sub) = if s.own.past is .Some(p) { s.past_titles(rec, p) } else { titles(s.cat, rec, s.tongue) }
-    s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live && s.own.past.is_none(), size: s.house.size, pos: at }
+    s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live && s.own.past.is_none(), size: s.house.size, pos: at, dur: if s.own.flows && s.own.past is .Some(p) { p.long() } else { 0 } }
     s.link.state_at = s.now
     s.on_tv = .Some(rec)
     s.scrub = .None
@@ -161,8 +166,11 @@ fn State.own_open(mut s: State, w: Want, address: str) -> str {
     s.own.stage = .Open
     s.own.turn += 1
     let live = s.cat.rec(w.rec).kind == .Live && w.past.is_none()
-    let from = w.from ?? 0
     s.own.there = s.casting()
+    let flows = w.past.is_some() && s.own.flows && !s.own.there
+    s.own.begins = if flows { (w.from ?? 0) / 1000 * 1000 } else { 0 }
+    s.own.arrived = 0
+    let from = if flows { 0 } else { w.from ?? 0 }
     if s.own.there {
         s.cast_open(address, from)
         return ""
@@ -193,6 +201,7 @@ fn State.own_command(mut s: State, what: str, more: str) {
     else if what == "resume" && (s.own.stage != .Open || s.own.parked || s.own.failed || s.own.over) {
         s.own_start(.Some(if s.own.over { 0 } else { s.link.state.pos }))
     }
+    else if (what == "skip" || what == "seek") && s.past_moves() {}
     else if what == "skip" { s.own_say("seek", ",\"pos\":${s.link.state.pos}") }
     else { s.own_say(what, more) }
     s.own.show_until = s.now + CONTROLS_MS
@@ -208,10 +217,14 @@ fn State.own_step(mut s: State, by: i64) {
     s.own.index = at.to_u64()
     s.own_start(.None)
     // The person may only be passing by on the way to another channel.
-    if s.link.state.live && s.own.then.is_some() {
-        s.own.then_at = s.now + PASSING_MS
-        s.orders.push(.Later { ms: PASSING_MS.to_u32() + 20 })
-    }
+    if s.link.state.live { s.pass_by() }
+}
+
+/// What waits to open waits a moment longer: perhaps something else is wanted already.
+fn State.pass_by(mut s: State) {
+    if s.own.then.is_none() { return }
+    s.own.then_at = s.now + PASSING_MS
+    s.orders.push(.Later { ms: PASSING_MS.to_u32() + 20 })
 }
 
 /// News from the shell's player.
@@ -221,7 +234,7 @@ fn State.own_heard(mut s: State, turn: u32, text: str) {
 
 fn State.own_told(mut s: State, turn: u32, news: Option<BoxState>) {
     if turn != s.own.turn { return }
-    let .Some(new) = news else {
+    let .Some(new) = news.clone() else {
         s.own.stage = .Shut
         s.own.there = false
         s.cast_rest()
@@ -229,6 +242,7 @@ fn State.own_told(mut s: State, turn: u32, news: Option<BoxState>) {
         return
     }
     if s.own.stage != .Open { return }
+    s.past_heard(mut new)
     let old = s.link.state.clone()
     let rec = s.on_tv ?? liste.NONE
     s.link.state = BoxState { title: old.title.clone(), sub: old.sub.clone(), live: old.live, size: s.house.size, countdown: old.countdown, ..new }
