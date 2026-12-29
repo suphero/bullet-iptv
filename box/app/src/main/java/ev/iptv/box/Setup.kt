@@ -1,10 +1,8 @@
 package ev.iptv.box
 
 import android.content.Context
-import ev.iptv.box.data.GuideDesk
-import ev.iptv.box.data.ListFile
+import ev.iptv.box.data.Lists
 import ev.iptv.box.data.Lock
-import ev.iptv.box.data.Renewal
 import ev.iptv.box.link.Phones
 import ev.iptv.box.list.accountOf
 import ev.iptv.box.list.Ask
@@ -14,12 +12,13 @@ import ev.iptv.box.ui.Menu
 import org.json.JSONObject
 
 /** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
-class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val guide: GuideDesk, private val list: ListFile, private val phones: Phones, private val book: Book, lock: Lock) {
+class Setup(private val context: Context, private val remote: Remote, private val lists: Lists, private val phones: Phones, private val book: Book, lock: Lock) {
     /** What only the screen can do. */
     interface Screen { fun pair(); fun askAddress(); fun askAccount(); fun askGuide(); fun toast(text: String); fun again()
         /** [waits]: for how many seconds none is taken. [take] tells what is wrong with the one entered, null when it is good. */
         fun askPin(title: String, note: String, waits: () -> Int, take: (String) -> String?) }
     lateinit var screen: Screen
+    private val list get() = lists.now.list; private val renewal get() = lists.now.renewal; private val guide get() = lists.now.guide
 
     private val open = ArrayList<() -> List<Menu.Row>>()
     val depth get() = open.size
@@ -53,6 +52,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } + listOf(
             row(Said.say("tv.pin"), Said.say(if (gate.on) "tv.pin_on" else "tv.pin_off")) { if (gate.on) asking { go(::pinRows) } else gate.choose { saved() } },
             row(Said.say("list"), if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
+        ) + (if (lists.shown().isEmpty()) emptyList() else listOf(row(Said.say("tv.lists"), lists.shown().find { it.used }?.name ?: "") { go(::listsRows) })) + listOf(
             if (guide.ofList) row(Said.say("guide_address"), Said.say("guide_from_list")) {}
             else if (!guide.hasUrl) row(Said.say("guide_address"), Said.say("guide_none")) { screen.askGuide() }
             else row(Said.say("guide_address"), guideLately()) { go(::guideRows) },
@@ -83,8 +83,8 @@ class Setup(private val context: Context, private val remote: Remote, private va
             out += row(Said.say("use_the_new_list"), Said.say("new_list_is_shorter", "$n", "${list.meta.count}")) { remote.desk("list_accept") }
             out += row(Said.say("keep_the_old_one")) { remote.desk("list_discard") }
         }
-        out += row(Said.say("list_address"), Said.say(if (renewal.hasUrl) "saved_and_kept_hidden_tap_to_change" else "paste_the_address_from_your_provider")) { screen.askAddress() }
-        if (!renewal.hasUrl) out += row(Said.say("sign_in"), Said.say("sign_in_help")) { screen.askAccount() }
+        out += row(Said.say("list_address"), Said.say(if (renewal.hasUrl) "saved_and_kept_hidden_tap_to_change" else "paste_the_address_from_your_provider")) { adding = false; screen.askAddress() }
+        if (!renewal.hasUrl) out += row(Said.say("sign_in"), Said.say("sign_in_help")) { adding = false; screen.askAccount() }
         if (renewal.hasUrl) {
             out += row(Said.say("refresh_now"), lately()) { if (renewal.refresh() != null) screen.toast(Said.say("close_the_stream_first_your_subscription_plays")) }
             out += row(Said.say("how_often_to_refresh"), often(renewal.every)) { go { listOf(12, 24, 168, 0).map { h -> pick(often(h), h == renewal.every) { renewal.set(null, h) } } } }
@@ -92,12 +92,35 @@ class Setup(private val context: Context, private val remote: Remote, private va
         }
         return out
     }
-    fun address(text: String) { if (renewal.set(text, renewal.every) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
+    /** What is typed is for another list, not for the one in use. */
+    private var adding = false
+    private fun listsRows(): List<Menu.Row> {
+        val all = lists.shown()
+        return all.map { x -> row(x.name, if (x.used) "✓" else if (x.coming) Said.say("getting_the_list") else if (x.count > 0) Said.say("tv.entries", "${x.count}") else if (x.why.isEmpty()) "" else lately(x.why, 0), x.used) { use(x.id) } } +
+            (if (lists.room) listOf(row(Said.say("tv.add_list")) { go(::addRows) }) else emptyList()) +
+            (if (all.size > 1) listOf(row(Said.say("tv.remove_list")) { go(::removeRows) }) else emptyList())
+    }
+    private fun use(id: Int) { when (lists.use(id)) { "playing" -> screen.toast(Said.say("close_the_stream_first_your_subscription_plays")); "none" -> screen.toast(Said.say("tv.list_empty")) } }
+    private fun addRows() = listOf(
+        row(Said.say("list_address"), Said.say("paste_the_address_from_your_provider")) { adding = true; screen.askAddress() },
+        row(Said.say("sign_in"), Said.say("sign_in_help")) { adding = true; screen.askAccount() },
+    )
+    private fun removeRows(): List<Menu.Row> = lists.shown().filter { !it.used }.let { all -> if (all.isEmpty()) { back(); rows() } else all.map { x ->
+        row(x.name, if (sure == "list ${x.id}") Said.say("tap_again_to_remove") else "") { twice("list ${x.id}") { lists.drop(x.id) } } } }
+
+    fun address(text: String, epg: String = ""): Boolean {
+        val why = if (adding) lists.add(null, text, epg).second else renewal.set(text, renewal.every)
+        if (why == null && adding) back()
+        if (why != null) screen.toast(Said.say("the_address_must_begin_with_http_or"))
+        return why == null
+    }
 
     fun account(server: String, user: String, password: String) {
         val (list, epg) = accountOf(server, user, password) ?: return screen.toast(Said.say("check_the_account"))
-        address(list)
-        if (!guide.hasUrl) guide(epg)
+        if (adding) address(list, epg)
+        else if (!address(list)) return
+        else if (lists.use != 1) { guide.give(epg); guide.tell(); lists.beat() } // the guide of a further list is its own
+        else if (!guide.hasUrl) guide(epg)
     }
 
     private fun guideRows(): List<Menu.Row> = if (!guide.hasUrl || guide.ofList) { back(); rows() } else listOf(

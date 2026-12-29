@@ -25,7 +25,8 @@ class ServerTest {
     private var news = 0
     private val guide = ev.iptv.box.data.GuideFile(java.io.File(folder, "guide")) { it.first().readBytes() }
     private val lists = ev.iptv.box.data.ListTransfer(file, guide) { news++ }
-    private val server = Server(listening, pairing, phones, patienceMs = 700, penaltyMs = 200, silenceMs = 900, stallMs = 900, greeting = { JSONObject().put("t", "state") }, transfer = { m, i, o -> lists.serve(m, i, o) }) { phone, m, reply ->
+    private var line: ev.iptv.box.data.ListTransfer = lists
+    private val server = Server(listening, pairing, phones, patienceMs = 700, penaltyMs = 200, silenceMs = 900, stallMs = 900, greeting = { JSONObject().put("t", "state") }, transfer = { m, i, o -> line.serve(m, i, o) }) { phone, m, reply ->
         handled += phone.name + ":" + m.getString("t"); reply(JSONObject().put("t", "ok"))
     }.apply { start() }
 
@@ -139,6 +140,17 @@ class ServerTest {
         var at = 0; while (at < n) { val k = minOf(200_000, n - at); Frames.write(s.getOutputStream(), b.copyOfRange(at, at + k)); at += k }
         if (n < size) { s.shutdownOutput(); return null }
         return next()?.let { if (it.getString("t") == "ok") "ok" else it.getString("why") }
+    }
+    /** With a name it becomes another list; the one in use keeps its file, and versions count on from list to list. */
+    @Test fun aListWithANameIsANewOne() {
+        val other = ev.iptv.box.data.ListFile(java.io.File(folder, "two")); val said = java.util.concurrent.CopyOnWriteArrayList<String>(); var why: String? = null
+        line = ev.iptv.box.data.ListTransfer({ ev.iptv.box.data.ListTransfer.From(file, guide, 7, 9) }, { n -> said += n; (if (why == null) other else null) to why }, { f, ok -> assertSame(other, f); said += "$ok" }) { news++ }
+        fun give(id: String, b: ByteArray, sha: String = sha(b)): String { val c = paired(id); c.send("t" to "list_put", "name" to "Two", "size" to b.size, "sha" to sha); val t = c.next()!!; if (t.getString("t") != "go") return t.getString("why"); Frames.write(c.s.getOutputStream(), b); return c.next()!!.let { if (it.getString("t") == "ok") "ok" else it.getString("why") }.also { c.close() } }
+        val b = "#EXTM3U\n#EXTINF:-1,A\nhttp://h/a\n".toByteArray()
+        assertEquals("ok", give("A", b)); assertEquals(listOf("Two", "true"), said); assertEquals(0, news); assertFalse(file.there); assertTrue(other.there)
+        assertEquals("cut", give("B", b, "0".repeat(64))); assertEquals("false", said.last())
+        why = "full"; assertEquals("full", give("C", b)); assertEquals("Two", said.last())
+        file.take(b.inputStream(), b.size.toLong(), null); paired("D").use { it.send("t" to "list_get", "from" to 0); var m = it.next()!!; while (m.getString("t") == "state") m = it.next()!!; assertEquals(8, m.getInt("version")) }
     }
     private fun Client.fetch(from: Int = 0): ByteArray {
         send("t" to "list_get", "from" to from); var m = next()!!; while (m.getString("t") == "state") m = next()!!

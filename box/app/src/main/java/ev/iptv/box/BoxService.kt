@@ -25,6 +25,7 @@ import ev.iptv.box.data.GuideFile
 import ev.iptv.box.data.ListDesk
 import ev.iptv.box.data.ListFile
 import ev.iptv.box.data.ListTransfer
+import ev.iptv.box.data.Lists
 import ev.iptv.box.data.Lock
 import ev.iptv.box.data.Renewal
 import ev.iptv.box.data.Shared
@@ -70,33 +71,55 @@ class BoxService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var player: Player
     lateinit var remote: Remote; private set
-    private val list by lazy { ListFile(File(filesDir, "list")) }
-    /** Screen thread only. */
-    private val renewal: Renewal by lazy {
-        val download = Download(list.fetched { main.post(desk::tell) })
-        Renewal(kept("renewal.json"), Vault(this, "list-address"), System::currentTimeMillis,
-            playing = ::playing, fetch = { url, done -> download.start(url) { why -> main.post { done(why) } } }, wait = { guide.busy }) { desk.tell(); main.post(guide::beat) }
+    /** Screen thread only, except [Lists.now]. */
+    val lists: Lists by lazy {
+        Lists(store("lists.json"), ::playing, { filesDir.usableSpace }, ::wipe, { Said.say("tv.list_n", "$it") }, { ms, f -> main.postDelayed(f, ms) }, ::parts, ::tellLists, ::other)
+    }
+    /** The first list lives where the only one did. */
+    private fun of(id: Int, name: String) = name.substringBefore('.') + (if (id == 1) "" else "-$id") + if ('.' in name) ".json" else ""
+    private fun wipe(id: Int) {
+        for (d in listOf("list", "guide")) File(filesDir, of(id, d)).deleteRecursively()
+        for (f in listOf("renewal.json", "guide.json")) AtomicFile(File(filesDir, of(id, f))).delete()
+        Vault(this, of(id, "list-address")).drop(); Vault(this, of(id, "list-guide")).drop()
+        if (prefs.contains(of(id, "past"))) prefs.edit().remove(of(id, "past")).apply()
+    }
+    private fun parts(id: Int): Lists.Parts {
+        val list = ListFile(File(filesDir, of(id, "list"))); lateinit var p: Lists.Parts
+        /** What the phones hear of a list is about the one in use. */
+        fun used() = lists.now.parts === p
+        val download = Download(list.fetched { main.post { if (used()) p.desk.tell() } })
+        val renewal = Renewal(kept(of(id, "renewal.json")), Vault(this, of(id, "list-address")), System::currentTimeMillis,
+            playing = ::playing, fetch = { url, done -> download.start(url) { why -> main.post { done(why); lists.landed(id, why) } } }, wait = { lists.busyBeside(id, false) }, moved = { p.guide.give("") }) { if (used()) p.desk.tell() else tellLists(); main.post(lists::beat) }
+        // What ended in the last day is kept only for a list whose channels can be watched after the hour ("past"; known also before the list is read again). A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on.
+        val guideFile = GuideFile(File(filesDir, of(id, "guide"))) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000, if (prefs.getBoolean(of(id, "past"), false)) Hours.DAY else 0) } finally { c.close() } }
+        val fetch = GuideFetch(guideFile)
+        val guide = GuideDesk(guideFile, kept(of(id, "guide.json")), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { lists.busyBeside(id, true) },
+            fetch = { urls, done -> fetch.start(urls) { why -> main.post { if (why == null && used()) showGuide(); done(why); lists.beat() } } }, more = { lists.now.guideMore }, given = Vault(this, of(id, "list-guide"))) { if (used()) { server?.broadcast(it); MainActivity.shown?.settled() } }
+        val desk = ListDesk(list, renewal, more = { lists.now.more }) { server?.broadcast(it); tellLists(); MainActivity.shown?.let { a -> readList(); a.settled() } }
+        return Lists.Parts(list, renewal, guideFile, guide, desk).also { p = it }
+    }
+    private var toldLists = ""
+    /** The same is not told twice. */
+    private fun tellLists() { val o = lists.info(); val s = o.toString(); if (s != toldLists) { toldLists = s; server?.broadcast(o) }; MainActivity.shown?.settled() }
+    /** Another list is in use. */
+    private fun other() {
+        shownGuide = -1
+        if (read != -1) { read = -1; book.other() }
+        if (MainActivity.shown == null) lists.now.guide.fromList(emptyList()) // nobody reads the list now
+        lists.now.desk.tell(); lists.now.guide.tell()
     }
     private fun playing() = remote.busy
-    /** What ended in the last day is kept only for a list whose channels can be watched after the hour ("past"; known also before the list is read again). A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on. */
-    private val guideFile by lazy { GuideFile(File(filesDir, "guide")) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000, if (prefs.getBoolean("past", false)) Hours.DAY else 0) } finally { c.close() } } }
-    val guide: GuideDesk by lazy {
-        val fetch = GuideFetch(guideFile)
-        GuideDesk(guideFile, kept("guide.json"), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { renewal.busy },
-            fetch = { urls, done -> fetch.start(urls) { why -> main.post { if (why == null) showGuide(); done(why); renewal.beat() } } }) { server?.broadcast(it); MainActivity.shown?.settled() }
-    }
     private var shownGuide = -1
-    private fun showGuide() { val f = guideFile.current ?: return; if (guideFile.meta.version != shownGuide) { shownGuide = guideFile.meta.version; book.guide(f) } }
-    private val desk: ListDesk by lazy { ListDesk(list, renewal) { server?.broadcast(it); MainActivity.shown?.let { a -> readList(); a.settled() } } }
+    private fun showGuide() { val g = lists.now.guideFile; val f = g.current ?: return; if (g.meta.version != shownGuide) { shownGuide = g.meta.version; book.guide(f) } }
     private lateinit var shared: Shared
     private lateinit var positions: Positions
-    private val setup by lazy { Setup(this, remote, renewal, guide, list, phones, book, Lock(kept("pin.json"), System::currentTimeMillis)) }
+    private val setup by lazy { Setup(this, remote, lists, phones, book, Lock(kept("pin.json"), System::currentTimeMillis)) }
     fun setup() = setup
     /** No list and nobody paired: as it came. */
-    fun fresh() = !list.there && phones.all().isEmpty()
+    fun fresh() = !lists.now.list.there && phones.all().isEmpty()
 
     /** The list for the TV's own pages. Read when they are first shown, and again when another list came. */
-    val book by lazy { Book(::BloodCore, Executors.newSingleThreadExecutor()) { f -> main.post(f) }.also { b -> b.onNews = { arrived = it; news.write(JSONArray(it).toString()); b.house(house()) }; b.onGuides = { urls, past -> prefs.edit().putBoolean("past", past).apply(); guide.fromList(urls) } } }
+    val book by lazy { Book(::BloodCore, Executors.newSingleThreadExecutor()) { f -> main.post(f) }.also { b -> b.onNews = { arrived = it; news.write(JSONArray(it).toString()); b.house(house()) }; b.onGuides = { urls, past -> prefs.edit().putBoolean(of(lists.use, "past"), past).apply(); lists.now.guide.fromList(urls) } } }
     private var read = -1
     private val news by lazy { kept("arrived.json") }
     private var arrived: List<String>? = null
@@ -105,28 +128,30 @@ class BoxService : Service() {
         return household(shared.json(), positions.since(0), a)
     }
     private val tellHouse = Runnable { book.house(house()) }
-    private fun readList() { if (list.meta.version != read) { read = list.meta.version; showGuide(); book.read(list.current, house()) } }
+    private fun readList() { val n = lists.now; if (n.version != read) { read = n.version; showGuide(); book.read(n.list.current, house()) } }
     /** What is asked for and is not about playing. */
     private fun answer(m: JSONObject): JSONObject? {
-        if (m.optString("t") != "invite") return desk.answer(m) ?: guide.answer(m)
+        if (m.optString("t") != "invite") return lists.answer(m) ?: lists.now.desk.answer(m) ?: lists.now.guide.answer(m)
         val link = invite { pairing.invite().key } ?: return JSONObject().put("t", "error").put("why", "busy")
         return JSONObject().put("t", "invited").put("link", link.text())
     }
     private val beat = object : Runnable { override fun run() { beat(); main.postDelayed(this, 300_000) } }
     /** The list goes first when both are due. */
-    private fun beat() { renewal.beat(); guide.beat() }
+    private fun beat() = lists.beat()
     private val phones by lazy {
         Phones(kept("phones.json"))
     }
     /** A small file that is whole or as it was before. */
-    private fun kept(name: String) = Careful(object : Store {
+    private fun kept(name: String) = Careful(store(name), ::full)
+    private fun full() { server?.broadcast(JSONObject().put("t", "note").put("why", "full")) }
+    private fun store(name: String) = object : Store {
         private val file = AtomicFile(File(filesDir, name))
         override fun read() = try { String(file.readFully()) } catch (e: IOException) { "" }
         override fun write(text: String) {
             val out = file.startWrite()
             try { out.write(text.toByteArray()); file.finishWrite(out) } catch (e: IOException) { file.failWrite(out); throw e }
         }
-    }) { server?.broadcast(JSONObject().put("t", "note").put("why", "full")) }
+    }
 
     /** The screen came to the front or was made anew. */
     fun attach(a: MainActivity) {
@@ -159,6 +184,8 @@ class BoxService : Service() {
             JSONObject().put("seen", seen).put("lost", lost).put("db", db ?: JSONObject.NULL).put("kb", android.os.Debug.getPss())
         }
     }
+
+    private fun receive(name: String): Pair<ListFile?, String?> = FutureTask { lists.receive(name) }.also { main.post(it) }.get()
 
     /** The first thing a phone hears; asked on its own thread. */
     private fun greeting(): JSONObject? {
@@ -206,7 +233,7 @@ class BoxService : Service() {
         val socket = Identity.context().serverSocketFactory.createServerSocket(PORT, 50, InetAddress.getByAddress(ByteArray(4))) as SSLServerSocket
         try {
             socket.enabledProtocols = arrayOf("TLSv1.2")
-            val s = Server(socket, pairing, phones, onPaired = { p -> main.post { MainActivity.shown?.tell(Said.say("tv.paired", p.name)) } }, greeting = ::greeting, transfer = ListTransfer(list, guideFile) { main.post(desk::tell) }::serve) { phone, m, reply -> main.post { remote.handle(phone, m, reply) } }
+            val s = Server(socket, pairing, phones, onPaired = { p -> main.post { MainActivity.shown?.tell(Said.say("tv.paired", p.name)) } }, greeting = ::greeting, transfer = ListTransfer({ lists.now.run { ListTransfer.From(list, guideFile, more, guideMore) } }, ::receive, { f, ok -> main.post { lists.received(f, ok) } }) { main.post { lists.now.desk.tell() } }::serve) { phone, m, reply -> main.post { remote.handle(phone, m, reply) } }
             fingerprint = Identity.fingerprint()
             synchronized(this) {
                 if (gone) { socket.close(); return }

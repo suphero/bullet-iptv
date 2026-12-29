@@ -33,6 +33,7 @@ android {
     }
     lint { checkReleaseBuilds = false }
     // The list part for this Mac, see tv/native/build.sh.
+    testOptions.unitTests.isReturnDefaultValues = true // android.util.Log
     testOptions.unitTests.all { it.systemProperty("java.library.path", file("../../tv/native/gen").path); it.inputs.files(file("../../tv/native/gen/libtvlist.dylib")) }
 }
 

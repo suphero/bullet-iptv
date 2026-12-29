@@ -61,6 +61,7 @@ class GuideFile(private val dir: File, private val roof: Long = 100L * 1024 * 10
         } finally { drop() }
     }
 
+    @Synchronized fun clear() { val m = meta; meta = Meta(m.version); if (m.size > 0) file(m).delete() }
     @Synchronized fun open(): InputStream? = current?.let(::FileInputStream)
 
     private fun save(input: InputStream, f: File, announced: Long): String? {

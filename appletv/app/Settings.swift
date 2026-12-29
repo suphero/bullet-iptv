@@ -64,6 +64,7 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             if h.gate.on { h.gate.through { h.afterPin { self.go(Said.say("tv.pin")) { $0.pinRows() } } } } else { h.gate.choose { [weak self] in self?.again() } }
         })
         all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
+        if let u = h.lists.shown.first(where: \.used) { all.append(Row(name: Said.say("tv.lists"), value: Said.say("tv.list_n", "\(u.id)")) { [unowned self] in go(Said.say("tv.lists")) { $0.listsRows() } }) }
         if !h.ofList.isEmpty { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_from_list"))) }
         else if !h.guide.hasUrl { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }) }
         else { all.append(Row(name: Said.say("guide_address"), value: guideLately()) { [unowned self] in go(Said.say("guide_address")) { $0.guideRows() } }) }
@@ -97,6 +98,23 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
     private func guideLately() -> String {
         let r = Home.one.guide!, why = r.why.isEmpty ? Home.one.guideFile.partly : r.why
         return r.busy ? Said.say("guide_getting") : ["not_a_guide", "not_found", "too_big"].contains(why) ? Said.say("guide_not_a_guide") : lately(why, r.last)
+    }
+    private func listsRows() -> [Row] {
+        let h = Home.one, l = h.lists!
+        func state(_ x: Lists.Shown) -> String { x.coming ? Said.say("getting_the_list") : x.count > 0 ? Said.say("tv.entries", "\(x.count)") : x.why.isEmpty ? "" : lately(x.why, 0) }
+        var all = l.shown.map { x in Row(name: Said.say("tv.list_n", "\(x.id)"), value: state(x), on: x.used) { if let no = l.use(x.id) { h.say(Said.say(no == "playing" ? "close_the_stream_first_your_subscription_plays" : "tv.list_empty")) } } }
+        if l.canAdd { all.append(Row(name: Said.say("tv.add_list")) { [unowned self] in go(Said.say("tv.add_list")) { s in let back = { [weak s] in _ = s?.navigationController?.popViewController(animated: true) }; return [
+            Row(name: Said.say("list_address"), value: Said.say("paste_the_address_from_your_provider")) { h.askAddress(added: back) },
+            Row(name: Said.say("sign_in"), value: Said.say("sign_in_help")) { h.askAccount(added: back) }] } }) }
+        if l.shown.count > 1 { all.append(Row(name: Said.say("tv.remove_list")) { [unowned self] in go(Said.say("tv.remove_list")) { $0.removeRows() } }) }
+        return all
+    }
+    private func removeRows() -> [Row] {
+        Home.one.lists.shown.filter { !$0.used }.map { x in let name = Said.say("tv.list_n", "\(x.id)"); return Row(name: name, value: x.count > 0 ? Said.say("tv.entries", "\(x.count)") : "") { [unowned self] in
+            let a = UIAlertController(title: Said.say("tv.remove_ask", name), message: nil, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: Said.say("tv.remove"), style: .destructive) { [weak self] _ in _ = Home.one.lists.drop(x.id); if Home.one.lists.shown.count < 2 { self?.navigationController?.popViewController(animated: true) } })
+            a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
+        } }
     }
     private func listRows() -> [Row] {
         let h = Home.one, r = h.renewal!; var all: [Row] = []

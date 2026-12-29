@@ -331,4 +331,69 @@ test("the PIN is asked for once for each page, and guards itself") { let m = Mem
     same(g.remove(), false); g.choose {}; same(asked.isEmpty, true); g.through { done += 1 }; same(asked[0]("1111"), "tv.pin_wrong"); same(done, 2); same(asked.removeFirst()("4071"), nil); same(done, 3); g.through { done += 1 }; same(done, 4); g.close(); g.through { done += 1 }; same(done, 4)
     same(asked.removeFirst()("4071"), nil); same(g.remove(), true); same(l.on, false) }
 
+/// Several lists, as on the box (ListsTest.kt).
+final class House5 {
+    let m = Memory(), v = Memory(), c = Clock(), dir = FileManager.default.temporaryDirectory.appendingPathComponent("lists-\(UUID().uuidString)")
+    var playing = false, free = Int64.max, asked: [String] = [], open: [(String, (String?) -> Void)] = [], used: [Int] = [], did = 0, l: Lists!
+    func at(_ d: String, _ id: Int) -> URL { dir.appendingPathComponent(d + Lists.tail(id)) }
+    func net(_ u: String, _ d: @escaping (String?) -> Void) -> () -> Void { asked.append(u); same(open.count, 0); open.append((u, d)); return { self.end("stopped") } }
+    func end(_ why: String?) { if !open.isEmpty { open.removeFirst().1(why) } }
+    func start() {
+        open = []
+        l = Lists(m, playing: { self.playing }, free: { self.free }, wipe: { id in for d in ["list", "guide"] { try? FileManager.default.removeItem(at: self.at(d, id)) }; for n in ["list", "renewal", "guide-renewal"] { self.m.all[n + Lists.tail(id)] = nil }; for n in ["address", "own-guide"] { self.v.all[n + Lists.tail(id)] = nil } }, later: { ms, f in _ = self.c.later(ms, f) }) { id in
+            let k = Named(self.m, id), f = ListFile(self.at("list", id), k), g = GuideFile(self.at("guide", id)), own = Lists.Own(Named(self.v, id))
+            try? FileManager.default.createDirectory(at: self.at("list", id), withIntermediateDirectories: true)
+            let r = Renewal(k, vault: Named(self.v, id), now: { self.c.now }, playing: { self.playing }, missing: { f.current == nil }, wait: { self.l.busyBeside(id, guide: false) }) { u, d in self.net(u) { d($0); self.l.landed(id, $0) } }
+            let gr = Renewal(k, vault: self.v, name: "guide-", now: { self.c.now }, playing: { self.playing }, missing: { false }, good: GuideFile.good, own: { own.mine }, wait: { own.unread && own.given.isEmpty || self.l.busyBeside(id, guide: true) }, fetch: self.net)
+            r.onMove = { own.give("") }
+            return Lists.Shelf(f, r, g, gr, own)
+        }
+        l.onUse = { self.used.append(self.l.use) }
+    }
+    func give(_ f: ListFile, _ n: Int, _ salt: String = "") { let u = dir.appendingPathComponent("in"); try! ("#EXTM3U\n" + (1...n).map { "#EXTINF:-1,F\($0)\(salt)\nhttp://h/\($0)\n" }.joined()).write(to: u, atomically: true, encoding: .utf8); same(f.take(u, announced: -1), .taken) }
+    func land(_ id: Int, _ n: Int = 10) { give(l.all[id]!.list, n, "of \(id)"); end(nil) }
+    var counts: [Int] { l.shown.map(\.count) }
+    /// An app as it was before there were several lists.
+    static func before() -> House5 {
+        let h = House5(); try! FileManager.default.createDirectory(at: h.at("list", 1), withIntermediateDirectories: true); h.give(ListFile(h.at("list", 1), h.m), 100)
+        h.v.all["address"] = "http://h/one"; h.m.all["renewal"] = "{\"every\":24,\"last\":\(h.c.now),\"tried\":\(h.c.now),\"why\":\"\"}"; h.start(); return h
+    }
+}
+let anHour = 3_600_000
+test("an app that is updated has its list as the first, and nothing moves") { let h = House5.before(); same(h.counts, [100]); h.l.beat(); same(h.asked, []); same(h.m.all["lists"], nil); same(h.l.now.renewal.hasUrl, true) }
+test("a new list is in use once it has arrived, one that does not arrive changes nothing") { let h = House5.before()
+    same(h.l.add("h/x"), false); same(h.l.add("http://h/two"), true); same(h.asked, ["http://h/two"]); same(h.l.use, 1); same(h.l.shown[1].coming, true); h.land(2); same(h.l.use, 2); same(h.used, [2]); same(h.counts, [100, 10])
+    _ = h.l.add("http://h/three"); h.end("refused"); same(h.l.use, 2); same(h.l.shown[2].why, "refused"); h.c.pass(5 * anHour); h.l.beat(); same(h.asked.count, 2); same(h.l.use(3), nil); same(h.asked.count, 3); h.land(3); same(h.l.use, 3); h.start(); same(h.l.use, 3); same(h.counts, [100, 10, 10])
+}
+test("going back and forth asks nobody") { let h = House5.before(); _ = h.l.add("http://h/two"); h.land(2); h.asked = []
+    for i in 0..<6 { same(h.l.use(i % 2 + 1), nil); h.l.beat(); h.c.pass(60_000) }; same(h.asked, [])
+    h.c.pass(25 * anHour); h.l.beat(); same(h.asked, ["http://h/two"]); h.end("io"); _ = h.l.use(1); same(h.asked.count, 2); h.end("io"); for i in 0..<6 { _ = h.l.use(i % 2 + 1); h.l.beat() }; same(h.asked.count, 2)
+}
+test("changing stops what is being fetched, and it does not begin again") { let h = House5.before(); _ = h.l.add("http://h/two"); h.land(2); h.l.now.own.addresses = "http://own/g"; h.l.now.own.unread = false; h.l.now.guide.beat(); same(h.asked.last!, "http://own/g")
+    let old = h.l.now; h.asked = []; let d = h.open[0].1; h.open = [("", { _ in h.did += 1 })]; _ = h.l.use(1); same(h.did, 1); old.own.addresses = "http://own/other"; d("stopped"); h.l.beat(); same(h.asked, [])
+    _ = h.l.use(2); same(h.l.now.renewal.refresh(), true); same(h.open.count, 1); _ = h.l.use(1); same(h.open.count, 0); h.asked = []; h.l.beat(); same(h.asked, [])
+}
+test("while something plays the list stays") { let h = House5.before(); _ = h.l.add("http://h/two"); h.land(2); h.playing = true; same(h.l.use(1), "playing"); _ = h.l.add("http://h/three"); same(h.asked.count, 1); h.playing = false; h.l.beat(); same(h.asked.count, 2); h.playing = true; h.land(3); same(h.l.use, 2); h.playing = false; h.l.beat(); same(h.l.use, 3) }
+test("a list that is dropped is gone, its number too, and the one in use stays") { let h = House5.before(); _ = h.l.add("http://h/two"); h.land(2); same(h.l.drop(2), "used"); same(h.l.drop(7), "none"); same(h.l.drop(1), nil); same(h.v.all["address"], nil); same(FileManager.default.fileExists(atPath: h.at("list", 1).path), false)
+    h.v.all["address"] = "left"; h.start(); same(h.v.all["address"], nil); same(h.counts, [10]); for i in 3...6 { same(h.l.add("http://h/\(i)"), true) }; same(h.l.canAdd, false); same(h.l.add("http://h/7"), false); _ = h.l.drop(4); _ = h.l.add("http://h/8"); same(h.l.shown.map(\.id), [2, 3, 5, 6, 7])
+}
+test("a new app gets its first list") { let h = House5(); try? FileManager.default.createDirectory(at: h.dir, withIntermediateDirectories: true); h.start(); same(h.l.shown.count, 0); same(h.l.add("http://h/one"), true); same(h.l.shown.count, 1); h.land(1); same(h.l.use, 1); same(h.counts, [10]); same(h.l.shown[0].coming, false) }
+test("with little space the lists that wait lose their files, not their addresses") { let h = House5.before(); _ = h.l.add("http://h/two"); h.land(2); h.free = 1000; h.l.beat(); same(h.counts, [0, 10]); h.asked = []; h.c.pass(60_000); same(h.l.use(1), nil); same(h.asked, ["http://h/one"]); same(h.l.use, 2); h.land(1); same(h.l.use, 1) }
+test("a guide given with a list is of that list alone, and known before the list is read") { let h = House5.before(); _ = h.l.now.guide.set("http://g/common", every: 24); h.end(nil); h.asked = []
+    same(h.l.add("http://h/two", guide: "x"), false); same(h.counts.count, 1); same(h.l.add("http://h/two", guide: "http://g/two"), true); h.land(2); h.l.beat(); same(h.asked, ["http://h/two", "http://g/two"]); h.end(nil); same(h.v.all["guide-address"], "http://g/common")
+    h.asked = []; h.l.now.own.addresses = "http://named/by-the-list"; h.l.now.own.unread = false; h.l.beat(); same(h.asked, []); h.start(); h.l.beat(); same(h.asked, []); same(h.l.now.own.mine, "http://g/two")
+    _ = h.l.use(1); h.l.now.own.unread = false; h.l.beat(); same(h.l.now.own.mine, ""); same(h.asked, []); _ = h.l.drop(2); same(h.v.all["own-guide-2"], nil)
+}
+test("a given guide goes with the address it came with") { let h = House5.before(); _ = h.l.add("http://h/n", guide: "http://g/n"); h.land(2); same(h.v.all["own-guide-2"], "http://g/n"); h.l.now.renewal.each(12); _ = h.l.now.renewal.set("http://h/n", every: 12); h.end(nil); same(h.v.all["own-guide-2"], "http://g/n")
+    _ = h.l.now.renewal.set("http://h/other", every: 12); h.end(nil); same(h.v.all["own-guide-2"], ""); h.l.now.own.give("http://g/n"); h.l.now.renewal.forget(); same(h.v.all["own-guide-2"], "")
+}
+test("a list without a file is asked for once a minute") { let h = House5.before(); _ = h.l.add("http://h/two"); h.end("io"); h.asked = []; h.c.now += 10_000
+    for _ in 0..<5 { same(h.l.use(2), nil); same(h.l.use(1), nil) }; _ = h.l.use(2); same(h.asked, []); same(h.l.shown[1].coming, true); h.c.pass(49_000); same(h.asked, []); h.c.pass(1_000); same(h.asked, ["http://h/two"]); h.land(2); same(h.l.use, 2)
+}
+test("that minute counts over a restart and while something plays, and ends when another is chosen") { let h = House5.before(); _ = h.l.add("http://h/two"); h.end("stopped"); h.asked = []; _ = h.l.use(2); h.c.now += 20_000; h.start(); h.l.beat(); same(h.asked, [])
+    h.playing = true; h.c.pass(41_000); same(h.asked, []); h.playing = false; h.l.beat(); same(h.asked.count, 1); h.end("io"); _ = h.l.use(2); _ = h.l.use(1); h.c.pass(120_000); h.start(); h.l.beat(); same(h.asked.count, 1)
+}
+test("an entered guide is of all lists") { let h = House5.before(); _ = h.l.now.guide.set("http://g/a", every: 24); h.end(nil); _ = h.l.add("http://h/two"); h.land(2); h.asked = []; h.l.beat(); same(h.asked, []); h.l.now.own.unread = false; h.l.beat(); same(h.asked, ["http://g/a"]); h.end(nil)
+    _ = h.l.now.guide.set("http://g/b", every: 24); h.end(nil); _ = h.l.use(1); h.l.now.own.unread = false; h.asked = []; h.l.beat(); same(h.asked, []); h.c.pass(25 * anHour); h.l.now.guide.beat(); same(h.asked, ["http://g/b"]) }
+
 print("\(ran) tests, \(failed) failures"); exit(failed == 0 ? 0 : 1)

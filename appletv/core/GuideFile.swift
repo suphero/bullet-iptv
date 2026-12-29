@@ -12,6 +12,7 @@ final class GuideFile {
     }
     private var file: URL { dir.appendingPathComponent("guide.bin") }
     var current: URL? { FileManager.default.fileExists(atPath: file.path) ? file : nil }
+    func clear() { try? FileManager.default.removeItem(at: file) }
     /// Where the next download goes.
     func part(_ n: Int) -> URL { let f = dir.appendingPathComponent("part-\(n)"); try? FileManager.default.removeItem(at: f); return f }
 

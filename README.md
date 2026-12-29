@@ -19,6 +19,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - What is on now and next on a live channel, from the XMLTV guide that the list names (`url-tvg`) or from up to four addresses of your own. No guide comes with the app
 - A programme guide by time for a group of channels, and a channel's day with short texts. On a channel whose provider keeps its past (`catchup` in the list), what is over can be watched again
 - Sign in with a server, a user name and a password instead of an address, when the provider gave you those
+- Up to five lists, one of them in use. Changing back to one that was there before is immediate; favorites and continue watching are common to all
 - A PIN of four digits before hidden groups are shown again, on each device by itself. It stops somebody who holds the remote or the phone, not somebody who pairs another phone
 - Channel numbers from the list: search by number, or the digit keys of the TV's remote
 - A sleep timer on the phones: 30, 60 or 90 minutes

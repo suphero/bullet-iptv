@@ -23,7 +23,7 @@ class BookTest {
         }
         override fun house(text: String) = true
         /** The channel "c" has a programme, "gap" only a next one. */
-        override fun ask(what: Int, a: Int, b: Int, text: String) = if (what != Ask.ON) IntArray(0) else { on = text; when (text) { "c" -> intArrayOf(b - 60, b + 60, b + 60, b + 90); "gap" -> intArrayOf(0, 0, b + 60, b + 90); else -> IntArray(4) } }
+        override fun ask(what: Int, a: Int, b: Int, text: String) = if (what == Ask.COUNT) intArrayOf(1) else if (what != Ask.ON) IntArray(0) else { on = text; when (text) { "c" -> intArrayOf(b - 60, b + 60, b + 60, b + 90); "gap" -> intArrayOf(0, 0, b + 60, b + 90); else -> IntArray(4) } }
         private var on = ""
         override fun text(what: Int, id: Int) = when (what) { Text.ON -> if (on == "c") "News" else ""; Text.NEXT -> "Film"; else -> "" }
         override fun guideOpen(nowS: Long, pastS: Long) { got.append("open $nowS $pastS;") }
@@ -50,6 +50,20 @@ class BookTest {
         val g = Fake(); smallGuide(listOf(a), g, 5, 86_400); assertEquals("open 5 86400;one", g.got.toString())
     }
 
+    /** The old one goes first: two lists do not fit into a small box, and what was read of it must not reach the new one. */
+    @Test fun another_list_starts_afresh() {
+        val made = ArrayList<Fake>(); val own = ArrayList<Runnable>(); val main = ArrayList<() -> Unit>(); val guides = ArrayList<Boolean>(); var news = 0; var changes = 0
+        fun run() { while (own.isNotEmpty() || main.isNotEmpty()) { if (own.isNotEmpty()) own.removeAt(0).run() else main.removeAt(0)() } }
+        val b = Book({ if (made.isNotEmpty()) assertTrue("two at once", made.last().closed); Fake().also { made += it } }, { own += it }) { main += it }
+        b.onGuides = { _, p -> guides += p }; b.onNews = { news++ }; b.onChange = { changes++ }
+        val one = File.createTempFile("one", "").apply { writeText("one\n"); deleteOnExit() }; val two = File.createTempFile("two", "").apply { writeText("two\n"); deleteOnExit() }
+        b.guide(one); b.read(one, ""); run(); assertEquals(Book.State.READY, b.state); assertTrue(b.guided); assertEquals(1, guides.size)
+        b.read(one, ""); while (own.isNotEmpty()) own.removeAt(0).run() // read, but the screen has not heard of it
+        var old = 0; b.ask({ 1 }) { old++ }
+        b.other(); assertEquals(Book.State.READING, b.state); assertFalse(b.guided); assertTrue(changes > 1); b.read(two, ""); run()
+        assertEquals(0, old); assertEquals(2, guides.size); assertEquals(Book.State.READY, b.state); assertFalse(b.guided); assertEquals("two\n", made.last().got.toString()); assertEquals(2, made.size)
+        b.other(); b.read(null, ""); run(); assertEquals(Book.State.NONE, b.state)
+    }
     @Test fun what_is_on() {
         val f = Fake(); fun on(key: String) = OnAir.of(f, key, 1000)
         on("c")!!.run { assertEquals("News", title); assertEquals(940, from); assertEquals(1060, to); assertEquals("Film", next); assertEquals(1060, nextFrom); assertFalse(over(1059)); assertTrue(over(1060)) }

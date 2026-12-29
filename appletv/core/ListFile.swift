@@ -77,6 +77,8 @@ final class ListFile {
         return (nil, v == 1, n, size, SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
     }
     func accept() -> Bool { guard let m = next else { return false }; next = nil; return use(waiting, m) }
+    /// Its file goes to make room; what comes next is judged like a first one.
+    func clear() { discard(); try? FileManager.default.removeItem(at: file(meta)) }
     func discard() { next = nil; try? FileManager.default.removeItem(at: waiting) }
 
     private func use(_ f: URL, _ m: Meta) -> Bool {

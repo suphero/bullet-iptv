@@ -78,6 +78,20 @@ The list is the household's single copy: the box refreshes it from the address, 
 
 A separate connection is opened (with `hello`) for `list_get` and `list_put`. That connection closes when the transfer is done and carries no notifications in the meantime. The box does not download the list from the address while it is playing a stream.
 
+### Several lists
+
+The box can keep up to five lists. One is in use: `list_info`, `list_get`, `list_refresh`, `list_url`, `list_forget` and the guide are always about that one. The others wait with their address, their last file and their small guide, so changing to one that was there before needs no request to a provider; each is refreshed by its own time, and only while it is in use. Favourites, places, recent channels and hidden groups belong to the household, not to a list: what the list in use does not have is not shown and not forgotten.
+
+| Message | Fields | Reply |
+|---|---|---|
+| `lists` | | `{"t":"lists","use":1,"next":2,"lists":[{"id":1,"name":"…","count":97794,"has_url":true,"last":0,"why":""}]}`. The same message goes to all phones, without `n`, on every change. `next` is there while a list that has no file yet is being fetched. An older box answers `unknown`, and the phone then shows no lists |
+| `lists_add` | `name`, `url`, `guide` (optional) | `ok` with `id`, `bad`, `full`, `failed`. `guide` is the address of a guide that belongs to this list alone, as an account has one; it goes before a guide that the list names itself and before the common ones, and is deleted with the list, or when the address of the list is changed or forgotten. It is fetched as soon as nothing plays and is in use from the moment it has arrived and is a list; until then, and if it fails, the one before stays in use |
+| `lists_use` | `id` | `ok`, `none`, `playing`. With a file it is in use at once; without one as in `lists_add`, but its address is asked at most once a minute |
+| `lists_name` | `id`, `name` | `ok`, `none`, `bad`. A name has 1 to 40 characters |
+| `lists_drop` | `id` | `ok`, `none`, `used` (the one in use cannot go). Its address, its file and its guide are deleted |
+
+`list_put` with a `name` gives the box a new list instead of the file of the one in use. An `id` is never used again. `version` in `list_info` also grows when another list comes into use. A list is judged short (`asks`) against its own last file only. Addresses are never given back.
+
 ## Programme guide
 
 The box makes one small guide out of the XMLTV files at its addresses, once a day and never while something plays, and the phones get it from the box. Its form is that of `core/guide.blood`; times in it are Unix seconds. An address may hold the subscription; the box does not give it back in any reply.

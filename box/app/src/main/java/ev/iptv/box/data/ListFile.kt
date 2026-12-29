@@ -122,6 +122,9 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         return FileInputStream(file(meta)).apply { channel.position(from) }
     }
 
+    /** Its file goes to make room; what comes next is judged like a first one. */
+    @Synchronized fun clear() { discard(); val f = file(meta); meta = Meta(meta.version); f.delete() }
+
     private fun file(m: Meta) = File(dir, "list-${m.version}.m3u")
     private fun use(f: File, m: Meta): Boolean {
         val old = file(meta)
