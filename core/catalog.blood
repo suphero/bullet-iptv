@@ -26,6 +26,10 @@ pub struct Catalog {
     skipped: u64
     open_end: bool
     odd_end: bool
+    guides: Vec<str>
+    // Channels with a guide's name for them, in the order of the list.
+    guide_recs: Vec<u32>
+    guide_names: Vec<str>
 }
 
 /// The groups the user does not want to see, by number.
@@ -60,6 +64,7 @@ pub fn finish(move b: Builder) -> Catalog {
         recs: std.mem.take(mut b.recs), names: std.mem.take(mut b.names), folded: std.mem.take(mut b.folded),
         groups_: [], starts: [], items_: [], shows_: [], show_folds: std.bytes.Bytes.new(), eps: [], seasons_: [], numbers_: [], show_: [],
         skipped: b.skipped, open_end: b.open_end, odd_end: b.odd_end,
+        guides: std.mem.take(mut b.guides), guide_recs: std.mem.take(mut b.guide_recs), guide_names: std.mem.take(mut b.guide_names),
     }
     for g in 0..b.group_names.len() {
         let name = b.group_names[g].clone()
@@ -124,6 +129,20 @@ pub fn Catalog.group(c: Catalog, g: u32) -> view Group { c.groups_[g.to_u64()] }
 /// Records of a group of channels or films, shows of a group of series.
 pub fn Catalog.items(c: Catalog, g: u32) -> [u32] {
     c.items_[c.starts[g.to_u64()].to_u64()..c.starts[g.to_u64() + 1].to_u64()]
+}
+
+/// Where the list says that its programme guide is. An address may hold the subscription: never show or log it.
+pub fn Catalog.guide_urls(c: Catalog) -> Vec<str> { c.guides.clone() }
+
+/// The name a programme guide has for a channel, empty without one.
+pub fn Catalog.guide_id(c: Catalog, r: u32) -> str {
+    let a: u64 = 0
+    let b = c.guide_recs.len()
+    while a < b {
+        let m = (a + b) / 2
+        if c.guide_recs[m] < r { a = m + 1 } else { b = m }
+    }
+    if a < c.guide_recs.len() && c.guide_recs[a] == r { c.guide_names[a].clone() } else { "" }
 }
 
 pub fn Catalog.rec(c: Catalog, r: u32) -> Rec { c.recs[r.to_u64()] }

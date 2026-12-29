@@ -329,9 +329,12 @@ pub struct Guide {
     channels: Vec<GuideChannel>
     slots_: Vec<Slot>
     titles: str
+    sources: u32
+    // By the rank of the guide, then by "i" and the id, or by "n" and the plain name.
+    known: Map<str, u32>
 }
 
-pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "" } }
+pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "", sources: 0, known: Map.new() } }
 
 /// Reads the small file. It must be whole and untouched.
 pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
@@ -357,7 +360,9 @@ pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
         let end = s.title_at.to_u64() + s.title_len.to_u64()
         if end > titles.len() || !titles.is_char_boundary(s.title_at.to_u64()) || !titles.is_char_boundary(end) { fail Stale {} }
     }
-    Guide { channels, slots_: slots, titles }
+    let g = Guide { channels, slots_: slots, titles, sources: 0, known: Map.new() }
+    g.learn()
+    g
 }
 
 pub fn Guide.title(g: Guide, s: Slot) -> str { g.titles[s.title_at.to_u64()..s.title_at.to_u64() + s.title_len.to_u64()].clone() }
@@ -381,4 +386,120 @@ fn Guide.channel(g: Guide, id: str) -> Option<u32> {
     let want = folded_text(id)
     for i in 0..g.channels.len() { if folded_text(g.channels[i].id) == want { return .Some(i.to_u32()) } }
     .None
+}
+
+fn Guide.learn(mut g: Guide) {
+    for i in 0..g.channels.len() {
+        let rank = g.channels[i].source
+        g.sources = std.num.max<u32>(g.sources, rank + 1)
+        let keys: Vec<str> = ["$rank i${folded_text(g.channels[i].id)}"]
+        for n in 0..g.channels[i].names.len() { keys.push("$rank n${plain_name(g.channels[i].names[n])}") }
+        keys.push("$rank n${plain_name(g.channels[i].id)}")
+        for k in keys { if !g.known.contains(k) { g.known.insert(k.clone(), i.to_u32()) } }
+    }
+}
+
+// What a word of a name says about the picture and not about the channel.
+fn is_quality(w: [u8]) -> bool {
+    for q in ["hd", "fhd", "uhd", "sd", "hevc", "raw", "h265", "1080p", "720p", "50fps", "backup", "yedek"] { if same(w, q) { return true } }
+    false
+}
+
+/// A channel's name without its land, the quality of its picture, blanks and marks. Empty when nothing is left.
+fn plain_name(name: [u8]) -> str {
+    let f = std.bytes.Bytes.new()
+    fold(name, mut f)
+    let d = f.view_of()
+    let p = trimmed(d, 0, d.len())
+    if p.to - p.from > 3 && d[p.to - 3..p.to] == b".tr" { p.to -= 3 }
+    if starts(d, p.from, p.to, b"tr") {
+        let i = p.from + 2
+        while i < p.to && d[i] == ' ' { i += 1 }
+        if i < p.to && (d[i] == ':' || d[i] == '|') { p.from = i + 1 }
+    }
+    let left: Vec<Piece> = []
+    let sharp = Piece.none()
+    // "4K" may be all that tells a channel from another.
+    let named = false
+    let i = p.from
+    while i < p.to {
+        let from = i
+        while i < p.to && (wordy(d[i]) || d[i] == '+') { i += 1 }
+        if i == from {
+            i += 1
+            continue
+        }
+        let end = i
+        while end > from && d[end - 1] == '+' { end -= 1 }
+        let w = d[from..end]
+        if is_quality(w) { continue }
+        if w == b"4k" { sharp = Piece { from, to: end } }
+        else if w != b"trt" && w != b"tv" { named = true }
+        left.push(Piece { from, to: i })
+    }
+    let out = std.bytes.Bytes.new()
+    for x in left { if !(named && x.from == sharp.from && sharp.to > 0) { out.push_bytes(d[x.from..x.to]) } }
+    std.text.from_utf8_lossy(out)
+}
+
+// The land in front of a name like "DE: ATV" or "TR | ATV", in small letters. Empty without one.
+fn land_before(name: [u8]) -> str {
+    let p = trimmed(name, 0, name.len())
+    let i = p.from
+    while i < p.to && i - p.from < 5 && (name[i] | 32) >= 'a' && (name[i] | 32) <= 'z' { i += 1 }
+    let end = i
+    while i < p.to && name[i] == ' ' { i += 1 }
+    if end - p.from < 2 || end - p.from > 4 || i == p.to || (name[i] != ':' && name[i] != '|') { return "" }
+    folded_text(name[p.from..end])
+}
+
+// The land at the end of an id like "atv.tr".
+fn land_behind(id: [u8]) -> str {
+    let n = id.len()
+    if n > 3 && id[n - 3] == '.' && (id[n - 2] | 32) >= 'a' && (id[n - 2] | 32) <= 'z' && (id[n - 1] | 32) >= 'a' && (id[n - 1] | 32) <= 'z' { folded_text(id[n - 2..n]) } else { "" }
+}
+
+fn Guide.agrees(g: Guide, channel: u32, land: str) -> bool {
+    let its = land_behind(g.channels[channel.to_u64()].id)
+    land.is_empty() || its.is_empty() || its == land
+}
+
+/// The guide's channel for a channel of the list. Only what is the same counts; nothing is guessed. Channels of two
+/// lands may share a name, so there the lands must agree as far as they are known.
+fn Guide.of(g: Guide, c: Catalog, rec: u32) -> Option<u32> {
+    if g.sources == 0 || rec.to_u64() >= c.count() || c.rec(rec).kind != .Live { return .None }
+    let id = c.guide_id(rec)
+    let name = plain_name(c.name(rec))
+    let before = land_before(c.name(rec))
+    let land = if before.is_empty() { land_behind(id) } else { before }
+    let by_id = if id.is_empty() { "" } else { plain_name(id) }
+    for rank in 0..g.sources {
+        if !id.is_empty() { if g.known.lookup("$rank i${folded_text(id)}") is .Some(x) { return .Some(x) } }
+        if !name.is_empty() { if g.known.lookup("$rank n$name") is .Some(x) { if g.agrees(x, land) { return .Some(x) } } }
+        if !by_id.is_empty() { if g.known.lookup("$rank n$by_id") is .Some(x) { if g.agrees(x, land) { return .Some(x) } } }
+    }
+    .None
+}
+
+/// The guide's own id of a channel, to look at how well they fit.
+pub fn Guide.known_as(g: Guide, c: Catalog, rec: u32) -> str { if g.of(c, rec) is .Some(x) { g.channels[x.to_u64()].id.clone() } else { "" } }
+
+/// What is on at a moment, and what comes after it.
+pub fn Guide.at(g: Guide, c: Catalog, rec: u32, now_s: u64) -> (Option<Slot>, Option<Slot>) {
+    let .Some(x) = g.of(c, rec) else { return (.None, .None) }
+    for s in g.slots(x) {
+        if s.to.to_u64() <= now_s { continue }
+        if s.from.to_u64() > now_s { return (.None, .Some(s)) }
+        for n in g.slots(x) { if n.from >= s.to { return (.Some(s), .Some(n)) } }
+        return (.Some(s), .None)
+    }
+    (.None, .None)
+}
+
+/// What is on between two moments.
+pub fn Guide.rest(g: Guide, c: Catalog, rec: u32, from_s: u64, to_s: u64) -> Vec<Slot> {
+    let out: Vec<Slot> = []
+    let .Some(x) = g.of(c, rec) else { return out }
+    for s in g.slots(x) { if s.to.to_u64() > from_s && s.from.to_u64() < to_s { out.push(s) } }
+    out
 }

@@ -146,3 +146,134 @@ fn guide_stale(d: [u8]) -> bool {
     Guide.read(d) catch { Stale {} => { bad = true; Guide.none() } }
     bad
 }
+
+// ---- finding a channel's programme
+
+fn channel_line(id: str, name: str) -> str { "#EXTINF:-1 tvg-id=\"$id\" tvg-name=\"$name\" group-title=\"TR | ULUSAL\",$name\nhttp://h/${name.len()}\n" }
+
+fn plain_of(s: str) -> str { plain_name(s) }
+
+test "guide_addresses_of_the_list" {
+    assert catalog("#EXTM3U url-tvg=\"http://a/x.gz,https://b/y?u=1,2\" x=\"1\"\n${channel_line("a", "A")}").guide_urls() == ["http://a/x.gz", "https://b/y?u=1,2"]
+    assert catalog("\u{FEFF}#EXTM3U x-tvg-url=\"http://a/x\"\r\n${channel_line("a", "A")}").guide_urls() == ["http://a/x"]
+    assert catalog("#EXTM3U\n${channel_line("a", "A")}").guide_urls().is_empty()
+    assert catalog("#EXTM3U url-tvg=\"\"\n").guide_urls().is_empty()
+    assert catalog("#EXTM3U url-tvg=\"file:///etc/x\"\n").guide_urls().is_empty()
+    assert catalog("#EXTM3U url-tvg=\"http://1,http://2,http://2,http://3,http://4,http://5\"\n").guide_urls() == ["http://1", "http://2", "http://3", "http://4"]
+}
+
+test "guide_ids_of_channels" {
+    let c = catalog("#EXTM3U\n${film("Film", "F", 5)}${channel_line("trt1.tr", "TR: TRT 1 HD")}${channel_line("", "Boş")}")
+    assert c.guide_id(0) == ""
+    assert c.guide_id(1) == "trt1.tr"
+    assert c.guide_id(2) == ""
+    let with_id = catalog("#EXTINF:-1 tvg-id=\"x\" group-title=\"F\",Film\nhttp://h/movie/u/p/1.mkv\n")
+    assert with_id.guide_id(0) == ""
+}
+
+test "guide_data_survives_the_index" {
+    let c = catalog("#EXTM3U url-tvg=\"http://a/x\"\n${film("Film", "F", 5)}${channel_line("trt1.tr", "TRT 1")}")
+    let d = std.bytes.Bytes.new()
+    encode(c, 9, mut d)
+    let b = decode(d, 9) catch { Stale {} => { assert false; catalog("") } }
+    assert b.guide_urls() == ["http://a/x"]
+    assert b.guide_id(1) == "trt1.tr"
+}
+
+test "guide_plain_names" {
+    assert plain_of("TR: TRT 1 HD+") == "trt1"
+    assert plain_of("TRT 1") == "trt1"
+    assert plain_of("TR | ŞOV TV FHD") == "sovtv"
+    assert plain_of("TV8,5.tr") == "tv85"
+    assert plain_of("TV 8.5") == "tv85"
+    assert plain_of("TRT 4K") == "trt4k"
+    assert plain_of("TRT 1 4K") == "trt1"
+    assert plain_of("TV 4") == "tv4"
+    assert plain_of("TV 4K") == "tv4k"
+    assert plain_of("beIN SPORTS 1") == "beinsports1"
+    assert plain_of("beIN SPORTS 2 HEVC") == "beinsports2"
+    assert plain_of("discovery+") == "discovery+"
+    assert plain_of("DE: ATV") == "deatv"
+    assert plain_of("ntv.de") == "ntvde"
+    assert plain_of("TRT Çocuk") == "trtcocuk"
+    assert plain_of("HD") == ""
+    assert plain_of("") == ""
+}
+
+fn now_of(g: Guide, c: Catalog, rec: u32) -> str {
+    let (now, _) = g.at(c, rec, NOW)
+    if now is .Some(s) { g.title(s) } else { "" }
+}
+
+fn hour_of(channel: str, title: str) -> str { on(channel, "20261229160000", "20261229170000", title) }
+
+test "guide_matches" {
+    let g = guide(guide_xml("${hour_of("trt1.tr", "T")}${hour_of("atv.tr", "A")}"))
+    let c = catalog("${channel_line("TRT1.TR", "Something")}${channel_line("", "TR: TRT 1 HD+")}${channel_line("wrong", "TR: ATV")}${channel_line("ATV.TR", "TR: TRT 1")}${channel_line("", "TR: TRT 4K")}${channel_line("", "AT: ATV")}${channel_line("", "HD")}${film("ATV", "F", 9)}")
+    assert now_of(g, c, 0) == "T"
+    assert now_of(g, c, 1) == "T"
+    assert now_of(g, c, 2) == "A"
+    // The id wins over the name.
+    assert now_of(g, c, 3) == "A"
+    assert now_of(g, c, 4) == ""
+    assert now_of(g, c, 5) == ""
+    assert now_of(g, c, 6) == ""
+    assert now_of(g, c, 7) == ""
+    assert now_of(Guide.none(), c, 0) == ""
+}
+
+test "guide_plain_id" {
+    let g = guide("<tv><channel id=\"NOW.TV.tr\"><display-name>Kanal</display-name></channel>${hour_of("NOW.TV.tr", "N")}</tv>")
+    assert now_of(g, catalog(channel_line("NOWTV.tr", "Başka")), 0) == "N"
+}
+
+test "guide_ranks" {
+    let m = GuideMaker.new(NOW)
+    pour(mut m, "<tv><channel id=\"x1\"><display-name>TRT 1</display-name></channel>${hour_of("x1", "first")}</tv>", 100)
+    m.next_source()
+    pour(mut m, guide_xml("${hour_of("trt1.tr", "second")}${hour_of("atv.tr", "only")}"), 100)
+    let g = opened(m.finish())
+    let c = catalog("${channel_line("trt1.tr", "TRT 1")}${channel_line("", "ATV")}")
+    assert now_of(g, c, 0) == "first"
+    assert now_of(g, c, 1) == "only"
+}
+
+test "guide_now_and_next" {
+    let g = guide(guide_xml("${on("atv.tr", "20261229160000", "20261229170000", "A")}${on("atv.tr", "20261229180000", "20261229190000", "B")}"))
+    let c = catalog(channel_line("atv.tr", "ATV"))
+    assert at_time(g, c, 0) == "A B"
+    assert at_time(g, c, 3599) == "A B"
+    assert at_time(g, c, 3600) == "- B"
+    assert at_time(g, c, 7200) == "B -"
+    // Nothing old stays when the guide has run out.
+    assert at_time(g, c, 10800) == "- -"
+    assert at_time(g, c, 864000) == "- -"
+}
+
+fn at_time(g: Guide, c: Catalog, s: u64) -> str {
+    let (now, next) = g.at(c, 0, NOW + s)
+    let a = if now is .Some(x) { g.title(x) } else { "-" }
+    let b = if next is .Some(x) { g.title(x) } else { "-" }
+    "$a $b"
+}
+
+test "guide_rest" {
+    let g = guide(guide_xml("${on("atv.tr", "20261229160000", "20261229170000", "A")}${on("atv.tr", "20261229170000", "20261229190000", "B")}${on("atv.tr", "20261229190000", "20261229200000", "C")}"))
+    let c = catalog(channel_line("atv.tr", "ATV"))
+    assert g.rest(c, 0, NOW + 3600, NOW + 10800).len() == 1
+    assert g.rest(c, 0, NOW + 3599, NOW + 10801).len() == 3
+    assert g.rest(c, 0, NOW + 90000, NOW + 100000).is_empty()
+}
+
+test "guide_lands_do_not_mix" {
+    let g = guide("<tv>${hour_of("NOW.tr", "tr")}${hour_of("ntv.de", "de")}${hour_of("Lone", "any")}</tv>")
+    let c = catalog("${channel_line("NOW!", "DE: NOW!")}${channel_line("Show", "PL | NOW")}${channel_line("", "TR: NOW HD")}${channel_line("", "NOW")}${channel_line("", "TR: LONE")}${channel_line("NOW.tr", "DE: Any")}${channel_line("now.de", "NOW")}")
+    assert now_of(g, c, 0) == ""
+    assert now_of(g, c, 1) == ""
+    assert now_of(g, c, 2) == "tr"
+    assert now_of(g, c, 3) == "tr"
+    assert now_of(g, c, 4) == "any"
+    // The same id is the same channel, whatever its name says.
+    assert now_of(g, c, 5) == "tr"
+    assert now_of(g, c, 6) == ""
+}

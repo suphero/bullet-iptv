@@ -5,7 +5,7 @@ namespace liste
 pub struct Stale {}
 
 const MARK: u32 = 0x3154534C
-const VERSION: u32 = 2
+const VERSION: u32 = 3
 // Mark, version, length of the list, length of this file, checksum.
 const HEAD: u64 = 32
 
@@ -27,6 +27,11 @@ fn checksum(d: [u8], seed: u64) -> u64 {
 fn put_words(mut out: std.bytes.Bytes, v: [u32]) {
     out.push_u32_le(v.len().to_u32())
     for i in 0..v.len() { out.push_u32_le(v[i]) }
+}
+
+fn put_texts(mut out: std.bytes.Bytes, v: [str]) {
+    out.push_u32_le(v.len().to_u32())
+    for i in 0..v.len() { put_bytes(mut out, v[i]) }
 }
 
 fn put_bytes(mut out: std.bytes.Bytes, v: [u8]) {
@@ -71,6 +76,9 @@ pub fn encode(c: Catalog, source_len: u64, mut out: std.bytes.Bytes) {
     out.push_u64_le(c.skipped)
     out.push_byte(if c.open_end { 1 } else { 0 })
     out.push_byte(if c.odd_end { 1 } else { 0 })
+    put_texts(mut out, c.guides)
+    put_words(mut out, c.guide_recs)
+    put_texts(mut out, c.guide_names)
     let len = out.len()
     out.put_u32_le(0, MARK)
     out.put_u32_le(4, VERSION)
@@ -107,6 +115,12 @@ fn taken_words(mut r: std.bytes.Reader) -> Vec<u32> fails { Stale } {
     if n * 4 > r.remaining() { fail Stale {} }
     let out = Vec.with_capacity<u32>(n)
     for i in 0..n { out.push(word(mut r)?) }
+    out
+}
+
+fn taken_texts(mut r: std.bytes.Reader) -> Vec<str> fails { Stale } {
+    let out: Vec<str> = []
+    for i in 0..word(mut r)?.to_u64() { out.push(taken_text(mut r)?) }
     out
 }
 
@@ -148,8 +162,13 @@ pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
     let skipped = long(mut r)?
     let .Some(cut) = r.u8() else { fail Stale {} }
     let .Some(odd) = r.u8() else { fail Stale {} }
+    let guides = taken_texts(mut r)?
+    let guide_recs = taken_words(mut r)?
+    let guide_names = taken_texts(mut r)?
+    if guide_names.len() != guide_recs.len() { fail Stale {} }
     Catalog {
         recs: recs, names: names, folded: folded, groups_: groups, starts: starts, items_: items, shows_: shows,
         show_folds: show_folds, eps: eps, seasons_: seasons, numbers_: numbers, show_: show_of, skipped: skipped, open_end: cut == 1, odd_end: odd == 1,
+        guides, guide_recs, guide_names,
     }
 }

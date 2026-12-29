@@ -30,6 +30,11 @@ pub struct Builder {
     pub open_end: bool
     /// The last line has no line end and is unlike the others: half a line, or only an odd one.
     pub odd_end: bool
+    /// Where the list says that its programme guide is.
+    pub guides: Vec<str>
+    /// Channels with a guide's name for them, and that name.
+    pub guide_recs: Vec<u32>
+    pub guide_names: Vec<str>
     group_ids: Map<str, u32>
     base: u64
     in_long: bool
@@ -43,7 +48,7 @@ pub struct Builder {
 pub fn Builder.new() -> Builder {
     Builder {
         recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
-        skipped: 0, open_end: false, odd_end: false, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
+        skipped: 0, open_end: false, odd_end: false, guides: [], guide_recs: [], guide_names: [], group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
     }
 }
 
@@ -94,10 +99,10 @@ fn closing(d: [u8], from: u64, end: u64) -> u64 {
 }
 
 @derive(Copy)
-struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece }
+struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece, guide: Piece }
 
 fn info(d: [u8], from: u64, end: u64) -> Info {
-    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none() }
+    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none(), guide: Piece.none() }
     let i = from
     while i < end {
         if d[i] == ',' {
@@ -114,6 +119,7 @@ fn info(d: [u8], from: u64, end: u64) -> Info {
         if d[i..k] == b"group-title" { r.group = v }
         else if d[i..k] == b"tvg-logo" { r.logo = v }
         else if d[i..k] == b"tvg-name" { r.spare = v }
+        else if d[i..k] == b"tvg-id" { r.guide = v }
         i = closing(d, k + 2, end) + 1
     }
     r
@@ -218,6 +224,10 @@ fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
     fold(name, mut b.folded)
     b.names.push(name)
     let has_logo = x.logo.to > x.logo.from
+    if kind == .Live && x.guide.to > x.guide.from {
+        b.guide_recs.push(b.recs.len().to_u32())
+        b.guide_names.push(text_of(d[x.guide.from..x.guide.to]))
+    }
     b.recs.push(Rec {
         kind: kind, id: id, group: group,
         name_at: name_at.to_u32(), name_len: name.len().to_u32(),
@@ -226,6 +236,26 @@ fn add(mut b: Builder, d: [u8], ext: Piece, url: Piece) {
         logo_at: if has_logo { (b.base + x.logo.from).to_u32() } else { 0 },
         logo_len: (x.logo.to - x.logo.from).to_u32(),
     })
+}
+
+const MOST_GUIDES: u64 = 4
+
+// The addresses of a programme guide in the list's first line. They may hold a comma, so only one before a new address parts them.
+fn guides_of(mut b: Builder, d: [u8]) {
+    for name in [" url-tvg=\"", " x-tvg-url=\""] {
+        let w = std.bytes.of_str(name)
+        let at = std.bytes.find(d, 0, d.len(), w)
+        if at == d.len() { continue }
+        let from = at + w.len()
+        let end = std.bytes.find_byte(d, from, d.len(), '"')
+        while from < end {
+            let to = std.num.min<u64>(std.bytes.find(d, from, end, b",http"), end)
+            let v = trimmed(d, from, to)
+            let url = text_of(d[v.from..v.to])
+            if (url.starts_with("http://") || url.starts_with("https://")) && b.guides.len() < MOST_GUIDES && !b.guides.contains(url) { b.guides.push(url) }
+            from = to + 1
+        }
+    }
 }
 
 /// Adds every complete entry of the next piece of the file and returns how many bytes it used.
@@ -263,6 +293,7 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         if line.from == line.to { continue }
         b.last_hash = d[line.from] == '#'
         if b.last_hash {
+            if starts(d, line.from, line.to, b"#EXTM3U") { guides_of(mut b, d[line.from..line.to]) }
             if !starts(d, line.from, line.to, b"#EXTINF") { continue }
             if pending { skipped += 1 }
             b.skipped += skipped
