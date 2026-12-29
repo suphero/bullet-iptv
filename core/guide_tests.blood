@@ -1,0 +1,148 @@
+namespace liste
+
+// 2026-12-29 16:00 UTC
+const NOW: u64 = 1798560000
+const HOUR: u32 = 3600
+
+fn guide_xml(body: str) -> str {
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- made by hand > for tests -->\n<tv generator-info-name=\"x\">\n<channel id=\"trt1.tr\">\n<display-name lang=\"tr\">TRT 1</display-name>\n<display-name>TRT 1 HD</display-name>\n<icon src=\"http://h/a.png\"/>\n</channel>\n<channel id='atv.tr'><display-name>ATV</display-name></channel>\n$body</tv>\n"
+}
+
+fn on(channel: str, from: str, to: str, title: str) -> str {
+    "<programme start=\"$from\" stop=\"$to\" channel=\"$channel\">\n<title lang=\"tr\">$title</title>\n<desc>Uzun <![CDATA[<title>yazı</title>]]></desc></programme>\n"
+}
+
+fn make_in(src: str, size: u64) -> std.bytes.Bytes {
+    let m = GuideMaker.new(NOW)
+    pour(mut m, src, size)
+    m.finish()
+}
+
+// Feeds src in pieces of `size` new bytes, carrying what was not used, as the file reader does.
+fn pour(mut m: GuideMaker, src: str, size: u64) {
+    let d = std.bytes.of_str(src)
+    let from: u64 = 0
+    let to: u64 = 0
+    let done = false
+    while !done {
+        to = if to + size < d.len() { to + size } else { d.len() }
+        done = to == d.len()
+        from += m.feed(d[from..to], done)
+    }
+}
+
+fn guide(src: str) -> Guide { opened(make_in(src, 1000000)) }
+
+fn opened(d: std.bytes.Bytes) -> Guide {
+    Guide.read(d) catch { Stale {} => { assert false; Guide.none() } }
+}
+
+fn plan(g: Guide, id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(c) = g.channel(id) else { return out }
+    for s in g.slots(c) { out.push("${s.from.to_i64() - NOW.to_i64()} ${s.to.to_i64() - NOW.to_i64()} ${g.title(s)}") }
+    out
+}
+
+test "guide_offset" {
+    let g = guide(guide_xml("${on("trt1.tr", "20261229190000 +0300", "20261229200000 +0300", "A")}${on("trt1.tr", "20261229170000", "20261229180000", "B")}${on("trt1.tr", "20261229133000 -0430", "20261229190000 Z", "C")}"))
+    assert plan(g, "trt1.tr") == ["0 3600 A", "3600 7200 B", "7200 10800 C"]
+}
+
+test "guide_window" {
+    let g = guide(guide_xml("${on("trt1.tr", "20261229150000 +0000", "20261229160000 +0000", "over")}${on("trt1.tr", "20261229153000 +0000", "20261229163000 +0000", "on")}${on("trt1.tr", "20261231155900 +0000", "20261231170000 +0000", "last")}${on("trt1.tr", "20261231170000 +0000", "20261231180000 +0000", "far")}"))
+    assert plan(g, "trt1.tr") == ["-1800 1800 on", "172740 176400 last"]
+    let edge = guide(guide_xml("${on("atv.tr", "20261229160000 +0000", "20261229170000 +0000", "a")}${on("atv.tr", "20261231160000 +0000", "20261231170000 +0000", "b")}"))
+    assert plan(edge, "atv.tr") == ["0 3600 a"]
+}
+
+test "guide_entities" {
+    let g = guide(guide_xml("${on("trt1.tr", "20261229160000", "20261229170000", "Esra Erol&apos;da &amp; &#304;")}${on("trt1.tr", "20261229170000", "20261229180000", "<![CDATA[A & <B>]]>")}${on("trt1.tr", "20261229180000", "20261229190000", " iki\n  satır &#x131; &yok; & ")}"))
+    assert plan(g, "trt1.tr") == ["0 3600 Esra Erol'da & İ", "3600 7200 A & <B>", "7200 10800 iki satır ı &yok; &"]
+}
+
+test "guide_without_a_title_is_left_out" {
+    let g = guide(guide_xml("<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"trt1.tr\"><title/></programme>${on("atv.tr", "20261229160000", "20261229170000", "B")}"))
+    assert g.channel("trt1.tr").is_none()
+    assert plan(g, "atv.tr") == ["0 3600 B"]
+}
+
+test "guide_channels" {
+    // A programme may name a channel that is not described, and one may come before its channel.
+    let g = guide("<tv>${on("Early.tr", "20261229160000", "20261229170000", "A")}<channel id=\"Early.tr\"><display-name>Erken &amp; TV</display-name></channel>${on("lone", "20261229160000", "20261229170000", "B")}</tv>")
+    assert plan(g, "early.TR") == ["0 3600 A"]
+    assert plan(g, "lone") == ["0 3600 B"]
+    let .Some(c) = g.channel("Early.tr") else { assert false; return }
+    assert g.names(c) == ["Erken & TV"]
+    assert g.channel("atv.tr").is_none()
+}
+
+fn mixed() -> str {
+    guide_xml("${on("trt1.tr", "20261229190000 +0300", "20261229200000 +0300", "Ana &quot;Haber&quot;")}${on("atv.tr", "20261229150000", "20261229170000", "Şarkı")}<programme channel=\"trt1.tr\" start=\"20261229170000\"><title>Dizi</title></programme>${on("trt1.tr", "20261229180000", "20261229190000", "Son")}")
+}
+
+test "guide_pieces" {
+    let whole = make_in(mixed(), 1000000)
+    assert plan(opened(whole), "trt1.tr") == ["0 3600 Ana \"Haber\"", "3600 7200 Dizi", "7200 10800 Son"]
+    for size in [1u64, 7, 4096] { assert same(make_in(mixed(), size), whole) }
+}
+
+test "guide_no_stop" {
+    let open = "<programme start=\"20261229160000\" channel=\"atv.tr\"><title>A</title></programme><programme start=\"20261229173000\" channel=\"atv.tr\"><title>B</title></programme>"
+    assert plan(guide(guide_xml(open)), "atv.tr") == ["0 5400 A"]
+}
+
+test "guide_order" {
+    let g = guide(guide_xml("${on("atv.tr", "20261229180000", "20261229190000", "C")}${on("atv.tr", "20261229160000", "20261229173000", "A")}${on("atv.tr", "20261229170000", "20261229180000", "B")}${on("atv.tr", "20261229170000", "20261229183000", "B2")}${on("atv.tr", "20261229200000", "20261229193000", "backwards")}"))
+    assert plan(g, "atv.tr") == ["0 3600 A", "3600 7200 B", "7200 10800 C"]
+}
+
+test "guide_not_a_guide" {
+    assert make_in("<html><head><title>404</title></head><body>programme</body></html>", 1000000).is_empty()
+    assert make_in("", 10).is_empty()
+    assert make_in("#EXTM3U\n#EXTINF:-1,A\nhttp://h/1\n", 10).is_empty()
+}
+
+test "guide_bad_times" {
+    let g = guide(guide_xml("${on("atv.tr", "2026", "20261229170000", "x")}${on("atv.tr", "20261329160000", "20261329170000", "x")}${on("atv.tr", "", "", "x")}${on("atv.tr", "19000101000000", "20261229170000", "x")}${on("atv.tr", "202612291600", "202612291700", "A")}"))
+    assert plan(g, "atv.tr") == ["0 3600 A"]
+}
+
+test "guide_sources" {
+    let m = GuideMaker.new(NOW)
+    pour(mut m, guide_xml(on("trt1.tr", "20261229160000", "20261229170000", "first")), 100)
+    m.next_source()
+    pour(mut m, guide_xml(on("trt1.tr", "20261229160000", "20261229170000", "second")), 100)
+    let g = opened(m.finish())
+    assert plan(g, "trt1.tr") == ["0 3600 first"]
+    assert g.source(0) == 0
+    assert g.source(1) == 1
+}
+
+test "guide_endless_element_does_not_stop_it" {
+    // The end of a broken entry never comes; what follows is still read and the pieces do not pile up.
+    let long = "<channel id=\"x\">"
+    for i in 0..30000 { long.push("0123456789012345678901234567890123456789") }
+    let m = GuideMaker.new(NOW)
+    let d = std.bytes.of_str(long)
+    assert m.feed(d, false) > 0
+}
+
+test "guide_damaged" {
+    let d = make_in(mixed(), 1000000)
+    for n in 0..d.len() { assert guide_stale(d.view_of()[0..n]) }
+    for i in 0..d.len() {
+        let v = d.view_of().to_vec()
+        for bit in [1u8, 128] {
+            v[i] = d.view_of()[i] ^ bit
+            assert guide_stale(v)
+        }
+    }
+    assert !guide_stale(d)
+}
+
+fn guide_stale(d: [u8]) -> bool {
+    let bad = false
+    Guide.read(d) catch { Stale {} => { bad = true; Guide.none() } }
+    bad
+}

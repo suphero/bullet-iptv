@@ -1,0 +1,384 @@
+namespace liste
+
+// A programme guide (XMLTV) is read piece by piece into a small file: 48 hours of titles and times, for every channel
+// it knows. Descriptions and pictures are passed over. The file does not depend on the list.
+
+const GUIDE_MARK: u32 = 0x3147504C
+const GUIDE_VERSION: u32 = 1
+const GUIDE_SPAN: u64 = 172800
+/// The small file is not made larger than this.
+const GUIDE_ROOF: u64 = 8388608
+/// An element longer than this is broken: its end is not waited for.
+const MAX_ELEMENT: u64 = 1048576
+const MAX_TITLE: u64 = 300
+
+/// One programme, in seconds since 1970.
+@derive(Copy, Eq)
+pub struct Slot { pub from: u32, pub to: u32, title_at: u32, title_len: u32 }
+
+struct GuideChannel { id: str, names: Vec<str>, source: u32, first: u32, count: u32 }
+
+// `to` is 0 while the end is not known.
+@derive(Copy)
+struct Told { channel: u32, from: u32, to: u32, title_at: u32, title_len: u32, turn: u32 }
+
+pub struct GuideMaker {
+    /// The guide is larger than any device should keep.
+    pub full: bool
+    now: u64
+    source: u32
+    channels: Vec<GuideChannel>
+    by_id: Map<str, u32>
+    told: Vec<Told>
+    titles: str
+}
+
+pub fn GuideMaker.new(now_s: u64) -> GuideMaker {
+    GuideMaker { full: false, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "" }
+}
+
+/// What follows is another guide. For a channel that both know, the one before counts.
+pub fn GuideMaker.next_source(mut m: GuideMaker) {
+    m.source += 1
+    m.by_id = Map.new()
+}
+
+/// Reads the next piece and returns how many bytes it used. Give the unused rest again at the start of the next piece.
+pub fn GuideMaker.feed(mut m: GuideMaker, d: [u8], last: bool) -> u64 {
+    let at: u64 = 0
+    while at < d.len() {
+        let open = std.bytes.find_byte(d, at, d.len(), '<')
+        if open == d.len() { return open }
+        // Long enough to tell the elements apart.
+        if d.len() - open < 11 && !last { return open }
+        let end = if starts(d, open, d.len(), b"<!--") { after(d, open, b"-->") }
+            else if starts(d, open, d.len(), b"<programme") { element_end(d, open, b"</programme>") }
+            else if starts(d, open, d.len(), b"<channel") { element_end(d, open, b"</channel>") }
+            else { open + 1 }
+        if end == 0 {
+            if last { return d.len() }
+            if d.len() - open < MAX_ELEMENT { return open }
+            at = open + 1
+            continue
+        }
+        if starts(d, open, end, b"<programme") { m.programme(d[open..end]) }
+        else if starts(d, open, end, b"<channel") { m.channel(d[open..end]) }
+        at = end
+    }
+    at
+}
+
+// Behind the next `w`, or 0 when it is not here.
+fn after(d: [u8], from: u64, w: [u8]) -> u64 {
+    let p = std.bytes.find(d, from, d.len(), w)
+    if p == d.len() { 0 } else { p + w.len() }
+}
+
+// An element may also end in its own first tag.
+fn element_end(d: [u8], open: u64, close: [u8]) -> u64 {
+    let tag = tag_end(d, open)
+    if tag == 0 { return 0 }
+    if d[tag - 2] == '/' { tag } else { after(d, tag, close) }
+}
+
+// Behind the '>' of the tag at `open`, or 0. A value in quotes may hold one.
+fn tag_end(d: [u8], open: u64) -> u64 {
+    let quote: u8 = 0
+    for i in open + 1..d.len() {
+        let c = d[i]
+        if quote != 0 { if c == quote { quote = 0 } }
+        else if c == '"' || c == '\'' { quote = c }
+        else if c == '>' { return i + 1 }
+    }
+    0
+}
+
+// The raw value of an attribute in the tag that begins `d`.
+fn attribute(d: [u8], tag: u64, name: [u8]) -> [u8] {
+    let i: u64 = 1
+    while i < tag {
+        while i < tag && d[i] > ' ' && d[i] != '=' { i += 1 }
+        while i < tag && d[i] <= ' ' { i += 1 }
+        let from = i
+        while i < tag && d[i] > ' ' && d[i] != '=' { i += 1 }
+        let key = Piece { from, to: i }
+        while i < tag && d[i] <= ' ' { i += 1 }
+        if i >= tag || d[i] != '=' { continue }
+        i += 1
+        while i < tag && d[i] <= ' ' { i += 1 }
+        if i >= tag || (d[i] != '"' && d[i] != '\'') { continue }
+        let close = std.bytes.find_byte(d, i + 1, tag, d[i])
+        if d[key.from..key.to] == name { return d[i + 1..close] }
+        i = std.num.min<u64>(close + 1, tag)
+    }
+    d[0..0]
+}
+
+// What stands in the element `<name …>…</name>` from `at` on, and where to look further; 0 when there is none.
+fn inner(d: [u8], at: u64, open: [u8], close: [u8]) -> (Piece, u64) {
+    let i = at
+    loop {
+        let p = std.bytes.find(d, i, d.len(), open)
+        if p == d.len() { return (Piece.none(), 0) }
+        i = p + open.len()
+        if i < d.len() && (d[i] <= ' ' || d[i] == '>' || d[i] == '/') {
+            let tag = tag_end(d, p)
+            if tag == 0 { return (Piece.none(), 0) }
+            if d[tag - 2] == '/' { return (Piece { from: tag, to: tag }, tag) }
+            let end = std.bytes.find(d, tag, d.len(), close)
+            return (Piece { from: tag, to: end }, end)
+        }
+    }
+}
+
+fn GuideMaker.channel(mut m: GuideMaker, d: [u8]) {
+    let tag = tag_end(d, 0)
+    let id = plain_text(attribute(d, tag, b"id"))
+    if id.is_empty() { return }
+    let c = m.channel_of(id).to_u64()
+    let at = tag
+    loop {
+        let (name, next) = inner(d, at, b"<display-name", b"</display-name>")
+        if next == 0 { return }
+        let text = plain_text(d[name.from..name.to])
+        if !text.is_empty() && !m.channels[c].names.contains(text) { m.channels[c].names.push(text) }
+        at = next
+    }
+}
+
+fn GuideMaker.channel_of(mut m: GuideMaker, id: str) -> u32 {
+    if m.by_id.lookup(id) is .Some(c) { return c }
+    let c = m.channels.len().to_u32()
+    m.channels.push(GuideChannel { id: id.clone(), names: [], source: m.source, first: 0, count: 0 })
+    m.by_id.insert(id.clone(), c)
+    c
+}
+
+fn GuideMaker.programme(mut m: GuideMaker, d: [u8]) {
+    let tag = tag_end(d, 0)
+    let .Some(from) = seconds(attribute(d, tag, b"start")) else { return }
+    if from >= m.now + GUIDE_SPAN { return }
+    let stop = attribute(d, tag, b"stop")
+    let to: u64 = 0
+    if stop.len() > 0 {
+        let .Some(t) = seconds(stop) else { return }
+        if t <= m.now || t <= from { return }
+        to = t
+    }
+    let (piece, _) = inner(d, tag, b"<title", b"</title>")
+    let title = plain_text(d[piece.from..piece.to])
+    let id = plain_text(attribute(d, tag, b"channel"))
+    if title.is_empty() || id.is_empty() { return }
+    if title.len() > MAX_TITLE { title = title[0..title.floor_char_boundary(MAX_TITLE)].clone() }
+    if m.titles.len() + m.told.len() * 16 > GUIDE_ROOF {
+        m.full = true
+        return
+    }
+    let channel = m.channel_of(id)
+    m.told.push(Told { channel, from: from.to_u32(), to: to.to_u32(), title_at: m.titles.len().to_u32(), title_len: title.len().to_u32(), turn: m.told.len().to_u32() })
+    m.titles.push(title)
+}
+
+fn digits(d: [u8], from: u64, n: u64) -> Option<u64> {
+    if from + n > d.len() { return .None }
+    let v: u64 = 0
+    for i in from..from + n {
+        if d[i] < '0' || d[i] > '9' { return .None }
+        v = v * 10 + (d[i] - '0').to_u64()
+    }
+    .Some(v)
+}
+
+/// "20261229190000 +0300" in seconds since 1970. Seconds may be missing; without an offset the time is UTC.
+fn seconds(d: [u8]) -> Option<u64> {
+    let .Some(year) = digits(d, 0, 4) else { return .None }
+    let .Some(month) = digits(d, 4, 2) else { return .None }
+    let .Some(day) = digits(d, 6, 2) else { return .None }
+    let .Some(hour) = digits(d, 8, 2) else { return .None }
+    let .Some(minute) = digits(d, 10, 2) else { return .None }
+    let second = digits(d, 12, 2)
+    if year < 1971 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31 || hour > 24 || minute > 59 { return .None }
+    // Days by the calendar that begins in March, so that the odd day is the last.
+    let y = if month > 2 { year } else { year - 1 }
+    let days = y * 365 + y / 4 - y / 100 + y / 400 + ((month + 9) % 12 * 153 + 2) / 5 + day - 1 - 719468
+    let t = days * 86400 + hour * 3600 + minute * 60 + (second ?? 0)
+    let i: u64 = if second.is_some() { 14 } else { 12 }
+    while i < d.len() && d[i] <= ' ' { i += 1 }
+    if i < d.len() && (d[i] == '+' || d[i] == '-') {
+        let h = digits(d, i + 1, 2) ?? 0
+        let more = if i + 3 < d.len() && d[i + 3] == ':' { i + 4 } else { i + 3 }
+        let off = h * 3600 + (digits(d, more, 2) ?? 0) * 60
+        t = if d[i] == '+' { t - off } else { t + off }
+    }
+    .Some(t)
+}
+
+// Marks like &amp; as the letter they stand for: the letter and how long the mark is, or 0.
+fn mark(d: [u8], at: u64) -> (u32, u64) {
+    let end = std.bytes.find_byte(d, at, std.num.min<u64>(d.len(), at + 12), ';')
+    if end == std.num.min<u64>(d.len(), at + 12) { return (0, 0) }
+    let w = d[at + 1..end]
+    let c: u32 = if w == b"amp" { 38 } else if w == b"lt" { 60 } else if w == b"gt" { 62 } else if w == b"quot" { 34 } else if w == b"apos" { 39 } else { 0 }
+    if c == 0 && w.len() > 1 && w[0] == '#' {
+        let hex = (w[1] | 32) == 'x'
+        for i in (if hex { 2u64 } else { 1 })..w.len() {
+            let x = w[i] | 32
+            let v: u32 = if w[i] >= '0' && w[i] <= '9' { (w[i] - '0').to_u32() } else if hex && x >= 'a' && x <= 'f' { (x - 'a').to_u32() + 10 } else { return (0, 0) }
+            c = c * (if hex { 16 } else { 10 }) + v
+            if c > 0x10FFFF { return (0, 0) }
+        }
+        if c >= 0xD800 && c < 0xE000 { return (0, 0) }
+    }
+    if c == 0 { (0, 0) } else { (c, end + 1 - at) }
+}
+
+/// The text of an element or a value: marks as letters, CDATA as it is, white space as single blanks.
+fn plain_text(d: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    let blank = false
+    let i: u64 = 0
+    let raw: u64 = 0
+    while i < d.len() {
+        if i >= raw && starts(d, i, d.len(), b"<![CDATA[") {
+            raw = std.bytes.find(d, i, d.len(), b"]]>")
+            i += 9
+            continue
+        }
+        if raw > 0 && i == raw {
+            i += 3
+            raw = 0
+            continue
+        }
+        let c = d[i]
+        if c <= ' ' {
+            blank = !out.is_empty()
+            i += 1
+            continue
+        }
+        if blank { out.push_byte(' ') }
+        blank = false
+        if c == '&' && raw == 0 {
+            let (letter, len) = mark(d, i)
+            if len > 0 {
+                if letter > 32 { out.push_str(std.text.from_scalar(letter)) } else { blank = !out.is_empty() }
+                i += len
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+// By channel, then by time; of two that begin together the one told first.
+fn earlier(a: Told, b: Told) -> Ordering {
+    let x = if a.channel != b.channel { (a.channel, b.channel) } else if a.from != b.from { (a.from, b.from) } else { (a.turn, b.turn) }
+    if x.0 < x.1 { .Less } else if x.0 > x.1 { .Greater } else { .Equal }
+}
+
+/// The small file, empty when there is nothing to show. An overlap ends where the next programme begins.
+pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    m.told.sort_by { a, b => earlier(a, b) }
+    let slots: Vec<Slot> = []
+    let kept: Vec<u32> = []
+    let i: u64 = 0
+    while i < m.told.len() {
+        let x = m.told[i]
+        let next = i + 1
+        while next < m.told.len() && m.told[next].channel == x.channel && m.told[next].from == x.from { next += 1 }
+        let follows = next < m.told.len() && m.told[next].channel == x.channel
+        i = next
+        if x.to == 0 && !follows { continue }
+        let to = if follows && (x.to == 0 || m.told[next].from < x.to) { m.told[next].from } else { x.to }
+        if to.to_u64() <= m.now { continue }
+        let c = x.channel.to_u64()
+        if m.channels[c].count == 0 {
+            m.channels[c].first = slots.len().to_u32()
+            kept.push(x.channel)
+        }
+        m.channels[c].count += 1
+        slots.push(Slot { from: x.from, to, title_at: x.title_at, title_len: x.title_len })
+    }
+    if slots.is_empty() { return out }
+    for n in 0..HEAD { out.push_byte(0) }
+    out.push_u32_le(kept.len().to_u32())
+    for k in kept {
+        let c = k.to_u64()
+        put_bytes(mut out, m.channels[c].id)
+        out.push_u32_le(m.channels[c].names.len().to_u32())
+        for n in 0..m.channels[c].names.len() { put_bytes(mut out, m.channels[c].names[n]) }
+        for v in [m.channels[c].source, m.channels[c].first, m.channels[c].count] { out.push_u32_le(v) }
+    }
+    out.push_u32_le(slots.len().to_u32())
+    for s in slots { for v in [s.from, s.to, s.title_at, s.title_len] { out.push_u32_le(v) } }
+    put_bytes(mut out, m.titles)
+    let len = out.len()
+    out.put_u32_le(0, GUIDE_MARK)
+    out.put_u32_le(4, GUIDE_VERSION)
+    out.put_u64_le(8, m.now)
+    out.put_u64_le(16, len)
+    let sum = checksum(out.view_of()[HEAD..len], m.now ^ len)
+    out.put_u64_le(24, sum)
+    out
+}
+
+/// A guide that can be asked. Nothing is known without one.
+pub struct Guide {
+    channels: Vec<GuideChannel>
+    slots_: Vec<Slot>
+    titles: str
+}
+
+pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "" } }
+
+/// Reads the small file. It must be whole and untouched.
+pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
+    let r = std.bytes.Reader.new(d)
+    if word(mut r)? != GUIDE_MARK || word(mut r)? != GUIDE_VERSION { fail Stale {} }
+    let made = long(mut r)?
+    if long(mut r)? != d.len() || long(mut r)? != checksum(d[HEAD..d.len()], made ^ d.len()) { fail Stale {} }
+    let channels: Vec<GuideChannel> = []
+    for i in 0..word(mut r)?.to_u64() {
+        let id = taken_text(mut r)?
+        let names: Vec<str> = []
+        for n in 0..word(mut r)?.to_u64() { names.push(taken_text(mut r)?) }
+        channels.push(GuideChannel { id, names, source: word(mut r)?, first: word(mut r)?, count: word(mut r)? })
+    }
+    let n = word(mut r)?.to_u64()
+    if n * 16 > r.remaining() { fail Stale {} }
+    let slots = Vec.with_capacity<Slot>(n)
+    for i in 0..n { slots.push(Slot { from: word(mut r)?, to: word(mut r)?, title_at: word(mut r)?, title_len: word(mut r)? }) }
+    let titles = taken_text(mut r)?
+    // It may have come over the network: nothing in it may lead outside of it.
+    for c in 0..channels.len() { if channels[c].first.to_u64() + channels[c].count.to_u64() > n { fail Stale {} } }
+    for s in slots {
+        let end = s.title_at.to_u64() + s.title_len.to_u64()
+        if end > titles.len() || !titles.is_char_boundary(s.title_at.to_u64()) || !titles.is_char_boundary(end) { fail Stale {} }
+    }
+    Guide { channels, slots_: slots, titles }
+}
+
+pub fn Guide.title(g: Guide, s: Slot) -> str { g.titles[s.title_at.to_u64()..s.title_at.to_u64() + s.title_len.to_u64()].clone() }
+
+fn Guide.slots(g: Guide, channel: u32) -> [Slot] {
+    let from = g.channels[channel.to_u64()].first.to_u64()
+    g.slots_[from..from + g.channels[channel.to_u64()].count.to_u64()]
+}
+
+fn Guide.names(g: Guide, channel: u32) -> Vec<str> { g.channels[channel.to_u64()].names.clone() }
+fn Guide.source(g: Guide, channel: u32) -> u32 { g.channels[channel.to_u64()].source }
+
+fn folded_text(s: [u8]) -> str {
+    let b = std.bytes.Bytes.new()
+    fold(s, mut b)
+    std.text.from_utf8_lossy(b)
+}
+
+/// The first channel with this id, whatever the case of its letters.
+fn Guide.channel(g: Guide, id: str) -> Option<u32> {
+    let want = folded_text(id)
+    for i in 0..g.channels.len() { if folded_text(g.channels[i].id) == want { return .Some(i.to_u32()) } }
+    .None
+}
