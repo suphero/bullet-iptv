@@ -41,6 +41,28 @@ void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString 
     if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];
 }
 
+void shell_enter_account(void (^done)(NSString *)) {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:words(@"sign_in") message:words(@"sign_in_long") preferredStyle:UIAlertControllerStyleAlert];
+    NSArray<NSString *> *names = @[@"server", @"user_name", @"password"];
+    for (NSUInteger i = 0; i < names.count; i++) [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.placeholder = words(names[i]);
+        f.keyboardType = i ? UIKeyboardTypeDefault : UIKeyboardTypeURL;
+        f.textContentType = i == 0 ? UITextContentTypeURL : i == 1 ? UITextContentTypeUsername : UITextContentTypePassword;
+        f.secureTextEntry = i == 2;
+        f.autocorrectionType = UITextAutocorrectionTypeNo;
+        f.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:words(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *w = a;
+    UIAlertAction *keep = [UIAlertAction actionWithTitle:words(@"save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        (void)x;
+        done([[w.textFields valueForKey:@"text"] componentsJoinedByString:@"\n"]);
+    }];
+    [a addAction:keep];
+    a.preferredAction = keep;
+    if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];
+}
+
 @interface Chooser : NSObject <UIDocumentPickerDelegate>
 @end
 @implementation Chooser

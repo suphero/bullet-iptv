@@ -20,3 +20,5 @@ NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure);
 void shell_guide(NSData *small);
 /// Lets the person type an address. The words' keys.
 void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *));
+/// Asks for a server, a user name and a password and gives them by line.
+void shell_enter_account(void (^done)(NSString *));

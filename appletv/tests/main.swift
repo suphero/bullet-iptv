@@ -165,6 +165,10 @@ test("a list of nothing but addresses is one, and a last address that is cut is 
     same(f.take(give(s + "#EXTINF:-1,Last\nhttp://x/li"), announced: -1), .ask) }
 test("a list that tvOS threw away is missed") { let (f, m, d) = lists(); _ = f.take(give(m3u(5)), announced: -1); try FileManager.default.removeItem(at: f.current!); same(f.current == nil, true); same(ListFile(d, m).current == nil, true) }
 
+test("an account leads to a list and a guide") {
+    same(Core.account(["h:80", "ali", "p&s"])?.list, "http://h:80/get.php?username=ali&password=p%26s&type=m3u_plus&output=ts"); same(Core.account(["h:80", "ali", "p&s"])?.guide, "http://h:80/xmltv.php?username=ali&password=p%26s")
+    same(Core.account(["", "ali", "x"]) == nil, true); same(Core.account(["h", "ali"]) == nil, true) }
+
 // Renewal
 
 final class Net { var asked: [String] = []; var done: ((String?) -> Void)?; var stopped = 0; func fetch(_ u: String, _ d: @escaping (String?) -> Void) -> () -> Void { asked.append(u); done = d; return { self.stopped += 1 } } }

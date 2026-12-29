@@ -197,6 +197,8 @@ class MainActivity : Activity() {
             return try { worker.submit<String> { s.arrived(file, announced, sure) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
         }
         fun enterAddress(title: String, help: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.dialog(s, title, help, done) } } }
+        /** Asks for a server, a user name and a password and gives them by line. */
+        fun enterAccount(done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.account(s, done) } } }
         /** Hands the small programme guide to the screen. */
         fun guide(small: ByteArray) { screen?.post(Native.GUIDE_READY, small) }
         fun press(what: String) { box?.press(what) }

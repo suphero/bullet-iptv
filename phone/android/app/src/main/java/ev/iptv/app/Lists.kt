@@ -8,7 +8,7 @@ import android.net.NetworkCapabilities
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
-import android.widget.FrameLayout
+import android.widget.LinearLayout
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -55,7 +55,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
             GUIDE_TELL -> mover.execute { guides.get()?.let { tell("guide_kept\n" + String(it)) } }
             STOP, GUIDE_STOP -> { stops.incrementAndGet(); web?.let { thread { it.disconnect() } } }
             ADDRESS -> mover.execute { vault.put(body.toByteArray().takeIf { it.isNotEmpty() }) }
-            ENTER -> MainActivity.enterAddress("list_address", "address_help") { tell("address\n" + it.replace("\n", "").trim()) }
+            ENTER -> if (body.isNotEmpty()) MainActivity.enterAccount { tell("account\n$it") } else MainActivity.enterAddress("list_address", "address_help") { tell("address\n" + it.replace("\n", "").trim()) }
             TELL -> mover.execute { vault.get()?.let { tell("kept\n" + String(it)) } }
         }
     }
@@ -209,20 +209,26 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         /** By the verdicts of the guide store. */
         private val GUIDE_WHY = listOf("", "not_a_guide", "cut", "too_big", "io")
 
-        fun dialog(a: Activity, title: String, help: String, done: (String) -> Unit) {
-            val field = EditText(a).apply {
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
-                hint = "http://…"; isSingleLine = true
-            }
+        private const val URI = InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        private fun field(a: Activity, hint: String, type: Int, last: Boolean) = EditText(a).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or type
+            imeOptions = (if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            this.hint = hint; isSingleLine = true
+        }
+        fun dialog(a: Activity, title: String, help: String, done: (String) -> Unit) = ask(a, title, help, listOf(field(a, "http://…", URI, true)), done)
+        fun account(a: Activity, done: (String) -> Unit) = ask(a, "sign_in", "sign_in_long", listOf(
+            field(a, Said.say("server"), URI, false), field(a, Said.say("user_name"), InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, false),
+            field(a, Said.say("password"), InputType.TYPE_TEXT_VARIATION_PASSWORD, true)), done)
+        /** The fields' texts by line. */
+        private fun ask(a: Activity, title: String, help: String, fields: List<EditText>, done: (String) -> Unit) {
             val side = (20 * a.resources.displayMetrics.density).toInt()
             val window = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title))
                 .setMessage(Said.say(help))
-                .setView(FrameLayout(a).apply { setPadding(side, 0, side, 0); addView(field) })
-                .setNegativeButton(Said.say("cancel"), null).setPositiveButton(Said.say("save")) { _, _ -> done(field.text.toString()) }.show()
+                .setView(LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(side, 0, side, 0); fields.forEach(::addView) })
+                .setNegativeButton(Said.say("cancel"), null).setPositiveButton(Said.say("save")) { _, _ -> done(fields.joinToString("\n") { it.text.toString().replace("\n", "") }) }.show()
             // The keyboard's done key is the same as Save.
-            field.setOnEditorActionListener { _, _, _ -> window.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); true }
-            field.requestFocus()
+            fields.last().setOnEditorActionListener { _, _, _ -> window.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); true }
+            fields.first().requestFocus()
         }
     }
 }

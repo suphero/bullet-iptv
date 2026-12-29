@@ -282,6 +282,10 @@ void lists_order(uint32_t what, NSData *body) {
         @synchronized (Fetcher.class) { stopped = YES; [fetching invalidateAndCancel]; }
         return;
     }
+    if (what == APP_LIST_ENTER && body.length) {
+        shell_enter_account(^(NSString *a) { link_list([@"account\n" stringByAppendingString:a]); });
+        return;
+    }
     if (what == APP_LIST_ENTER) {
         shell_enter_address(@"list_address", @"address_help", ^(NSString *a) { link_list([@"address\n" stringByAppendingString:[a stringByReplacingOccurrencesOfString:@"\n" withString:@""]]); });
         return;

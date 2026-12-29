@@ -70,6 +70,17 @@ final class Home {
     var top: UIViewController { var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController ?? UIViewController(); while let p = v.presentedViewController { v = p }; return v }
     func askAddress() { ask("list_address", "atv.type_help") { [self] in renewal.set($0, every: renewal.every) } }
     func askGuide() { ask("guide_address", "guide_help") { [self] in GuideFile.addresses($0).map { guide.set($0, every: 24) } ?? false } }
+    func askAccount() {
+        let a = UIAlertController(title: Said.say("sign_in"), message: Said.say("sign_in_long"), preferredStyle: .alert)
+        let kinds: [(String, UITextContentType)] = [("server", .URL), ("user_name", .username), ("password", .password)]
+        for (name, kind) in kinds { a.addTextField { f in f.placeholder = Said.say(name); f.textContentType = kind; f.keyboardType = kind == .URL ? .URL : .default; f.isSecureTextEntry = kind == .password; f.autocorrectionType = .no; f.autocapitalizationType = .none } }
+        a.addAction(UIAlertAction(title: Said.say("save"), style: .default) { [self, unowned a] _ in
+            guard let (list, epg) = Core.account((a.textFields ?? []).map { $0.text ?? "" }) else { say(Said.say("check_the_account")); return }
+            _ = renewal.set(list, every: renewal.every)
+            if !guide.hasUrl { _ = GuideFile.addresses(epg).map { guide.set($0, every: 24) } }
+        })
+        a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); top.present(a, animated: true)
+    }
     private func ask(_ title: String, _ help: String, _ take: @escaping (String) -> Bool) {
         let a = UIAlertController(title: Said.say(title), message: Said.say(help), preferredStyle: .alert)
         func save(_ t: String) { if !t.isEmpty, !take(t) { say(Said.say("the_address_must_begin_with_http_or")) } }

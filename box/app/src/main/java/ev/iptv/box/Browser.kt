@@ -12,6 +12,7 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.FrameLayout
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Card
@@ -104,15 +105,25 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
 
     override fun pair() = rest()
     override fun again() = stage.again()
-    override fun askAddress() = askFor("list_address", "address_help", setup::address)
-    override fun askGuide() = askFor("guide_address", "guide_help", setup::guide)
-    private fun askFor(title: String, help: String, take: (String) -> Unit) {
-        val field = EditText(context).apply { setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; hint = "https://"; imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI }
-        fun save() { if (field.text.isNotBlank()) take(field.text.toString().trim()); again() }
-        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title)).setMessage(Said.say(help)).setView(field)
+    override fun askAddress() = askFor("list_address", "address_help", listOf(field("https://", URI, true))) { setup.address(it[0]) }
+    override fun askGuide() = askFor("guide_address", "guide_help", listOf(field("https://", URI, true))) { setup.guide(it[0]) }
+    // With a remote every letter is work: the password stays in sight while it is typed.
+    override fun askAccount() = askFor("sign_in", "sign_in_long", listOf(field(Said.say("server"), URI, false), field(Said.say("user_name"), PLAIN, false), field(Said.say("password"), PLAIN, true))) { setup.account(it[0], it[1], it[2]) }
+    private fun field(text: String, type: Int, last: Boolean) = EditText(context).apply {
+        setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or type; hint = text
+        imeOptions = (if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+    }
+    private fun askFor(title: String, help: String, fields: List<EditText>, take: (List<String>) -> Unit) {
+        fun save() { val t = fields.map { it.text.toString().trim() }; if (t.any { it.isNotEmpty() }) take(t); again() }
+        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title)).setMessage(Said.say(help))
+            .setView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; fields.forEach(::addView) })
             .setPositiveButton(Said.say("save")) { _, _ -> save() }.setNegativeButton(Said.say("cancel"), null).create()
         // The keyboard's own key saves as well: with a remote, the way from the keyboard to the button is long.
-        field.setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) { save(); asked.dismiss() }; true }
+        fields.last().setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) { save(); asked.dismiss() }; true }
         asked.show()
+    }
+    private companion object {
+        const val URI = InputType.TYPE_TEXT_VARIATION_URI
+        const val PLAIN = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
 }

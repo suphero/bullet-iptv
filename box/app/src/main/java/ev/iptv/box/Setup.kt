@@ -5,6 +5,7 @@ import ev.iptv.box.data.GuideDesk
 import ev.iptv.box.data.ListFile
 import ev.iptv.box.data.Renewal
 import ev.iptv.box.link.Phones
+import ev.iptv.box.list.accountOf
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Book
 import ev.iptv.box.list.Text
@@ -14,7 +15,7 @@ import org.json.JSONObject
 /** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
 class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val guide: GuideDesk, private val list: ListFile, private val phones: Phones, private val book: Book) {
     /** What only the screen can do. */
-    interface Screen { fun pair(); fun askAddress(); fun askGuide(); fun toast(text: String); fun again() }
+    interface Screen { fun pair(); fun askAddress(); fun askAccount(); fun askGuide(); fun toast(text: String); fun again() }
     lateinit var screen: Screen
 
     private val open = ArrayList<() -> List<Menu.Row>>()
@@ -67,6 +68,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             out += row(Said.say("keep_the_old_one")) { remote.desk("list_discard") }
         }
         out += row(Said.say("list_address"), Said.say(if (renewal.hasUrl) "saved_and_kept_hidden_tap_to_change" else "paste_the_address_from_your_provider")) { screen.askAddress() }
+        if (!renewal.hasUrl) out += row(Said.say("sign_in"), Said.say("sign_in_help")) { screen.askAccount() }
         if (renewal.hasUrl) {
             out += row(Said.say("refresh_now"), lately()) { if (renewal.refresh() != null) screen.toast(Said.say("close_the_stream_first_your_subscription_plays")) }
             out += row(Said.say("how_often_to_refresh"), often(renewal.every)) { go { listOf(12, 24, 168, 0).map { h -> pick(often(h), h == renewal.every) { renewal.set(null, h) } } } }
@@ -75,6 +77,12 @@ class Setup(private val context: Context, private val remote: Remote, private va
         return out
     }
     fun address(text: String) { if (renewal.set(text, renewal.every) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
+
+    fun account(server: String, user: String, password: String) {
+        val (list, epg) = accountOf(server, user, password) ?: return screen.toast(Said.say("check_the_account"))
+        address(list)
+        if (!guide.hasUrl) guide(epg)
+    }
 
     private fun guideRows(): List<Menu.Row> = if (!guide.hasUrl || guide.ofList) { back(); rows() } else listOf(
         row(Said.say("guide_address"), Said.say("saved_and_kept_hidden_tap_to_change")) { screen.askGuide() },

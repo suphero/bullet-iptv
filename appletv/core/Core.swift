@@ -29,6 +29,15 @@ final class Core {
 
     init() { _ = blood_thread_enter(); h = tv_open() }
 
+    /// The addresses of the list and of the guide for a server, a user name and a password; nil when they cannot be right.
+    static func account(_ f: [String]) -> (list: String, guide: String)? {
+        guard blood_thread_enter() == 0 else { return nil }; defer { blood_thread_leave() }
+        var text = f.map { $0.replacingOccurrences(of: "\n", with: "") }.joined(separator: "\n"), out = [UInt8](repeating: 0, count: 8192)
+        let n = Int(text.withUTF8 { tv_account($0.baseAddress, $0.count, &out, out.count) })
+        let two = n <= out.count ? String(decoding: out[..<n], as: UTF8.self).split(separator: "\n").map(String.init) : []
+        return two.count == 2 ? (two[0], two[1]) : nil
+    }
+
     /// Gives it a whole file, piece by piece. False: it could not be read.
     func read(_ from: URL, house: String) -> Bool {
         guard let d = try? Data(contentsOf: from, options: .alwaysMapped), let f = try? FileHandle(forReadingFrom: from) else { return false }
