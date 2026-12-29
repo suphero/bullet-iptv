@@ -1,6 +1,7 @@
 #include "serve.h"
 #include "repack.h"
 #include "flow.h"
+#include "source.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <libavutil/log.h>
@@ -20,7 +21,7 @@ struct piece { int i; struct repack_buf b, w; // w: its subtitles
     double seconds; int readers; bool old; };
 /// One stream. Whoever still uses it counts in `users`; the last one frees it.
 struct show {
-    char *url, *agent, lang[8], why[24], codecs[40]; int sound, words; bool worded, channel, tv, whole, idle; int raws; struct repack_buf tracks; int number, users; atomic_bool stop; bool live, over; enum serve_state state;
+    char *url, *agent, lang[8], why[24], codecs[40]; int sound, words; bool worded, channel, tv, whole, idle; int raws; /* who reads from `r` without the lock: the worker waits for them before it closes it */ struct repack_buf tracks; int number, users; atomic_bool stop; bool live, over; enum serve_state state;
     struct repack *r; struct repack_buf head, tail, mark; long long bytes; int count, want, made; double longest; struct piece *kept[MOST_HOLD]; int n, ahead; double since; /* when the first piece was there */ double from; int flows, given;
     pthread_t worker; struct show *before;
 };
@@ -30,8 +31,12 @@ static struct show *now; static int door = -1, numbers, callers; static char sec
 static struct { uint8_t *p; size_t n; int number; } pictures[2];
 
 // ---- under the lock
+/// Whether `r` is there. Whoever gave the lock up in between has to ask again: the worker closes it as soon as this is false. A reader is not counted
+/// while it sends, for a TV that pauses takes nothing for minutes, and the line to the provider would stay open for so long.
+static bool on_air(const struct show *s) { return s->state == SERVE_READY && !atomic_load(&s->stop); }
 static void let_go(struct piece *p) { if (p->old && !p->readers) { free(p->b.p); free(p->w.p); free(p); } }
 static void forget(struct show *s, int k) { struct piece *p = s->kept[k]; memmove(s->kept + k, s->kept + k + 1, sizeof *s->kept * (size_t)(--s->n - k)); p->old = true; let_go(p); }
+static void fail(struct show *s, const char *why) { s->state = SERVE_FAILED; snprintf(s->why, sizeof s->why, "%s", why ? why : "unreachable"); }
 static struct piece *find(struct show *s, int i) { for (int k = 0; k < s->n; k++) if (s->kept[k]->i == i) return s->kept[k]; return NULL; }
 static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 static bool wait_a_little(void) { // under the lock; true when nothing happened for 0.4 seconds
@@ -57,7 +62,7 @@ static void *work(void *arg) {
     if (!r || repack_head(r, &s->head) != 1) { s->state = SERVE_FAILED; snprintf(s->why, sizeof s->why, "%s", *why ? why : "no_memory"); }
     else { repack_tracks(r, &s->tracks); repack_codecs(r, s->codecs); s->worded = repack_has_words(r); s->whole = s->idle = repack_whole(r); s->r = r; s->count = repack_count(r); s->bytes = (repack_bytes(r) / 188 + 1) * 188; s->live = repack_live(r); s->state = SERVE_READY; for (int i = 0; i < s->count; i++) s->longest = fmax(s->longest, repack_seconds(r, i)); }
     pthread_cond_broadcast(&news);
-    while (s->state == SERVE_READY && !atomic_load(&s->stop)) {
+    while (on_air(s)) {
         const int i = next_job(s); if (i < 0) { pthread_cond_wait(&news, &lock); continue; }
         pthread_mutex_unlock(&lock);
         struct piece *p = calloc(1, sizeof *p); const int got = p ? repack_piece(r, i, &p->b, &p->seconds) : -1; if (got == 1 && s->worded) repack_words(r, i, &p->w);
@@ -67,7 +72,7 @@ static void *work(void *arg) {
             const int hold = !s->live ? HOLD : s->ahead + 4 > CHANNEL_HOLD ? s->ahead + 4 : CHANNEL_HOLD; // pieces of two seconds: twice of what is wanted, for many a provider sends that much at once
             while (s->n >= hold) { int far = 0; if (!s->live) for (int k = 1; k < s->n; k++) if (abs(s->kept[k]->i - s->want) > abs(s->kept[far]->i - s->want)) far = k; forget(s, far); }
             s->kept[s->n++] = p;
-        } else { if (p) { free(p->b.p); free(p); } if (got == 0 && !s->count) s->over = true; else if (!atomic_load(&s->stop)) { s->state = SERVE_FAILED; strcpy(s->why, "unreachable"); } }
+        } else { if (p) { free(p->b.p); free(p); } if (got == 0 && !s->count) s->over = true; else if (!atomic_load(&s->stop)) fail(s, repack_no(r)); }
         pthread_cond_broadcast(&news);
     }
     while (s->raws) pthread_cond_wait(&news, &lock);
@@ -112,7 +117,7 @@ static long long due(const struct part *f, double at) { const long long spare = 
 /// without some seconds in hand the picture stands whenever that takes a little longer. What is there already costs no time; the rest is waited for.
 static int cushion(const struct reader *x) {
     struct show *s = x->s;
-    while (s->state == SERVE_READY && !atomic_load(&s->stop) && s->flows == x->mine && !s->over) {
+    while (on_air(s) && s->flows == x->mine && !s->over) {
         double have = 0; for (int k = 0; k < s->n; k++) have += s->kept[k]->seconds;
         if (have >= s->ahead || clock_now() >= s->since + s->ahead) break;
         wait_a_little();
@@ -125,7 +130,7 @@ static int read_on(void *o, uint8_t *to, int most) {
     if (!x->head) { b = s->head.p; n = s->head.n; }
     else {
         if (!x->begun) { x->begun = true; if (s->live && s->ahead) x->i = cushion(x); }
-        while (!x->p && s->state == SERVE_READY && !atomic_load(&s->stop) && s->flows == x->mine && !(s->count && x->i >= s->count) && !(s->over && x->i >= s->made)) {
+        while (!x->p && on_air(s) && s->flows == x->mine && !(s->count && x->i >= s->count) && !(s->over && x->i >= s->made)) {
             if (!s->count && s->n && x->i < s->kept[0]->i && !find(s, x->i)) x->i = s->kept[0]->i; // it was away for too long
             if (!s->live && s->want != x->i) { s->want = x->i; pthread_cond_broadcast(&news); }
             if ((x->p = find(s, x->i))) { x->p->readers++; break; }
@@ -137,7 +142,7 @@ static int read_on(void *o, uint8_t *to, int most) {
         if (x->p) { b = x->p->b.p; n = x->p->b.n; }
     }
     const int k = b ? (int)(n - x->at < (size_t)most ? n - x->at : (size_t)most) : 0; if (k) memcpy(to, b + x->at, (size_t)k);
-    if (b && (x->at += (size_t)k) == n) { x->at = 0; if (!x->head) x->head = true; else { x->p->readers--; let_go(x->p); x->p = NULL; x->i++; if (x->film && x->i < s->count && s->state == SERVE_READY && !atomic_load(&s->stop)) x->due = due(x->film, repack_start(s->r, x->i)); } }
+    if (b && (x->at += (size_t)k) == n) { x->at = 0; if (!x->head) x->head = true; else { x->p->readers--; let_go(x->p); x->p = NULL; x->i++; if (x->film && x->i < s->count && on_air(s)) x->due = due(x->film, repack_start(s->r, x->i)); } }
     pthread_mutex_unlock(&lock); return k;
 }
 static bool write_on(void *o, const uint8_t *b, int n) {
@@ -152,13 +157,14 @@ static bool write_on(void *o, const uint8_t *b, int n) {
 static bool flow_begins(int c, bool ts) { const char *h = ts ? FLOW_TOP("video/mpeg") : FLOW_TOP("video/x-matroska"); return all(c, h, strlen(h)); }
 /// `part`: the answer has begun, and this is the film from there on with the film's own times. Otherwise NULL.
 static void serve_flow(int c, struct show *s, long long ms, bool ts, const struct part *part) { // under the lock, which it gives up meanwhile
-    int i = 0; if (!s->count) { while (!s->n && !s->over && s->state == SERVE_READY && !atomic_load(&s->stop)) pthread_cond_wait(&news, &lock); i = s->n ? s->kept[s->live && s->n > 2 ? s->n - 2 : 0]->i : 0; }
-    else for (int k = 1; k < s->count; k++) if (fabs(repack_start(s->r, k) - ms / 1e3) < fabs(repack_start(s->r, i) - ms / 1e3)) i = k;
+    int i = 0; if (!s->count) { while (!s->n && !s->over && on_air(s)) pthread_cond_wait(&news, &lock); i = s->n ? s->kept[s->live && s->n > 2 ? s->n - 2 : 0]->i : 0; }
+    if (!on_air(s)) { pthread_mutex_unlock(&lock); if (!part) answer(c, 503, "text/plain", "", 0); pthread_mutex_lock(&lock); return; }
+    for (int k = 1; k < s->count; k++) if (fabs(repack_start(s->r, k) - ms / 1e3) < fabs(repack_start(s->r, i) - ms / 1e3)) i = k;
     s->from = s->count && !part ? repack_start(s->r, i) : 0; struct reader x = {.s = s, .c = c, .i = i, .mine = ++s->flows, .film = part}; s->idle = false; repack_turn(s->r, s->flows); pthread_cond_broadcast(&news); pthread_mutex_unlock(&lock);
     const struct timeval t = {.tv_sec = 240}; setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t); // a pause holds it; the app lets go after three minutes
     if (part || flow_begins(c, ts)) flow_run(read_on, write_on, &x, ts, part ? FILM_ZERO : NAN);
     pthread_mutex_lock(&lock); if (x.p) { x.p->readers--; let_go(x.p); }
-    if (part && !x.lost && s->flows == x.mine && !atomic_load(&s->stop) && s->state == SERVE_READY) { pthread_mutex_unlock(&lock); if (!blank(c, part->to - part->from - x.sent)) x.lost = true; pthread_mutex_lock(&lock); }
+    if (part && !x.lost && s->flows == x.mine && on_air(s)) { pthread_mutex_unlock(&lock); if (!blank(c, part->to - part->from - x.sent)) x.lost = true; pthread_mutex_lock(&lock); }
     if (!x.lost && s->flows == x.mine && !atomic_load(&s->stop) && (s->count ? x.i >= s->count : s->over && x.i >= s->made)) s->given = x.mine;
 }
 // ---- a film as one whole file
@@ -180,19 +186,23 @@ static bool write_copy(void *o, const uint8_t *b, int n) {
 static bool make_up(struct show *s, struct repack_buf *to, double at, bool ends) { // under the lock, which it gives up meanwhile
     if (to->n) return true;
     struct piece *p; if (!find(s, 0)) { s->want = 0; pthread_cond_broadcast(&news); }
-    while (!(p = find(s, 0)) && s->state == SERVE_READY && !atomic_load(&s->stop)) pthread_cond_wait(&news, &lock);
+    while (!(p = find(s, 0)) && on_air(s)) pthread_cond_wait(&news, &lock);
     if (!p) return false;
     p->readers++; pthread_mutex_unlock(&lock); struct copy x = {.b = {s->head.p, p->b.p}, .n = {s->head.n, p->b.n}}; const bool ok = flow_run(read_copy, write_copy, &x, true, FILM_ZERO + at + (ends ? 0.1 - p->seconds : 0)); pthread_mutex_lock(&lock);
     p->readers--; let_go(p); if (ok && x.out.n && !to->n) *to = x.out; else free(x.out.p);
     return to->n;
 }
-static bool blank(int c, long long n) { // the rest of a broadcast's packet, and whole ones that say nothing: every player leaves them out
-    enum { MANY = 188 * 300 }; uint8_t p[MANY]; memset(p, 0xFF, sizeof p); for (int i = 0; i < MANY; i += 188) { p[i] = 0x47; p[i + 1] = 0x1F; p[i + 3] = 0x10; }
+static void empties(uint8_t *p, size_t n) { // the rest of a broadcast's packet, and whole ones that say nothing: every player leaves them out
+    memset(p, 0xFF, n); for (long long i = (long long)(n % 188) - 188; i < (long long)n; i += 188) { if (i >= 0) p[i] = 0x47; if (i >= -1) p[i + 1] = 0x1F; if (i >= -3) p[i + 3] = 0x10; }
+}
+static bool blank(int c, long long n) {
+    enum { MANY = 188 * 300 }; uint8_t p[MANY]; empties(p, MANY);
     while (n > 0) { const int k = (int)((n - 1) % MANY + 1); if (!all(c, p + MANY - k, (size_t)k)) return false; n -= k; } return true;
 }
 /// Which bytes of a file are asked for. False when it is all of them.
 static bool wanted(const char *range, long long size, long long *a, long long *z) {
-    *a = 0; *z = size - 1; const int got = range ? sscanf(range, " bytes=%lld-%lld", a, z) : 0; if (got < 2 || *z >= size) *z = size - 1;
+    *a = 0; *z = size - 1; long long last; if (range && sscanf(range, " bytes=-%lld", &last) == 1) { *a = last <= 0 ? size : last < size ? size - last : 0; return true; } // the last so many
+    const int got = range ? sscanf(range, " bytes=%lld-%lld", a, z) : 0; if (got < 2 || *z >= size) *z = size - 1;
     return got > 0;
 }
 static bool file_begins(int c, const char *kind, bool part, long long a, long long z, long long size) {
@@ -204,19 +214,20 @@ static bool file_begins(int c, const char *kind, bool part, long long a, long lo
 static bool gone(int c) { uint8_t b; const ssize_t r = recv(c, &b, 1, MSG_PEEK | MSG_DONTWAIT); return !r || (r < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR); }
 /// The film as it is. What is kept of it goes to anybody; the line to the provider belongs to the latest who needs it.
 static void serve_whole(int c, struct show *s, const char *range, bool asks) { // under the lock, which it gives up meanwhile
-    enum { SOME = 1 << 16, PATIENCE = 40 }; size_t held = 0; const long long size = repack_size(s->r); long long a, z; const bool part = wanted(range, size, &a, &z);
+    enum { SOME = 1 << 16 }; size_t held = 0; const long long size = repack_size(s->r); long long a, z; const bool part = wanted(range, size, &a, &z);
     pthread_mutex_unlock(&lock); if (a < 0 || a > z) answer(c, 416, "text/plain", "", 0);
     uint8_t *b = NULL; bool on = a >= 0 && a <= z && file_begins(c, "video/x-mkv", part, a, z, size) && !asks && (b = malloc(2 * SOME));
     const struct timeval t = {.tv_sec = 240}; setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t); // as in serve_flow
-    int mine = 0, tries = 0; time_t since = 0; pthread_mutex_lock(&lock);
-    while (on && a <= z && s->state == SERVE_READY && !atomic_load(&s->stop) && (!mine || s->flows == mine)) {
+    int mine = 0; struct source_tries tries = {0}; pthread_mutex_lock(&lock);
+    while (on && a <= z && on_air(s) && (!mine || s->flows == mine)) {
         s->raws++; pthread_mutex_unlock(&lock); const int n = repack_read(s->r, mine ? mine : -2, a, b + held, z - a + 1 < SOME ? (int)(z - a + 1) : SOME);
         size_t ready = 0; if (n > 0) { a += n; held += (size_t)n; ready = repack_clean(s->r, b, held, a > z); }
         pthread_mutex_lock(&lock); s->raws--; pthread_cond_broadcast(&news);
-        if (n > 0) { tries = 0; pthread_mutex_unlock(&lock); on = all(c, b, ready); memmove(b, b + ready, held -= ready); pthread_mutex_lock(&lock); continue; }
+        if (n > 0) { tries.n = 0; pthread_mutex_unlock(&lock); on = all(c, b, ready); memmove(b, b + ready, held -= ready); pthread_mutex_lock(&lock); continue; }
         if (!mine) { mine = ++s->flows; s->from = 0; repack_turn(s->r, mine); pthread_cond_broadcast(&news); continue; }
-        struct timespec end; clock_gettime(CLOCK_REALTIME, &end); if (!tries++) since = end.tv_sec; else if (end.tv_sec - since > PATIENCE) break;
-        end.tv_sec += tries < 5 ? tries : 5; while (s->flows == mine && !atomic_load(&s->stop) && !gone(c) && pthread_cond_timedwait(&news, &lock, &end) != ETIMEDOUT) {} // the provider is not asked again at once
+        const char *no; if (s->flows == mine && on_air(s) && (no = repack_no(s->r))) { fail(s, no); pthread_cond_broadcast(&news); break; }
+        const double wait = source_again(&tries, clock_now()); if (wait < 0) break;
+        struct timespec end; clock_gettime(CLOCK_REALTIME, &end); end.tv_sec += (time_t)wait; while (s->flows == mine && !atomic_load(&s->stop) && !gone(c) && pthread_cond_timedwait(&news, &lock, &end) != ETIMEDOUT) {} // the provider is not asked again at once
         on = !gone(c);
     }
     if (mine && on && a > z && z == size - 1 && s->flows == mine) s->given = mine;
@@ -231,8 +242,8 @@ static void serve_film(int c, struct show *s, const char *range, bool asks) { //
     long long room = z - a + 1; const size_t odd = (size_t)((188 - a % 188) % 188);
     pthread_mutex_unlock(&lock); bool on = file_begins(c, "video/mpeg", part, a, z, size) && !asks; pthread_mutex_lock(&lock); if (!on) return;
     if (end) { // nothing changes a tail once it is made
-        pthread_mutex_unlock(&lock); const size_t whole = (size_t)(size - a) - odd, have = s->tail.n < whole ? s->tail.n / 188 * 188 : whole;
-        if (room == size - a && blank(c, (long long)(odd + whole - have))) all(c, s->tail.p + s->tail.n - have, have);
+        pthread_mutex_unlock(&lock); const size_t rest = (size_t)(size - a), have = s->tail.n < rest ? s->tail.n : rest;
+        uint8_t *b = malloc(rest); if (b) { empties(b, rest); memcpy(b + rest - have, s->tail.p + s->tail.n - have, have); all(c, b, (size_t)room); } free(b); // it may be asked for only a part of it
         pthread_mutex_lock(&lock); return;
     }
     long long first = (long long)odd < room ? (long long)odd : room; pthread_mutex_unlock(&lock); on = blank(c, first); pthread_mutex_lock(&lock); room -= first;
@@ -256,7 +267,7 @@ static void serve_one(int c, const char *path, bool asks, const char *range) {
     pthread_mutex_lock(&lock);
     struct show *s = now; if (!s || s->number != number) { pthread_mutex_unlock(&lock); answer(c, 404, "text/plain", "", 0); return; }
     s->users++; while (s->state == SERVE_OPENING && wait_news(s, &end)) {}
-    long long ms; int i, code = s->state == SERVE_READY && !atomic_load(&s->stop) ? 200 : 503; struct repack_buf t = {0}; struct piece *p = NULL; const char *kind = "video/mp4";
+    long long ms; int i, code = on_air(s) ? 200 : 503; struct repack_buf t = {0}; struct piece *p = NULL; const char *kind = "video/mp4";
     char tail[4]; if (code == 200 && sscanf(name, "%lld.%3s%n", &ms, tail, &used) == 2 && !name[used] && ms >= 0 && (!strcmp(tail, "mkv") || !strcmp(tail, "ts"))) {
         const bool ts = *tail == 't'; if (!asks) serve_flow(c, s, ms, ts, NULL);
         leave(s); pthread_mutex_unlock(&lock); if (asks) flow_begins(c, ts); return;

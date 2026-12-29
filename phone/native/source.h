@@ -17,6 +17,16 @@ int source_read(struct source *s, int turn, int64_t at, uint8_t *to, int most);
 void source_turn(struct source *s, int turn);
 /// With the line near the end already, takes what is left. Never opens one.
 void source_finish(struct source *s);
+/// Whether a libav error is the provider's own no (403, 404 ...) and not a line that broke. Asking again is of no use.
+bool source_refusal(int error);
+/// The error with which the provider refused this film, or 0. From then on nobody asks it again; what is kept can still be read.
+int source_no(const struct source *s);
+/// The one rule for asking a provider again after a line broke. `n` is set to 0 when a film goes on. For a channel also `live`, and `joined`: since when its line stands.
+enum { SOURCE_CALLS = 10 };
+struct source_tries { bool live, spent; int n; double since, joined, calls[SOURCE_CALLS]; };
+/// Seconds to wait before the next call, or -1 to give up. `now` in seconds on a clock that only goes forward.
+/// A channel whose line breaks again and again gets SOURCE_CALLS calls in ten minutes, however well it stood in between; then it is `spent`.
+double source_again(struct source_tries *t, double now);
 /// For a demuxer. A jump costs nothing until the next read. Freed with source_avio_free.
 AVIOContext *source_avio(struct source *s);
 void source_avio_free(AVIOContext **io);

@@ -11,14 +11,15 @@
 
 // A provider that counts its lines. "/go" sends to "/film"; with `slow` an answer from the middle says nothing for a while.
 enum { SIZE = 12 << 20 };
-static int port; static atomic_int lines, most, asked, went; static atomic_bool slow, no;
+static int port; static atomic_int lines, most, asked, went, stale; static atomic_bool slow, no; // `stale`: the addresses it was sent to so far, up to this one, are good no more
 static uint8_t at(int64_t i) { return (uint8_t)(i * 31 + (i >> 9)); }
 static void *line(void *o) {
     const int c = (int)(intptr_t)o; const int now = ++lines; if (now > most) most = now;
     char q[2048]; size_t n = 0; ssize_t k; while (n < sizeof q - 1 && (k = recv(c, q + n, sizeof q - 1 - n, 0)) > 0) { n += (size_t)k; q[n] = 0; if (strstr(q, "\r\n\r\n")) break; }
     long long from = 0; const char *r = strcasestr(q, "Range: bytes="); if (r) from = atoll(r + 13); char h[300]; asked++;
-    if (no) { k = snprintf(h, sizeof h, "HTTP/1.1 403 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); send(c, h, (size_t)k, 0); }
-    else if (!strncmp(q, "GET /go", 7)) { went++; k = snprintf(h, sizeof h, "HTTP/1.1 302 Go\r\nLocation: http://127.0.0.1:%d/film\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port); send(c, h, (size_t)k, 0); }
+    const char *token = strstr(q, "/film?");
+    if (no || (token && atoi(token + 6) <= stale)) { k = snprintf(h, sizeof h, "HTTP/1.1 403 No\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); send(c, h, (size_t)k, 0); }
+    else if (!strncmp(q, "GET /go", 7)) { went++; k = snprintf(h, sizeof h, "HTTP/1.1 302 Go\r\nLocation: http://127.0.0.1:%d/film?%d\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", port, (int)went); send(c, h, (size_t)k, 0); }
     else {
         k = snprintf(h, sizeof h, "HTTP/1.1 206 Part\r\nContent-Range: bytes %lld-%d/%d\r\nAccept-Ranges: bytes\r\nContent-Length: %lld\r\nConnection: close\r\n\r\n", from, SIZE - 1, SIZE, SIZE - from); send(c, h, (size_t)k, 0);
         if (slow && from) sleep(3);
@@ -50,6 +51,21 @@ static void a_newer_reader_need_not_wait(void) {
     source_turn(s, 2); right(s, 2, 7 << 20, 10); void *was; pthread_join(t, &was); assert((intptr_t)was < 0); source_close(s); usleep(2700000); rest();
 }
 static void a_refusal_is_told(void) { char u[80]; int e = 0; snprintf(u, sizeof u, "http://127.0.0.1:%d/film", port); no = true; assert(!source_open(u, "t", NULL, &e) && e == AVERROR_HTTP_FORBIDDEN); no = false; rest(); }
+static void a_refusal_is_not_asked_for_again(void) {
+    struct source *s = film("/film"); right(s, SOURCE_ANY, 0, 1000); no = true; uint8_t b; const int e = source_read(s, SOURCE_ANY, 7 << 20, &b, 1), had = asked;
+    assert(e == AVERROR_HTTP_FORBIDDEN && had == 2); for (int i = 0; i < 3; i++) assert(source_read(s, SOURCE_ANY, (5 + i) << 20, &b, 1) == e); assert(asked == had); right(s, SOURCE_ANY, 0, 1000); no = false; source_close(s); rest();
+}
+static void where_it_was_sent_may_be_good_for_a_while_only(void) { // then the provider itself has not refused yet
+    struct source *s = film("/go"); stale = 1; uint8_t b; assert(source_read(s, SOURCE_ANY, 7 << 20, &b, 1) < 0); right(s, SOURCE_ANY, 7 << 20, 10); assert(went == 2); stale = 0; source_close(s); rest(); assert(most == 1);
+}
+static void the_rule_for_a_broken_film(void) { // waits that grow, and an end; what moves on begins anew
+    struct source_tries t = {0}; double now = 1000, all = 0, w; int n = 0; while ((w = source_again(&t, now)) >= 0) { assert(w == (n < 4 ? n + 1 : 5)); now += w; all += w; n++; } assert(all > 40 && all < 50 && n < 12 && !t.spent); t.n = 0; assert(source_again(&t, now) == 1);
+}
+static void the_rule_for_a_broken_channel(void) {
+    struct source_tries t = {.live = true, .joined = 1000}; double now = 1001; const double want[] = {0.5, 2, 4, 8, -1}; for (int i = 0; i < 5; i++) { assert(source_again(&t, now) == want[i]); t.joined = now; now += 5; } assert(!t.spent); // it does not come back
+    t = (struct source_tries){.live = true, .joined = now = 5000}; int n = 0; while (source_again(&t, now += 25) == 0.5 && ++n < 99) t.joined = now; assert(n == SOURCE_CALLS && t.spent); // it holds for a while each time, but never for long
+    t = (struct source_tries){.live = true, .joined = now = 5000}; for (n = 0; n < 99 && source_again(&t, now += 90) == 0.5; n++) t.joined = now; assert(n == 99 && !t.spent); // now and then is no harm
+}
 static void a_demuxers_jumps_cost_nothing(void) {
     struct source *s = film("/film"); AVIOContext *io = source_avio(s); uint8_t b[16]; assert(avio_size(io) == SIZE && avio_read(io, b, 16) == 16 && b[5] == at(5));
     for (int i = 1; i < 9; i++) assert(avio_seek(io, i << 20, SEEK_SET) == i << 20); assert(asked == 1); assert(avio_read(io, b, 16) == 16 && b[0] == at(8 << 20) && asked == 2); source_avio_free(&io); source_close(s); rest();
@@ -57,6 +73,6 @@ static void a_demuxers_jumps_cost_nothing(void) {
 int main(void) {
     const int d = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; assert(!bind(d, (void *)&a, sizeof a) && !listen(d, 9) && !getsockname(d, (void *)&a, &l)); port = ntohs(a.sin_port);
     pthread_t t; pthread_create(&t, NULL, door, (void *)(intptr_t)d); pthread_detach(t);
-    there_is_never_a_second_line(); beginning_and_end_are_asked_for_once(); a_little_ahead_is_read_over(); it_remembers_where_it_was_sent(); a_newer_reader_need_not_wait(); a_refusal_is_told(); a_demuxers_jumps_cost_nothing();
-    puts("source: 7 ok"); return 0;
+    there_is_never_a_second_line(); beginning_and_end_are_asked_for_once(); a_little_ahead_is_read_over(); it_remembers_where_it_was_sent(); a_newer_reader_need_not_wait(); a_refusal_is_told(); a_refusal_is_not_asked_for_again(); where_it_was_sent_may_be_good_for_a_while_only(); the_rule_for_a_broken_film(); the_rule_for_a_broken_channel(); a_demuxers_jumps_cost_nothing();
+    puts("source: 11 ok"); return 0;
 }

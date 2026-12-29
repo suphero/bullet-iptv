@@ -18,11 +18,8 @@
 #define PIECE 4.0      // seconds, a film's
 #define LIVE_PIECE 2.0 // a channel's: less waiting at the start
 #define LEAD 0.25      // the picture's order of decoding may run this far ahead of the order of showing
-#define PATIENCE 40.0  // seconds a film waits for a line that is gone
 #define AGAIN_MOST 30.0 // seconds a provider may send once more after a break; more than that is another clock
 #define AGAIN_WAIT 3.0  // so long they may take to arrive
-#define STEADY 20.0     // a channel's line that held for so long was a good one: its next break is a first one again
-static const double BREAKS[] = {0.5, 2, 4, 8}; // seconds before a channel is called again; a provider must not be pestered
 enum { VIDEO_BASE = 90000 };
 
 struct list { AVPacket **p; int n, cap; };
@@ -36,12 +33,13 @@ struct repack {
     AVFormatContext *in, *mux; int v, a; bool copy_sound;
     struct repack_buf head, *to; bool no_room;
     double *starts, end, base; int count, next; bool based;
-    bool line, joining; double from, sound_to, joined; int breaks; // a channel over a network: its line may break, and then the piece that began at `from` is made once more. Sound was given out until `sound_to`
+    bool line, joining; double from, sound_to; struct source_tries tries; int no; /* a list's or a channel's refusal; otherwise the source knows */ // a channel over a network: its line may break, and then the piece that began at `from` is made once more. Sound was given out until `sound_to`
     AVPacket *pending; struct list video, audio; struct sound s; bool recode; struct picture pic; uint8_t *conf; int conf_n; // conf: what the encoder says of itself before the first picture
 };
 
 // ---- small things
 static bool stopped(const struct repack *r) { return r->stop && atomic_load(r->stop); }
+static const char *reason(int e);
 static int asked_to_stop(void *r) { return stopped(r); }
 static bool keep(struct list *l, AVPacket *p) {
     if (l->n == l->cap) { int c = l->cap ? l->cap * 2 : 256; AVPacket **q = realloc(l->p, sizeof *q * (size_t)c); if (!q) return false; l->p = q; l->cap = c; }
@@ -295,7 +293,7 @@ static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC
 static bool joined(struct repack *r, const AVPacket *p, double raw) {
     if (p->stream_index != r->v || !(p->flags & AV_PKT_FLAG_KEY)) return false;
     const double t = raw - r->shift, near = 0.01;
-    if (t < r->from - near && t > r->from - AGAIN_MOST && clock_now() < r->joined + AGAIN_WAIT) return false;
+    if (t < r->from - near && t > r->from - AGAIN_MOST && clock_now() < r->tries.joined + AGAIN_WAIT) return false;
     if (fabs(t - r->from) > near) r->shift = raw - r->from;
     r->shift_before = r->shift; r->latest = r->from; r->joining = false; return true;
 }
@@ -504,21 +502,17 @@ static int gather(struct repack *r, int i, struct repack_buf *out, double *secon
 }
 int repack_piece(struct repack *r, int i, struct repack_buf *out, double *seconds) {
     if (r->count && (i < 0 || i >= r->count)) return 0;
-    double since = 0;
-    for (int k = 0;; k++) {
+    if (!r->line) r->tries.n = 0;
+    for (;;) {
         out->n = 0; const int g = gather(r, i, out, seconds);
         if (g >= 0) { r->next = i + 1; return g; }
-        r->next = -1; const double now = clock_now(); if (!k) since = now; // from when it failed: noticing may take long
-        if (g == -2) return -1;
-        double wait = k < 5 ? 0.5 * (k + 1) : 2.5;
-        if (r->line) {
-            if (now > r->joined + STEADY) r->breaks = 0;
-            if (r->breaks == sizeof BREAKS / sizeof *BREAKS) return -1;
-            wait = BREAKS[r->breaks++]; avformat_close_input(&r->in); // most subscriptions allow one line only, and this one is of no use any more
-        } else if (!r->count || now - since > PATIENCE) return -1;
+        r->next = -1; if (g == -2 || repack_no(r) || !(r->line || r->count)) return -1;
+        if (r->line) avformat_close_input(&r->in); // most subscriptions allow one line only, and this one is of no use any more
+        const double wait = source_again(&r->tries, clock_now()); if (wait < 0) return -1; // from when it failed: noticing may take long
         for (int w = 0; w < (int)(wait * 10); w++) { if (stopped(r)) return -1; nanosleep(&(struct timespec){0, 100000000}, NULL); }
-        if (open_source(r) >= 0 && !same_tracks(r, true)) avformat_close_input(&r->in); // the table of pieces stays as it was
-        r->joining = r->line; r->joined = clock_now();
+        const int e = open_source(r); if (source_refusal(e)) r->no = e;
+        if (e >= 0 && !same_tracks(r, true)) avformat_close_input(&r->in); // the table of pieces stays as it was
+        r->joining = r->line; r->tries.joined = clock_now(); if (repack_no(r)) return -1;
     }
 }
 
@@ -615,8 +609,11 @@ size_t repack_clean(const struct repack *r, uint8_t *b, size_t n, bool last) {
 static const char *reason(int e) {
     if (e == AVERROR(ENOENT) || e == AVERROR_HTTP_NOT_FOUND) return "not_found";
     if (e == AVERROR(ENOMEM)) return "no_memory";
-    if (e == AVERROR_HTTP_UNAUTHORIZED || e == AVERROR_HTTP_FORBIDDEN || e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_OTHER_4XX) return "refused";
+    if (source_refusal(e)) return "refused";
     return "unreachable";
+}
+const char *repack_no(const struct repack *r) {
+    const int e = r->src ? source_no(r->src) : r->no; return e ? reason(e) : r->tries.spent ? "unavailable" : NULL;
 }
 struct repack *repack_open(const char *url, const char *agent, struct repack_want want, const atomic_bool *stop, char why[24]) {
     struct repack *r = calloc(1, sizeof *r); const char *bad = "no_memory"; if (!r) { strcpy(why, bad); return NULL; }
@@ -634,7 +631,7 @@ struct repack *repack_open(const char *url, const char *agent, struct repack_wan
         }
     }
     if (!same_tracks(r, false) || !plan(r) || (r->live = r->live && !r->count, false) || !mux_open(r, &r->head)) goto no;
-    r->line = r->live && !strncmp(r->url, "http", 4); r->joined = clock_now(); r->sound_to = -INFINITY;
+    r->line = r->live && !strncmp(r->url, "http", 4); r->tries.live = r->line; r->tries.joined = clock_now(); r->sound_to = -INFINITY;
     if (r->tv) { as_it_is(r); if (!r->whole) r->w = -1; }
     return r;
 no: strcpy(why, bad); repack_close(r); return NULL;

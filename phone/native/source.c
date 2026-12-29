@@ -8,11 +8,15 @@
 #include <string.h>
 
 enum { HEAD = 4 << 20, TAIL = 2 << 20, NEAR = 512 << 10, SOME = 64 << 10 }; // NEAR: read over, which is cheaper than a new line
+#define PATIENCE 40.0 // seconds a film waits for a line that is gone
+#define STEADY 20.0   // a channel's line that held for so long was a good one: its next break is a first one again
+#define BUDGET 600.0  // seconds in which a channel is called SOURCE_CALLS times at most
+static const double BREAKS[] = {0.5, 2, 4, 8}; // seconds before a channel is called again; a provider must not be pestered
 
 struct kept { int64_t from; uint8_t *p; size_t n, cap; };
 struct source {
     char *url, *agent, *moved, *cookies; const atomic_bool *stop; bool web; int64_t size;
-    pthread_mutex_t line; AVIOContext *in; int64_t pos; int mine; // under `line`
+    pthread_mutex_t line; AVIOContext *in; int64_t pos; int mine; atomic_int no; // under `line`; `no` is read without it
     atomic_int turn; pthread_mutex_t lock; struct kept head, tail; // under `lock`, which is never held for long
     int64_t place; // the demuxer's own
 };
@@ -42,8 +46,18 @@ static int from_kept(struct source *s, int64_t at, uint8_t *to, int most) {
     pthread_mutex_unlock(&s->lock); return n;
 }
 static void take(AVIOContext *in, const char *name, char **to) { uint8_t *v = NULL; if (av_opt_get(in, name, AV_OPT_SEARCH_CHILDREN, &v) >= 0 && v && *v) { free(*to); *to = strdup((char *)v); } av_free(v); }
+bool source_refusal(int e) { return e == AVERROR_HTTP_BAD_REQUEST || e == AVERROR_HTTP_UNAUTHORIZED || e == AVERROR_HTTP_FORBIDDEN || e == AVERROR_HTTP_NOT_FOUND || e == AVERROR_HTTP_TOO_MANY_REQUESTS || e == AVERROR_HTTP_OTHER_4XX; }
+int source_no(const struct source *s) { return atomic_load(&s->no); }
+double source_again(struct source_tries *t, double now) {
+    if (!t->live) { if (!t->n++) t->since = now; else if (now - t->since > PATIENCE) return -1; return t->n < 5 ? t->n : 5; }
+    if (now > t->joined + STEADY) t->n = 0;
+    if (t->n == sizeof BREAKS / sizeof *BREAKS) return -1;
+    if (t->calls[0] && now < t->calls[0] + BUDGET) { t->spent = true; return -1; } // the oldest of the last ones
+    memmove(t->calls, t->calls + 1, sizeof t->calls - sizeof *t->calls); t->calls[SOURCE_CALLS - 1] = now; return BREAKS[t->n++];
+}
 /// Under `line`.
 static int dial(struct source *s, int64_t at) {
+    if (s->no) return s->no;
     if (!s->web && s->in) { const int64_t e = avio_seek(s->in, at, SEEK_SET); s->pos = at; return e < 0 ? (int)e : 0; }
     avio_closep(&s->in); // first, for the subscription allows one
     AVDictionary *o = NULL; const AVIOInterruptCB cb = {gives_up, s};
@@ -53,7 +67,11 @@ static int dial(struct source *s, int64_t at) {
         if (s->cookies) av_dict_set(&o, "cookies", s->cookies, 0);
     }
     int e = avio_open2(&s->in, s->moved ? s->moved : s->url, AVIO_FLAG_READ, &cb, &o); av_dict_free(&o);
-    if (e < 0) { s->in = NULL; if (!gives_up(s)) { free(s->moved); s->moved = NULL; } return e; } // where it was sent to may be good for a while only
+    if (e < 0) { // where it was sent to may be good for a while only: a no from there is not the provider's own yet
+        s->in = NULL; const bool sent = s->moved && strcmp(s->moved, s->url); if (gives_up(s)) return e;
+        if (source_refusal(e) && !sent) s->no = e;
+        free(s->moved); s->moved = NULL; return e;
+    }
     if (s->web) { take(s->in, "location", &s->moved); take(s->in, "cookies", &s->cookies); }
     else if (at && (e = (int)(avio_seek(s->in, at, SEEK_SET) < 0 ? AVERROR(EIO) : 0)) < 0) return e;
     s->pos = at; return 0;

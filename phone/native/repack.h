@@ -31,9 +31,12 @@ void repack_turn(struct repack *r, int turn);
 /// Takes commands like {\an8} out of the words in the `n` bytes, which a TV would show, and leaves as much empty space behind them.
 /// How many bytes are ready: words that are not whole yet wait for more, unless these are the `last`.
 size_t repack_clean(const struct repack *r, uint8_t *b, size_t n, bool last);
+/// Why the provider gives no more, or NULL when only the line broke: refused, not_found, or unavailable for a channel that broke too often.
+/// Asking again is of no use then, neither here nor by whoever asked for the stream.
+const char *repack_no(const struct repack *r);
 /// The part that goes before every piece.
 int repack_head(struct repack *r, struct repack_buf *out);
-/// 1: a piece, `seconds` long. 0: the end. -1: failed. Any order when repack_count is known; the next one is the cheapest.
+/// 1: a piece, `seconds` long. 0: the end. -1: failed (see repack_no); a line that broke was taken up again as source_again allows. Any order when repack_count is known; the next one is the cheapest.
 int repack_piece(struct repack *r, int i, struct repack_buf *out, double *seconds);
 /// One line for every sound ("a") and every subtitle made of text ("s"): kind, number, language, name and 1 when it is chosen, with tabs between.
 void repack_tracks(const struct repack *r, struct repack_buf *out);

@@ -23,6 +23,7 @@ import java.net.UnknownHostException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLContext
 import kotlin.concurrent.thread
 
@@ -37,7 +38,8 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     private val guides = Vault(context, "guide-address")
     private val guide = File(context.filesDir, "guide.bin")
     @Volatile private var web: HttpURLConnection? = null
-    @Volatile private var stopped = false
+    /** How often it was told to stop. A job remembers the number it was asked with, so that a new one does not wake up an old one. */
+    private val stops = AtomicInteger()
 
     /** Of the list in use; runs on the worker. */
     fun tellSha() { Native.listBytes()?.let { tell("sha\n" + hex(it)) } }
@@ -45,13 +47,13 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     fun order(what: Int, body: String) {
         when (what) {
             GET, PUT -> mover.execute { done(what) { val f = body.split("\n"); if (f.size == 4) Box(f[0], f[1].toInt(), f[2], f[3]).use { if (what == GET) get(it) else put(it) } else "io" } }
-            FETCH -> { stopped = false; mover.execute { done(what, ::fetch) } }
+            FETCH -> { val mine = stops.get(); mover.execute { done(what) { fetch(mine) } } }
             GUIDE_GET -> mover.execute { done(what) { val f = body.split("\n"); if (f.size == 4) Box(f[0], f[1].toInt(), f[2], f[3]).use(::getGuide) else "io" } }
-            GUIDE_FETCH -> { stopped = false; mover.execute { done(what) { fetchGuide(body) } } }
+            GUIDE_FETCH -> { val mine = stops.get(); mover.execute { done(what) { fetchGuide(body, mine) } } }
             GUIDE_ADDRESS -> mover.execute { guides.put(body.toByteArray().takeIf { it.isNotEmpty() }) }
             GUIDE_ENTER -> MainActivity.enterAddress("guide_address", "guide_help") { tell("guide_address\n$it") }
             GUIDE_TELL -> mover.execute { guides.get()?.let { tell("guide_kept\n" + String(it)) } }
-            STOP, GUIDE_STOP -> { stopped = true; thread { web?.disconnect() } }
+            STOP, GUIDE_STOP -> { stops.incrementAndGet(); web?.let { thread { it.disconnect() } } }
             ADDRESS -> mover.execute { vault.put(body.toByteArray().takeIf { it.isNotEmpty() }) }
             ENTER -> MainActivity.enterAddress("list_address", "address_help") { tell("address\n" + it.replace("\n", "").trim()) }
             TELL -> mover.execute { vault.get()?.let { tell("kept\n" + String(it)) } }
@@ -111,17 +113,17 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         return if (end.getString("t") == "ok") "" else end.optString("why", "io")
     }
 
-    private fun fetch(): String {
+    private fun fetch(mine: Int): String {
         val url = vault.get()?.let { String(it) } ?: return "io"
         val net = context.getSystemService(ConnectivityManager::class.java)
         val can = net.getNetworkCapabilities(net.activeNetwork) ?: return "no_network"
         if (!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return "no_wifi"
         val file = File(context.cacheDir, "arriving.m3u")
-        return try { download(url, file) { MainActivity.arrived(file, it, sure = false) } } finally { file.delete() }
+        return try { download(url, file, mine) { MainActivity.arrived(file, it, sure = false) } } finally { file.delete() }
     }
 
     /** The guide's files, on any network: from the addresses that the list names, or else the kept ones. */
-    private fun fetchGuide(own: String): String {
+    private fun fetchGuide(own: String, mine: Int): String {
         val urls = own.ifEmpty { guides.get()?.let { String(it) } ?: return "io" }.split("\n")
         val net = context.getSystemService(ConnectivityManager::class.java)
         if (net.activeNetwork == null) return "no_network"
@@ -130,7 +132,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         try {
             urls.forEachIndexed { i, url ->
                 val f = File(context.cacheDir, "arriving-$i.xml")
-                val why = download(url, f) { "" }
+                val why = download(url, f, mine) { "" }
                 if (why == "stopped") { f.delete(); return why }
                 if (why.isEmpty()) files += f else { f.delete(); if (missing.isEmpty()) missing = why }
             }
@@ -162,13 +164,13 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     }
 
     /** Into [file], and [take] with the length its sender announced. Why not, or "". */
-    private fun download(url: String, file: File, take: (Long) -> String): String {
+    private fun download(url: String, file: File, mine: Int, take: (Long) -> String): String {
         try {
             var at = URL(url)
             repeat(6) {
-                if (stopped) return "stopped"
                 val c = (at.openConnection() as HttpURLConnection).also { web = it }
                 try {
+                    if (stops.get() != mine) return "stopped" // asked after `web` is set: a stop from here on finds the connection
                     c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 30_000; c.useCaches = false
                     c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the file
                     when (c.responseCode) {
@@ -178,7 +180,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                             var n = 0L
                             file.outputStream().use { out ->
                                 val b = ByteArray(1 shl 16)
-                                while (true) { if (stopped) return "stopped"; val k = c.inputStream.read(b); if (k < 0) break; n += k; if (n > MOST) return "too_big"; out.write(b, 0, k) }
+                                while (true) { if (stops.get() != mine) return "stopped"; val k = c.inputStream.read(b); if (k < 0) break; n += k; if (n > MOST) return "too_big"; out.write(b, 0, k) }
                             }
                             return take(size)
                         }
@@ -190,7 +192,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 } finally { c.disconnect() }
             }
             return "unavailable"
-        } catch (_: UnknownHostException) { return "unavailable" } catch (_: IOException) { return if (stopped) "stopped" else "io" } finally { web = null }
+        } catch (_: UnknownHostException) { return "unavailable" } catch (_: IOException) { return if (stops.get() != mine) "stopped" else "io" } finally { web = null }
     }
 
     private fun hex(b: ByteBuffer) = hex(MessageDigest.getInstance("SHA-256").apply { update(b) })
