@@ -340,3 +340,44 @@ test "guide_times_with_names_and_impossible_days" {
     assert seconds("20260230190000 +0000").is_none() && seconds("20260229190000 +0000").is_none() && seconds("20260431190000 +0000").is_none()
     assert seconds("20240229190000 +0000").is_some()
 }
+
+test "what_a_programme_is_about_is_kept_for_a_day" {
+    let one = "<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"a\"><title>Dizi</title><sub-title>Kar</sub-title><desc>Uzun &amp; soğuk\n bir gece.</desc></programme>"
+    let same = "<programme start=\"20261229170000\" stop=\"20261229180000\" channel=\"a\"><title>Haber</title><desc>Haber</desc></programme>"
+    let late = "<programme start=\"20261230180000\" stop=\"20261230190000\" channel=\"a\"><title>Film</title><desc>Yarın</desc></programme>"
+    let g = Guide.read(make_in("$one$same$late", 50).view_of())?
+    let s = g.slots(0)
+    assert g.title(s[0]) == "Dizi" && g.about(s[0]) == "Kar. Uzun & soğuk bir gece."
+    assert g.title(s[1]) == "Haber" && g.about(s[1]) == "" && g.title(s[2]) == "Film" && g.about(s[2]) == ""
+}
+
+test "a_long_text_is_cut_between_letters" {
+    let long = ""
+    for i in 0..400u64 { long.push("ş") }
+    let g = Guide.read(make_in("<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"a\"><title>D</title><desc>$long</desc></programme>", 5000).view_of())?
+    let a = g.about(g.slots(0)[0])
+    assert a.len() <= MAX_ABOUT && a.ends_with("ş…")
+}
+
+test "without_room_the_texts_go_before_the_hours" {
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed("${on("a", "20261229160000", "20261229170000", "Bir")}${on("a", "20261230190000", "20261230200000", "Sonra")}", true)
+    let before = m.weight
+    m.nearer()
+    assert m.span == GUIDE_SPAN && m.weight < before
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 2 && g.about(g.slots(0)[0]) == ""
+}
+
+test "a_guide_without_those_texts_is_still_read" {
+    let d = make_in(on("a", "20261229160000", "20261229170000", "Bir"), 5000)
+    // As an older app wrote it: it ended behind the titles.
+    let v = d.view_of()[0..d.len() - 6].to_vec()
+    let old = std.bytes.Bytes.from_vec(v)
+    let len = old.len()
+    old.put_u64_le(16, len)
+    let sum = checksum(old.view_of()[HEAD..len], NOW ^ len)
+    old.put_u64_le(24, sum)
+    let g = Guide.read(old.view_of())?
+    assert g.title(g.slots(0)[0]) == "Bir" && g.about(g.slots(0)[0]) == ""
+}

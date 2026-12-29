@@ -28,6 +28,9 @@ pub struct Tv {
     // The titles of the last answer of `on`.
     now: str
     next: str
+    about: str
+    // Those of `day`.
+    day_: str
 }
 
 pub fn Tv.new() -> Tv {
@@ -35,7 +38,7 @@ pub fn Tv.new() -> Tv {
         cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
         house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
         begun: liste.Begun.nothing(), mine: [], recent: [], arrived: [], news: "",
-        guide: liste.Guide.none(), now: "", next: "",
+        guide: liste.Guide.none(), now: "", next: "", about: "", day_: "",
     }
 }
 
@@ -149,6 +152,8 @@ pub const SHOWCASE: u32 = 15
 pub const ON_AIR: u32 = 16
 /// The channel with the number `a`, if the list gives numbers.
 pub const NUMBERED: u32 = 17
+/// `Tv.day` of the entry `a` from the second `b` to the one in the text.
+pub const BETWEEN: u32 = 18
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
 /// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
@@ -229,6 +234,9 @@ pub const ON: u32 = 9
 pub const NEXT: u32 = 10
 pub const GUIDE_URLS: u32 = 11
 pub const HEADERS: u32 = 12
+/// What the programme is about that `Tv.on` answered last.
+pub const ABOUT_IT: u32 = 13
+pub const DAY: u32 = 14
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
@@ -241,6 +249,8 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == NEWS { return t.news.clone() }
     if what == ON { return t.now.clone() }
     if what == NEXT { return t.next.clone() }
+    if what == ABOUT_IT { return t.about.clone() }
+    if what == DAY { return t.day_.clone() }
     if what == GUIDE_URLS {
         let urls = ""
         for u in t.cat.guide_urls() {
@@ -307,6 +317,7 @@ pub fn Tv.rec_of(t: Tv, key: str) -> u32 {
 pub fn Tv.on(mut t: Tv, rec: u32, now_s: u32) -> Vec<u32> {
     t.now = ""
     t.next = ""
+    t.about = ""
     let out: Vec<u32> = [0, 0, 0, 0]
     if rec.to_u64() >= t.cat.count() { return out }
     let (a, b) = t.guide.at(t.cat, rec, now_s.to_u64())
@@ -314,11 +325,25 @@ pub fn Tv.on(mut t: Tv, rec: u32, now_s: u32) -> Vec<u32> {
         out[0] = s.from
         out[1] = s.to
         t.now = t.guide.title(s)
+        t.about = t.guide.about(s)
     }
     if b is .Some(s) {
         out[2] = s.from
         out[3] = s.to
         t.next = t.guide.title(s)
+    }
+    out
+}
+
+/// What a channel shows between two moments: from, to, from, to … in Unix seconds. Their titles, each with what it is about
+/// behind a tab, are then DAY, by line.
+pub fn Tv.day(mut t: Tv, rec: u32, from_s: u32, to_s: u64) -> Vec<u32> {
+    t.day_ = ""
+    let out: Vec<u32> = []
+    for s in t.guide.rest(t.cat, rec, from_s.to_u64(), to_s) {
+        out.push(s.from)
+        out.push(s.to)
+        t.day_.push("${t.guide.title(s)}\t${t.guide.about(s)}\n")
     }
     out
 }
@@ -353,7 +378,7 @@ pub fn c_house(h: u64, text: [u8]) -> bool {
 pub fn c_ask(h: u64, what: u32, a: u32, b: u32, text: [u8], mut out: [u32]) -> u32 {
     let t = std.hot.box_take<Tv>(h)
     let s = std.text.from_utf8_slice(text) catch { _ => "" }
-    let v = if what == ON_AIR { t.on(if s.is_empty() { a } else { t.rec_of(s) }, b) } else { t.ask(what, a, b, s) }
+    let v = if what == ON_AIR { t.on(if s.is_empty() { a } else { t.rec_of(s) }, b) } else if what == BETWEEN { t.day(a, b, std.num.parse_u64(s) catch { _ => 0 }) } else { t.ask(what, a, b, s) }
     std.hot.box_put<Tv>(h, move t)
     for i in 0..std.num.min<u64>(v.len(), out.len()) { out[i] = v[i] }
     v.len().to_u32()

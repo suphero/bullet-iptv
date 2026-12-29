@@ -1,7 +1,7 @@
 namespace liste
 
 // A programme guide (XMLTV) is read piece by piece into a small file: 48 hours of titles and times, for every channel
-// it knows. Descriptions and pictures are passed over. The file does not depend on the list.
+// it knows, and for the first day what each is about, in short. Pictures are passed over. The file does not depend on the list.
 
 const GUIDE_MARK: u32 = 0x3147504C
 const GUIDE_VERSION: u32 = 1
@@ -9,6 +9,11 @@ const GUIDE_SPAN: u64 = 172800
 /// The small file is not made larger than this. Before that happens fewer hours are kept, and of every channel the same.
 const GUIDE_ROOF: u64 = 8388608
 const LEAST_SPAN: u64 = 21600
+/// What programmes are about is kept for those that begin this soon; it is the first to go when room is short.
+const ABOUT_SPAN: u64 = 86400
+const MAX_ABOUT: u64 = 300
+// Stands before the lengths of those texts, behind everything that a reader without them knows.
+const ABOUT_MARK: u32 = 0x54554241
 /// An element longer than this is broken: its end is not waited for.
 const MAX_ELEMENT: u64 = 1048576
 const MAX_TITLE: u64 = 300
@@ -18,19 +23,20 @@ const MOST_NAMES: u64 = 16
 
 /// One programme, in seconds since 1970.
 @derive(Copy, Eq)
-pub struct Slot { pub from: u32, pub to: u32, title_at: u32, title_len: u32 }
+pub struct Slot { pub from: u32, pub to: u32, title_at: u32, title_len: u32, about_len: u32 }
 
 struct GuideChannel { id: str, names: Vec<str>, source: u32, first: u32, count: u32 }
 
-// `to` is 0 while the end is not known.
+// `to` is 0 while the end is not known. In `titles` the text about it follows its title.
 @derive(Copy)
-struct Told { channel: u32, from: u32, to: u32, title_at: u32, title_len: u32, turn: u32 }
+struct Told { channel: u32, from: u32, to: u32, title_at: u32, title_len: u32, about_len: u32, turn: u32 }
 
 pub struct GuideMaker {
     /// Not even the next hours of all channels have room: what is here is kept and the rest not read.
     pub full: bool
     // Programmes that begin later than this from now are passed over.
     span: u64
+    about_span: u64
     // Elements without an end.
     lost: u32
     now: u64
@@ -44,7 +50,7 @@ pub struct GuideMaker {
 }
 
 pub fn GuideMaker.new(now_s: u64) -> GuideMaker {
-    GuideMaker { full: false, span: GUIDE_SPAN, lost: 0, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
+    GuideMaker { full: false, span: GUIDE_SPAN, about_span: ABOUT_SPAN, lost: 0, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
 }
 
 /// What follows is another guide. For a channel that both know, the one before counts.
@@ -167,9 +173,9 @@ fn GuideMaker.fits(mut m: GuideMaker, bytes: u64) -> bool {
     !m.full
 }
 
-// Keeps only half as many hours.
+// Lets go of what the programmes are about, or then of the later half of the hours.
 fn GuideMaker.nearer(mut m: GuideMaker) {
-    m.span = m.span / 2
+    if m.about_span > 0 { m.about_span = 0 } else { m.span = m.span / 2 }
     let all = std.mem.take(mut m.told)
     let text = std.mem.take(mut m.titles)
     m.weight = 0
@@ -181,6 +187,7 @@ fn GuideMaker.nearer(mut m: GuideMaker) {
         if x.from.to_u64() >= m.now + m.span { continue }
         let y = x
         y.title_at = m.titles.len().to_u32()
+        y.about_len = 0
         m.titles.push(text[x.title_at.to_u64()..x.title_at.to_u64() + x.title_len.to_u64()])
         m.told.push(y)
         m.weight += x.title_len.to_u64() + 40
@@ -218,10 +225,28 @@ fn GuideMaker.programme(mut m: GuideMaker, d: [u8]) {
     let id = plain_text(attribute(d, tag, b"channel"))
     if title.is_empty() || id.is_empty() { return }
     if title.len() > MAX_TITLE { title = title[0..title.floor_char_boundary(MAX_TITLE)].clone() }
-    if !m.fits(title.len()) { return }
+    let about = if from < m.now + m.about_span { about_of(d, tag, title) } else { "" }
+    if !m.fits(title.len() + about.len()) { return }
+    if m.about_span == 0 { about = "" }
     let channel = m.channel_of(id)
-    m.told.push(Told { channel, from: from.to_u32(), to: to.to_u32(), title_at: m.titles.len().to_u32(), title_len: title.len().to_u32(), turn: m.told.len().to_u32() })
+    m.told.push(Told { channel, from: from.to_u32(), to: to.to_u32(), title_at: m.titles.len().to_u32(), title_len: title.len().to_u32(), about_len: about.len().to_u32(), turn: m.told.len().to_u32() })
     m.titles.push(title)
+    m.titles.push(about)
+}
+
+// The episode's own title and the description, as long as they say more than the title.
+fn about_of(d: [u8], tag: u64, title: str) -> str {
+    let (own, _) = inner(d, tag, b"<sub-title", b"</sub-title>")
+    let out = plain_text(d[own.from..own.to])
+    if out == title { out = "" }
+    let (p, _) = inner(d, tag, b"<desc", b"</desc>")
+    let desc = plain_text(d[p.from..p.to])
+    if !desc.is_empty() && desc != title && desc != out {
+        if !out.is_empty() { out.push(if out.ends_with(".") || out.ends_with("!") || out.ends_with("?") { " " } else { ". " }) }
+        out.push(desc)
+    }
+    if out.len() <= MAX_ABOUT { return out }
+    "${out[0..out.floor_char_boundary(MAX_ABOUT - 3)].trim()}…"
 }
 
 fn trimmed_is(d: [u8], from: u64, w: str) -> bool {
@@ -359,7 +384,7 @@ pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
             kept.push(x.channel)
         }
         m.channels[c].count += 1
-        slots.push(Slot { from: x.from, to, title_at: x.title_at, title_len: x.title_len })
+        slots.push(Slot { from: x.from, to, title_at: x.title_at, title_len: x.title_len, about_len: x.about_len })
     }
     if slots.is_empty() { return out }
     for n in 0..HEAD { out.push_byte(0) }
@@ -374,6 +399,8 @@ pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
     out.push_u32_le(slots.len().to_u32())
     for s in slots { for v in [s.from, s.to, s.title_at, s.title_len] { out.push_u32_le(v) } }
     put_bytes(mut out, m.titles)
+    out.push_u32_le(ABOUT_MARK)
+    for s in slots { out.push_u16_le(s.about_len.to_u16()) }
     let len = out.len()
     out.put_u32_le(0, GUIDE_MARK)
     out.put_u32_le(4, GUIDE_VERSION)
@@ -414,13 +441,18 @@ pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
     let n = word(mut r)?.to_u64()
     if n * 16 > r.remaining() { fail Stale {} }
     let slots = Vec.with_capacity<Slot>(n)
-    for i in 0..n { slots.push(Slot { from: word(mut r)?, to: word(mut r)?, title_at: word(mut r)?, title_len: word(mut r)? }) }
+    for i in 0..n { slots.push(Slot { from: word(mut r)?, to: word(mut r)?, title_at: word(mut r)?, title_len: word(mut r)?, about_len: 0 }) }
     let titles = taken_text(mut r)?
+    if r.remaining() == 4 + n * 2 && word(mut r)? == ABOUT_MARK {
+        for i in 0..n { slots[i].about_len = (r.u16_le() ?? 0).to_u32() }
+    }
     // It may have come over the network: nothing in it may lead outside of it.
     for c in 0..channels.len() { if channels[c].first.to_u64() + channels[c].count.to_u64() > n { fail Stale {} } }
     for s in slots {
         let end = s.title_at.to_u64() + s.title_len.to_u64()
         if end > titles.len() || !titles.is_char_boundary(s.title_at.to_u64()) || !titles.is_char_boundary(end) { fail Stale {} }
+        let more = end + s.about_len.to_u64()
+        if more > titles.len() || !titles.is_char_boundary(more) { fail Stale {} }
     }
     let g = Guide { channels, slots_: slots, titles, sources: 0, shift: 0, known: Map.new() }
     g.learn()
@@ -428,6 +460,12 @@ pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
 }
 
 pub fn Guide.title(g: Guide, s: Slot) -> str { g.titles[s.title_at.to_u64()..s.title_at.to_u64() + s.title_len.to_u64()].clone() }
+
+/// What a programme is about, in a few lines; empty when the guide does not say.
+pub fn Guide.about(g: Guide, s: Slot) -> str {
+    let at = s.title_at.to_u64() + s.title_len.to_u64()
+    g.titles[at..at + s.about_len.to_u64()].clone()
+}
 
 fn Guide.slots(g: Guide, channel: u32) -> [Slot] {
     let from = g.channels[channel.to_u64()].first.to_u64()

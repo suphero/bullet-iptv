@@ -227,3 +227,15 @@ test "what_a_player_and_a_remote_ask_of_a_channel" {
     let about = t.ask(ABOUT, 0, 0, "")
     assert about[14] == 12 && t.ask(NUMBERED, 12, 0, "") == [0] && t.ask(NUMBERED, 13, 0, "").is_empty()
 }
+
+test "a_channels_hours" {
+    let m = liste.GuideMaker.new(1798560000)
+    let _ = m.feed("<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"a\"><title>Bir</title><desc>Kar</desc></programme><programme start=\"20261229170000\" stop=\"20261229180000\" channel=\"a\"><title>İki</title></programme>", true)
+    let t = Tv.new()
+    let _ = t.feed("#EXTINF:-1 tvg-id=\"a\",A\nhttp://h/1\n", true)
+    assert t.set_guide(m.finish().view_of())
+    assert t.day(0, 1798560060, 1798563601) == [1798560000, 1798563600, 1798563600, 1798567200] && t.text(DAY, 0) == "Bir\tKar\nİki\t\n"
+    assert t.day(0, 1798560060, 1798563600).len() == 2 && t.day(9, 0, 1).is_empty() && t.text(DAY, 0) == ""
+    let _ = t.on(0, 1798560060)
+    assert t.text(ABOUT_IT, 0) == "Kar"
+}
