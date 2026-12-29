@@ -28,6 +28,7 @@ targets:
       - ../ios/Lists.m
       - { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }
       - ../../core/native/list_store.c
+      - ../../core/native/guide_store.c
       - ../assets/fonts
       - ../assets/signature.png
       - Assets.xcassets
@@ -74,6 +75,7 @@ targets:
     dependencies:
       - { package: MPVKit, product: MPVKit }
       - { sdk: IOKit.framework }
+      - { sdk: libz.tbd }
       - { sdk: AVFoundation.framework }
       - { sdk: AppKit.framework }
       - { sdk: Metal.framework }

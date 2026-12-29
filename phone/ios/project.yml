@@ -10,7 +10,7 @@ targets:
     type: application
     platform: iOS
     sources:
-      [Assets.xcassets, PrivacyInfo.xcprivacy, texts, Shell.m, Words.m, Words.h, ../words, Cast.m, Cast.h, Samsung.m, Samsung.h, Slides.m, Slides.h, ../assets/signature.png, PosterLoader.m, PosterLoader.h, Lock.m, Lock.h, Activity.swift, remote/Remote.swift, BoxLink.m, BoxLink.h, Own.m, Own.h, Stage.m, Stage.h, Camera.m, Camera.h, Bars.m, Bars.h, Lists.m, Lists.h, Keeper.m, Keeper.h, BloodApp.h, host, { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }, ../../core/native/list_store.c, ../../core/native/list_store.h, ../assets/fonts]
+      [Assets.xcassets, PrivacyInfo.xcprivacy, texts, Shell.m, Words.m, Words.h, ../words, Cast.m, Cast.h, Samsung.m, Samsung.h, Slides.m, Slides.h, ../assets/signature.png, PosterLoader.m, PosterLoader.h, Lock.m, Lock.h, Activity.swift, remote/Remote.swift, BoxLink.m, BoxLink.h, Own.m, Own.h, Stage.m, Stage.h, Camera.m, Camera.h, Bars.m, Bars.h, Lists.m, Lists.h, Keeper.m, Keeper.h, BloodApp.h, host, { path: ../native, excludes: ["*_test.c", "*_cli.c", "test.sh"] }, ../../core/native/list_store.c, ../../core/native/guide_store.c, ../../core/native/list_store.h, ../../core/native/guide_store.h, ../assets/fonts]
     info:
       path: Info.plist
       properties:
@@ -54,6 +54,7 @@ targets:
       - { target: IptvRemote }
       - { package: MPVKit, product: MPVKit }
       - { sdk: UIKit.framework }
+      - { sdk: libz.tbd }
       - { sdk: AVFoundation.framework }
       - { sdk: Metal.framework }
       - { sdk: Network.framework }

@@ -23,6 +23,7 @@ phone/devices.env
 phone/droid/android/pictures.c
 phone/droid/android/shell.h
 phone/droid/android/list_store.*
+phone/droid/android/guide_store.*
 phone/samples.env
 phone/ios/remote/Info.plist
 phone/android/ffmpeg/

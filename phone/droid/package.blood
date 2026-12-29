@@ -16,12 +16,13 @@ Package {
                 "android/host/text_android.c"
                 "android/host/text_atlas_android.c"
                 "android/list_store.c"
+                "android/guide_store.c"
                 "android/pictures.c"
                 "android/jni.c"
             ]
             include_dirs: [".", "android"]
             c_flags: ["-std=c23", "-DBLOOD_ANDROID_VIEW"]
-            libs: ["android", "log", "m", "dl"]
+            libs: ["android", "log", "m", "dl", "z"]
         }
     }
 }

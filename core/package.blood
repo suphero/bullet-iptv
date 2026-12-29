@@ -1,5 +1,5 @@
 Package {
     name: "liste"
     version: "0.1.0"
-    ffi: Ffi { symbols: ["liste_index", "liste_count", "liste_judge"] }
+    ffi: Ffi { symbols: ["liste_*"] }
 }

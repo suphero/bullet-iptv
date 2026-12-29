@@ -31,10 +31,12 @@ pub struct GuideMaker {
     by_id: Map<str, u32>
     told: Vec<Told>
     titles: str
+    // About as many bytes as the small file will have.
+    weight: u64
 }
 
 pub fn GuideMaker.new(now_s: u64) -> GuideMaker {
-    GuideMaker { full: false, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "" }
+    GuideMaker { full: false, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
 }
 
 /// What follows is another guide. For a channel that both know, the one before counts.
@@ -141,13 +143,21 @@ fn GuideMaker.channel(mut m: GuideMaker, d: [u8]) {
         let (name, next) = inner(d, at, b"<display-name", b"</display-name>")
         if next == 0 { return }
         let text = plain_text(d[name.from..name.to])
-        if !text.is_empty() && !m.channels[c].names.contains(text) { m.channels[c].names.push(text) }
+        if !text.is_empty() && !m.channels[c].names.contains(text) && m.fits(text.len()) { m.channels[c].names.push(text) }
         at = next
     }
 }
 
+// Counts what is about to be kept.
+fn GuideMaker.fits(mut m: GuideMaker, bytes: u64) -> bool {
+    if m.weight + bytes + 40 > GUIDE_ROOF { m.full = true }
+    if !m.full { m.weight += bytes + 40 }
+    !m.full
+}
+
 fn GuideMaker.channel_of(mut m: GuideMaker, id: str) -> u32 {
     if m.by_id.lookup(id) is .Some(c) { return c }
+    let _ = m.fits(id.len())
     let c = m.channels.len().to_u32()
     m.channels.push(GuideChannel { id: id.clone(), names: [], source: m.source, first: 0, count: 0 })
     m.by_id.insert(id.clone(), c)
@@ -170,10 +180,7 @@ fn GuideMaker.programme(mut m: GuideMaker, d: [u8]) {
     let id = plain_text(attribute(d, tag, b"channel"))
     if title.is_empty() || id.is_empty() { return }
     if title.len() > MAX_TITLE { title = title[0..title.floor_char_boundary(MAX_TITLE)].clone() }
-    if m.titles.len() + m.told.len() * 16 > GUIDE_ROOF {
-        m.full = true
-        return
-    }
+    if !m.fits(title.len()) { return }
     let channel = m.channel_of(id)
     m.told.push(Told { channel, from: from.to_u32(), to: to.to_u32(), title_at: m.titles.len().to_u32(), title_len: title.len().to_u32(), turn: m.told.len().to_u32() })
     m.titles.push(title)
@@ -502,4 +509,29 @@ pub fn Guide.rest(g: Guide, c: Catalog, rec: u32, from_s: u64, to_s: u64) -> Vec
     let .Some(x) = g.of(c, rec) else { return out }
     for s in g.slots(x) { if s.to.to_u64() > from_s && s.from.to_u64() < to_s { out.push(s) } }
     out
+}
+
+/// Makes a guide for a shell, which holds it as a number between its calls.
+pub struct GuideJob { maker: GuideMaker, small: Option<std.bytes.Bytes> }
+
+pub const GUIDE_TOO_BIG: u64 = 0xFFFFFFFFFFFFFFFF
+
+pub fn GuideJob.new(now_s: u64) -> GuideJob { GuideJob { maker: GuideMaker.new(now_s), small: .None } }
+pub fn GuideJob.feed(mut j: GuideJob, d: [u8], last: bool) -> u64 { j.maker.feed(d, last) }
+pub fn GuideJob.next_source(mut j: GuideJob) { j.maker.next_source() }
+
+/// Writes the small file and returns its length, 0 when there is nothing to show. When `out` is too short nothing is
+/// written, and it can be asked again.
+pub fn GuideJob.take(mut j: GuideJob, mut out: [u8]) -> u64 {
+    if j.maker.full { return GUIDE_TOO_BIG }
+    if j.small.is_none() { j.small = .Some(std.mem.replace(mut j.maker, GuideMaker.new(0)).finish()) }
+    let .Some(d) = j.small else { return 0 }
+    let v = d.view_of()
+    if v.len() <= out.len() { for i in 0..v.len() { out[i] = v[i] } }
+    v.len()
+}
+
+pub fn guide_is_whole(d: [u8]) -> bool {
+    let _ = Guide.read(d) catch { Stale {} => return false }
+    true
 }

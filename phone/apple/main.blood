@@ -134,3 +134,31 @@ pub fn c_index(src: [u8], mut out: [u8]) -> u64 { liste.index_into(src, mut out)
 pub fn c_count(index: [u8], source_len: u64) -> u64 { liste.count_in(index, source_len) }
 @export("liste_judge")
 pub fn c_judge(before: u64, index: [u8], source_len: u64) -> u32 { liste.verdict_code(before, index, source_len) }
+
+/// The guide a shell is making; see core/native/guide_store.c.
+@export("liste_guide_open")
+pub fn c_guide_open(now_s: u64) -> u64 { std.hot.box_new<liste.GuideJob>(liste.GuideJob.new(now_s)) }
+@export("liste_guide_feed")
+pub fn c_guide_feed(h: u64, d: [u8], last: bool) -> u64 {
+    let j = std.hot.box_take<liste.GuideJob>(h)
+    let n = j.feed(d, last)
+    std.hot.box_put<liste.GuideJob>(h, move j)
+    n
+}
+@export("liste_guide_next")
+pub fn c_guide_next(h: u64) {
+    let j = std.hot.box_take<liste.GuideJob>(h)
+    j.next_source()
+    std.hot.box_put<liste.GuideJob>(h, move j)
+}
+@export("liste_guide_take")
+pub fn c_guide_take(h: u64, mut out: [u8]) -> u64 {
+    let j = std.hot.box_take<liste.GuideJob>(h)
+    let n = j.take(mut out)
+    std.hot.box_put<liste.GuideJob>(h, move j)
+    n
+}
+@export("liste_guide_close")
+pub fn c_guide_close(h: u64) { std.hot.box_drop<liste.GuideJob>(h) }
+@export("liste_guide_check")
+pub fn c_guide_check(d: [u8]) -> bool { liste.guide_is_whole(d) }
