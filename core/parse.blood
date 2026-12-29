@@ -35,6 +35,12 @@ pub struct Builder {
     /// Channels with a guide's name for them, and that name.
     pub guide_recs: Vec<u32>
     pub guide_names: Vec<str>
+    extras: Vec<Extra>
+    // Entries so far; only_count keeps nothing else of them.
+    n: u64
+    only_count: bool
+    // Nothing but addresses so far: a list may be just that.
+    plain: bool
     group_ids: Map<str, u32>
     base: u64
     in_long: bool
@@ -48,7 +54,8 @@ pub struct Builder {
 pub fn Builder.new() -> Builder {
     Builder {
         recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
-        skipped: 0, open_end: false, odd_end: false, guides: [], guide_recs: [], guide_names: [], group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
+        skipped: 0, open_end: false, odd_end: false, guides: [], guide_recs: [], guide_names: [],
+        extras: [], n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
     }
 }
 
@@ -115,10 +122,10 @@ fn closing(d: [u8], from: u64, end: u64) -> u64 {
 }
 
 @derive(Copy)
-struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece, guide: Piece }
+struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece, guide: Piece, number: Piece, shift: Piece }
 
 fn info(d: [u8], from: u64, end: u64) -> Info {
-    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none(), guide: Piece.none() }
+    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none(), guide: Piece.none(), number: Piece.none(), shift: Piece.none() }
     let i = from
     while i < end {
         if d[i] == ',' {
@@ -137,6 +144,8 @@ fn info(d: [u8], from: u64, end: u64) -> Info {
         else if d[i..k] == b"tvg-logo" { r.logo = v }
         else if d[i..k] == b"tvg-name" { r.spare = v }
         else if d[i..k] == b"tvg-id" { r.guide = v }
+        else if d[i..k] == b"tvg-chno" { r.number = v }
+        else if d[i..k] == b"tvg-shift" { r.shift = v }
         i = close + 1
     }
     r
@@ -230,20 +239,25 @@ fn bare(d: [u8], u: Piece) -> Piece {
     Piece { from: u.from, to: if std.bytes.find_byte(d, bar, to, '=') < to { bar } else { to } }
 }
 
-fn add(mut b: Builder, d: [u8], ext: Piece, line: Piece) {
+// Without ext the line is all there is, and its file's name is the entry's.
+fn add(mut b: Builder, d: [u8], ext: Piece, more: More, line: Piece) {
     let url = bare(d, line)
     let x = info(d, ext.from, ext.to)
     let kind: Kind = .Live
     if std.bytes.find(d, url.from, url.to, b"/series/") < url.to { kind = .Episode }
     else if std.bytes.find(d, url.from, url.to, b"/movie/") < url.to { kind = .Film }
     let raw = if x.name.to > x.name.from { x.name } else { x.spare }
-    let name = if raw.to > raw.from { text_of(d[raw.from..raw.to]) } else { "Adsız" }
+    let name = if raw.to > raw.from { text_of(d[raw.from..raw.to]) } else if ext.to == ext.from { name_in(d, url) } else { "Adsız" }
     // Lists that are not made by the usual servers say it only by the file's ending.
     if kind == .Live && is_file(d, url) { kind = if split(name).season > 0 { .Episode } else { .Film } }
-    let group = group_of(mut b, kind, d[x.group.from..x.group.to])
-    let id = number_id(d, url) ?? fnv(fnv(fnv(2166136261, d[x.group.from..x.group.to]), b"\0"), name)
     b.last_form = kind_number(kind) * 3 + form(d, url)
     b.forms[b.last_form] += 1
+    b.n += 1
+    if b.only_count { return }
+    if x.group.to == x.group.from { x.group = more.group }
+    let group = group_of(mut b, kind, d[x.group.from..x.group.to])
+    // An address without a name of its own has only itself to be known by.
+    let id = number_id(d, url) ?? (if ext.to == ext.from { fnv(2166136261, d[url.from..url.to]) } else { fnv(fnv(fnv(2166136261, d[x.group.from..x.group.to]), b"\0"), name) })
     let name_at = b.names.len()
     let fold_at = b.folded.len()
     fold(name, mut b.folded)
@@ -253,6 +267,13 @@ fn add(mut b: Builder, d: [u8], ext: Piece, line: Piece) {
         b.guide_recs.push(b.recs.len().to_u32())
         b.guide_names.push(text_of(d[x.guide.from..x.guide.to]))
     }
+    let extra = Extra {
+        rec: b.recs.len().to_u32(),
+        number: if kind == .Live { channel_number(d[x.number.from..x.number.to]) } else { 0 },
+        shift: if kind == .Live { minutes(d[x.shift.from..x.shift.to]) } else { 0 },
+        headers: headers_of(d, url, line, more),
+    }
+    if extra.number > 0 || extra.shift != 0 || !extra.headers.is_empty() { b.extras.push(move extra) }
     b.recs.push(Rec {
         kind: kind, id: id, group: group,
         name_at: name_at.to_u32(), name_len: name.len().to_u32(),
@@ -267,7 +288,7 @@ const MOST_GUIDES: u64 = 4
 
 // The addresses of a programme guide in the list's first line. They may hold a comma, so only one before a new address parts them.
 fn guides_of(mut b: Builder, d: [u8]) {
-    for name in [" url-tvg=\"", " x-tvg-url=\""] {
+    for name in [" url-tvg=\"", " x-tvg-url=\"", " tvg-url=\""] {
         let w = std.bytes.of_str(name)
         let at = std.bytes.find(d, 0, d.len(), w)
         if at == d.len() { continue }
@@ -290,6 +311,7 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
     let at: u64 = 0
     if b.base == 0 && starts(d, 0, d.len(), b"\xEF\xBB\xBF") { at = 3 }
     let ext = Piece.none()
+    let more = More.none()
     let pending = false
     let skipped: u64 = 0
     while at < d.len() {
@@ -322,18 +344,26 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         b.last_hash = d[line.from] == '#'
         if b.last_hash {
             if starts(d, line.from, line.to, b"#EXTM3U") { guides_of(mut b, d[line.from..line.to]) }
-            if !starts(d, line.from, line.to, b"#EXTINF") { continue }
+            if !starts(d, line.from, line.to, b"#EXTINF") {
+                if pending { more.take(d, line) }
+                continue
+            }
+            b.plain = false
+            more = More.none()
             if pending { skipped += 1 }
             b.skipped += skipped
             skipped = 0
             ext = line
             pending = true
         } else if pending && std.bytes.find(d, line.from, line.to, b"://") < line.to {
-            add(mut b, d, ext, line)
+            add(mut b, d, ext, more, line)
             pending = false
             b.skipped += skipped
             skipped = 0
+        } else if b.plain && is_address(d, line) {
+            add(mut b, d, Piece.none(), More.none(), line)
         } else {
+            b.plain = false
             skipped += 1
         }
     }
@@ -345,7 +375,7 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         skipped += 1
         b.open_end = true
     }
-    if last && !b.line_ended && b.recs.len() > 20 {
+    if last && !b.line_ended && b.n > 20 {
         if b.last_hash || (b.last_form % 3 > 0 && b.forms[b.last_form] == 1) { b.odd_end = true }
     }
     b.skipped += skipped

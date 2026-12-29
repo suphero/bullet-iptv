@@ -30,6 +30,8 @@ pub struct Catalog {
     // Channels with a guide's name for them, in the order of the list.
     guide_recs: Vec<u32>
     guide_names: Vec<str>
+    // Only for entries that have any, in the order of the list.
+    extras: Vec<Extra>
 }
 
 /// The groups the user does not want to see, by number.
@@ -65,6 +67,7 @@ pub fn finish(move b: Builder) -> Catalog {
         groups_: [], starts: [], items_: [], shows_: [], show_folds: std.bytes.Bytes.new(), eps: [], seasons_: [], numbers_: [], show_: [],
         skipped: b.skipped, open_end: b.open_end, odd_end: b.odd_end,
         guides: std.mem.take(mut b.guides), guide_recs: std.mem.take(mut b.guide_recs), guide_names: std.mem.take(mut b.guide_names),
+        extras: std.mem.take(mut b.extras),
     }
     for g in 0..b.group_names.len() {
         let name = b.group_names[g].clone()

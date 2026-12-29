@@ -390,11 +390,13 @@ pub struct Guide {
     slots_: Vec<Slot>
     titles: str
     sources: u32
+    /// Minutes by which every programme is moved, by the user's choice.
+    pub shift: i64
     // By the rank of the guide, then by "i" and the id, or by "n" and the plain name.
     known: Map<str, u32>
 }
 
-pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "", sources: 0, known: Map.new() } }
+pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "", sources: 0, shift: 0, known: Map.new() } }
 
 /// Reads the small file. It must be whole and untouched.
 pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
@@ -420,7 +422,7 @@ pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
         let end = s.title_at.to_u64() + s.title_len.to_u64()
         if end > titles.len() || !titles.is_char_boundary(s.title_at.to_u64()) || !titles.is_char_boundary(end) { fail Stale {} }
     }
-    let g = Guide { channels, slots_: slots, titles, sources: 0, known: Map.new() }
+    let g = Guide { channels, slots_: slots, titles, sources: 0, shift: 0, known: Map.new() }
     g.learn()
     g
 }
@@ -544,14 +546,26 @@ fn Guide.of(g: Guide, c: Catalog, rec: u32) -> Option<u32> {
 /// The guide's own id of a channel, to look at how well they fit.
 pub fn Guide.known_as(g: Guide, c: Catalog, rec: u32) -> str { if g.of(c, rec) is .Some(x) { g.channels[x.to_u64()].id.clone() } else { "" } }
 
+// Seconds by which this channel's programmes are moved.
+fn Guide.moved(g: Guide, c: Catalog, rec: u32) -> i64 { (c.shift(rec) + g.shift) * 60 }
+
+fn Slot.by(s: Slot, seconds: i64) -> Slot {
+    let r = s
+    r.from = (s.from.to_i64() + seconds).to_u32()
+    r.to = (s.to.to_i64() + seconds).to_u32()
+    r
+}
+
 /// What is on at a moment, and what comes after it.
 pub fn Guide.at(g: Guide, c: Catalog, rec: u32, now_s: u64) -> (Option<Slot>, Option<Slot>) {
     let .Some(x) = g.of(c, rec) else { return (.None, .None) }
+    let by = g.moved(c, rec)
+    let at = (now_s.to_i64() - by).to_u64()
     for s in g.slots(x) {
-        if s.to.to_u64() <= now_s { continue }
-        if s.from.to_u64() > now_s { return (.None, .Some(s)) }
-        for n in g.slots(x) { if n.from >= s.to { return (.Some(s), .Some(n)) } }
-        return (.Some(s), .None)
+        if s.to.to_u64() <= at { continue }
+        if s.from.to_u64() > at { return (.None, .Some(s.by(by))) }
+        for n in g.slots(x) { if n.from >= s.to { return (.Some(s.by(by)), .Some(n.by(by))) } }
+        return (.Some(s.by(by)), .None)
     }
     (.None, .None)
 }
@@ -560,7 +574,11 @@ pub fn Guide.at(g: Guide, c: Catalog, rec: u32, now_s: u64) -> (Option<Slot>, Op
 pub fn Guide.rest(g: Guide, c: Catalog, rec: u32, from_s: u64, to_s: u64) -> Vec<Slot> {
     let out: Vec<Slot> = []
     let .Some(x) = g.of(c, rec) else { return out }
-    for s in g.slots(x) { if s.to.to_u64() > from_s && s.from.to_u64() < to_s { out.push(s) } }
+    let by = g.moved(c, rec)
+    for s in g.slots(x) {
+        let m = s.by(by)
+        if m.to.to_u64() > from_s && m.from.to_u64() < to_s { out.push(m) }
+    }
     out
 }
 

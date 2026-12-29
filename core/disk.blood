@@ -5,7 +5,7 @@ namespace liste
 pub struct Stale {}
 
 const MARK: u32 = 0x3154534C
-const VERSION: u32 = 3
+const VERSION: u32 = 4
 // Mark, version, length of the list, length of this file, checksum.
 const HEAD: u64 = 32
 
@@ -79,6 +79,11 @@ pub fn encode(c: Catalog, source_len: u64, mut out: std.bytes.Bytes) {
     put_texts(mut out, c.guides)
     put_words(mut out, c.guide_recs)
     put_texts(mut out, c.guide_names)
+    out.push_u32_le(c.extras.len().to_u32())
+    for i in 0..c.extras.len() {
+        for v in [c.extras[i].rec, c.extras[i].number, (c.extras[i].shift + MOST_SHIFT).to_u32()] { out.push_u32_le(v) }
+        put_bytes(mut out, c.extras[i].headers)
+    }
     let len = out.len()
     out.put_u32_le(0, MARK)
     out.put_u32_le(4, VERSION)
@@ -166,9 +171,13 @@ pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
     let guide_recs = taken_words(mut r)?
     let guide_names = taken_texts(mut r)?
     if guide_names.len() != guide_recs.len() { fail Stale {} }
+    let extras: Vec<Extra> = []
+    for i in 0..word(mut r)?.to_u64() {
+        extras.push(Extra { rec: word(mut r)?, number: word(mut r)?, shift: word(mut r)?.to_i64() - MOST_SHIFT, headers: taken_text(mut r)? })
+    }
     Catalog {
         recs: recs, names: names, folded: folded, groups_: groups, starts: starts, items_: items, shows_: shows,
         show_folds: show_folds, eps: eps, seasons_: seasons, numbers_: numbers, show_: show_of, skipped: skipped, open_end: cut == 1, odd_end: odd == 1,
-        guides, guide_recs, guide_names,
+        guides, guide_recs, guide_names, extras,
     }
 }

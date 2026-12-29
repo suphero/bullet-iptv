@@ -8,10 +8,29 @@ pub enum Why { Empty, NotAList, Cut }
 pub enum Verdict { Take, Ask, Reject(Why) }
 
 /// before is the number of entries of the list in use, 0 without one.
-pub fn judge(before: u64, new: Catalog) -> Verdict {
-    if new.count() == 0 { return .Reject(if new.skipped > 0 { .NotAList } else { .Empty }) }
-    if new.open_end { return .Reject(.Cut) }
-    if new.count() * 2 < before || new.odd_end { .Ask } else { .Take }
+pub fn judge(before: u64, new: Catalog) -> Verdict { judged(before, new.count(), new.skipped, new.open_end, new.odd_end) }
+
+fn judged(before: u64, count: u64, skipped: u64, open_end: bool, odd_end: bool) -> Verdict {
+    if count == 0 { return .Reject(if skipped > 0 { .NotAList } else { .Empty }) }
+    if open_end { return .Reject(.Cut) }
+    if count * 2 < before || odd_end { .Ask } else { .Take }
+}
+
+/// Reads a list only to judge it, for a shell with little memory. Its pieces are given as to `feed`.
+pub struct Counting { b: Builder }
+
+pub fn Counting.new() -> Counting {
+    let b = Builder.new()
+    b.only_count = true
+    Counting { b: move b }
+}
+pub fn Counting.feed(mut c: Counting, d: [u8], last: bool) -> u64 { feed(mut c.b, d, last) }
+pub fn Counting.count(c: Counting) -> u64 { c.b.n }
+
+/// sized: the sender told the length, so a file that ended early is known. Otherwise one that lost a little is asked about.
+pub fn Counting.judge(c: Counting, before: u64, sized: bool) -> Verdict {
+    let v = judged(before, c.b.n, c.b.skipped, c.b.open_end, c.b.odd_end)
+    if v == .Take && !sized && c.b.n * 100 < before * 95 { .Ask } else { v }
 }
 
 /// How the phone remembers a channel, a film or an episode. only: nothing else in its list had this name.
