@@ -11,7 +11,7 @@ struct repack_buf { uint8_t *p; size_t n, cap; }; // freed by the caller with fr
 enum { REPACK_BEST = -1, REPACK_NONE = -2 };
 /// `live`: the list calls it a channel. `tv`: for a TV that reads the words in a Matroska film by itself. It gets such a film as
 /// it is (repack_whole), and only words that can go this way are named.
-struct repack_want { const char *lang; int sound, words; bool live, tv; };
+struct repack_want { const char *lang; int sound, words; bool live, tv; int ahead; /* seconds of a channel a Chromecast gets before it begins to play; for serve.h */ };
 /// `*stop` ends every wait. On failure NULL, and `why` is video_format, no_video, unreachable, refused, not_found or no_memory.
 struct repack *repack_open(const char *url, const char *agent, struct repack_want want, const atomic_bool *stop, char why[24]);
 /// How many pieces the whole has, or 0 when that is not known (channels): then they come one after another.

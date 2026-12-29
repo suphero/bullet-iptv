@@ -3,10 +3,13 @@
 #include <assert.h>
 #include <libavformat/avformat.h>
 #include <math.h>
+#include <netinet/in.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <unistd.h>
 
 static int port; static const char *dir;
@@ -21,7 +24,7 @@ static size_t ask(const char *how, const char *path, char **body, int *code) { /
     char *e = strstr(b, "\r\n\r\n"); snprintf(top, sizeof top, "%.*s", e ? (int)(e - b) : 0, b); size_t left = e ? n - (e + 4 - b) : 0; if (body && e) { *body = malloc(left + 1); memcpy(*body, e + 4, left + 1); } free(b); return left;
 }
 static size_t get(const char *path, char **body, int *code) { return ask("GET", path, body, code); }
-static void play(const char *file, char path[96]) { char u[512]; snprintf(u, sizeof u, "%s/%s", dir, file); serve_play(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, strstr(file, ".ts") != NULL, false}, path); }
+static void play(const char *file, char path[96]) { char u[512]; snprintf(u, sizeof u, "%s/%s", dir, file); serve_play(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, strstr(file, ".ts") != NULL, false, 0}, path); }
 static void sibling(const char *path, const char *name, char out[128]) { snprintf(out, 128, "%s", path); strcpy(strrchr(out, '/') + 1, name); }
 static int count(const char *s, const char *w) { int n = 0; while ((s = strstr(s, w))) n++, s++; return n; }
 
@@ -66,6 +69,34 @@ static void one_stream_from_any_point(void) {
     { const int e = probe(q, "format=start_time", o); if (e || atof(o) > 0.2) printf("start: %d %s\n", e, o); assert(!e && atof(o) < 0.2); }
 }
 static void a_channel_flows_too(void) { char p[96], q[128], *b; int c; play("live.ts", p); sibling(p, "0.mkv", q); assert(get(q, &b, &c) > 500000 && c == 200 && !memcmp(b, "\x1A\x45\xDF\xA3", 4)); free(b); }
+static void play_channel(const char *url, int ahead, char q[128]) { char p[96]; serve_play(url, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, true, false, ahead}, p); sibling(p, "0.mkv", q); }
+static void what_is_there_already_goes_to_the_tv(void) { // the file comes at once, as many a provider's first seconds do
+    char u[512], q[128]; int c; snprintf(u, sizeof u, "%s/live.ts", dir); size_t n[2];
+    for (int i = 0; i < 2; i++) { play_channel(u, i * 10, q); usleep(1500000); n[i] = get(q, NULL, &c); assert(c == 200); }
+    if (!(n[0] > 300000 && n[1] > n[0] * 3)) { printf("in hand: %zu bytes without, %zu with ten seconds\n", n[0], n[1]); abort(); }
+}
+// A provider that sends only as fast as it is watched, so what is missing has to be waited for.
+static void *slow_provider(void *arg) {
+    const int d = (int)(intptr_t)arg; char f[512]; snprintf(f, sizeof f, "%s/live.ts", dir);
+    for (int c; (c = accept(d, NULL, NULL)) >= 0; close(c)) {
+        char b[4096]; setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &(int){1}, sizeof(int)); recv(c, b, sizeof b, 0); dprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nConnection: close\r\n\r\n");
+        FILE *in = fopen(f, "rb"); fseek(in, 0, SEEK_END); const size_t tenth = (size_t)ftell(in) / 200; rewind(in); char *t = malloc(tenth); size_t k; while ((k = fread(t, 1, tenth, in)) && send(c, t, k, 0) == (ssize_t)k) usleep(100000); free(t); fclose(in);
+    }
+    return NULL;
+}
+static double until_it_plays(const char *path, double *head) { // seconds until the TV has the beginning of the picture
+    struct timespec a, b; clock_gettime(CLOCK_MONOTONIC, &a); const int s = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; assert(!connect(s, (void *)&to, sizeof to));
+    dprintf(s, "GET %s HTTP/1.1\r\nHost: x\r\n\r\n", path); char t[16384]; size_t n = 0; double at = 0; *head = 0;
+    for (ssize_t k; n < 100000 && (k = recv(s, t, sizeof t, 0)) > 0;) { clock_gettime(CLOCK_MONOTONIC, &b); at = (double)(b.tv_sec - a.tv_sec) + (double)(b.tv_nsec - a.tv_nsec) / 1e9; if (!n) *head = at; n += (size_t)k; }
+    close(s); assert(n >= 100000); return at;
+}
+static void a_channel_waits_for_its_seconds_in_hand(void) {
+    const int d = socket(AF_INET, SOCK_STREAM, 0); struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; assert(!bind(d, (void *)&a, l) && !listen(d, 8) && !getsockname(d, (void *)&a, &l));
+    pthread_t t; pthread_create(&t, NULL, slow_provider, (void *)(intptr_t)d); pthread_detach(t); char u[64], q[128], p[96]; snprintf(u, sizeof u, "http://127.0.0.1:%d/1", ntohs(a.sin_port)); double head[2], at[2];
+    for (int i = 0; i < 2; i++) { play_channel(u, i * 8, q); at[i] = until_it_plays(q, &head[i]); }
+    if (!(at[1] > at[0] + 2 && at[1] < at[0] + 9 && head[1] < head[0] + 1)) { printf("in hand: plays after %.1f s, with eight seconds after %.1f s; first word after %.1f and %.1f s\n", at[0], at[1], head[0], head[1]); abort(); }
+    play("aac.mkv", p); int c; get(p, NULL, &c); assert(c == 200); shutdown(d, SHUT_RDWR); close(d); // the slow one is let go
+}
 static void a_question_before_the_stream_starts_none(void) { // a TV asks with HEAD first, more than once
     char p[96], q[128]; int c, flow; long long from; play("ac3.mkv", p); get(p, NULL, &c); sibling(p, "0.mkv", q);
     for (int i = 0; i < 2; i++) assert(!ask("HEAD", q, NULL, &c) && c == 200 && strstr(top, "video/x-matroska") && strstr(top, "contentFeatures.dlna.org: "));
@@ -138,7 +169,7 @@ static uint64_t inside(const char *file, int words, char out[400]) {
 }
 static void a_tv_gets_a_film_with_its_words_as_it_is(void) {
     char u[512], p[96], q[128], *b, *is; int c; bool l; char w[24]; size_t h; snprintf(u, sizeof u, "%s/many.mkv", dir); FILE *f = fopen(u, "rb"); fseek(f, 0, SEEK_END); const size_t size = (size_t)ftell(f); rewind(f); is = malloc(size); assert(fread(is, 1, size, f) == size); fclose(f);
-    serve_play(u, "t", (struct repack_want){"tur", 2, REPACK_BEST, false, true}, p); sibling(p, "film.mkv", q);
+    serve_play(u, "t", (struct repack_want){"tur", 2, REPACK_BEST, false, true, 0}, p); sibling(p, "film.mkv", q);
     ask("HEAD", q, NULL, &c); char want[60]; snprintf(want, sizeof want, "Content-Length: %zu\r\n", size); assert(c == 200 && strstr(top, want) && strstr(top, "video/x-mkv"));
     struct repack_buf t = {0}; assert(serve_tracks(&t)); assert(memmem(t.p, t.n, "a\t2\tfre\t\t1", 10) && memmem(t.p, t.n, "s\t3\teng\t\t0", 10) && memmem(t.p, t.n, "s\t4\ttur\t\t1", 10)); free(t.p);
     assert(get(q, &b, &c) == size && c == 200); size_t other = 0; for (size_t i = 0; i < size; i++) other += b[i] != is[i]; assert(other > 1 && other < 199);
@@ -147,15 +178,15 @@ static void a_tv_gets_a_film_with_its_words_as_it_is(void) {
     char *e; snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size / 2); assert(get(q, &e, &c) == size - size / 2 && c == 206 && !memcmp(e, b + size / 2, size - size / 2)); free(e); snprintf(more, sizeof more, "Range: bytes=%zu-\r\n", size); get(q, NULL, &c); assert(c == 416); more[0] = 0;
     serve_now(w, &l, &h); assert(!h); // no pieces were made for it
     sibling(p, "8000.ts", q); assert(get(q, &e, &c) > 1000000 && c == 200 && e[0] == 0x47); free(e); free(b); free(is); // the old way still goes
-    play("many.mkv", p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); snprintf(u, sizeof u, "%s/many.mkv", dir); serve_play(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_NONE, false, true}, p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); t = (struct repack_buf){0}; assert(!serve_tracks(&t) && memmem(t.p, t.n, "s\t4\ttur\t\t0", 10)); free(t.p);
+    play("many.mkv", p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); snprintf(u, sizeof u, "%s/many.mkv", dir); serve_play(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_NONE, false, true, 0}, p); sibling(p, "film.mkv", q); get(q, NULL, &c); assert(c == 404); t = (struct repack_buf){0}; assert(!serve_tracks(&t) && memmem(t.p, t.n, "s\t4\ttur\t\t0", 10)); free(t.p);
 }
 static void a_tv_gets_words_without_commands(void) {
     char from[512], to[512], p[96], q[128], was[400], got[400], *b; int c; snprintf(from, sizeof from, "%s/one.mkv", dir); snprintf(to, sizeof to, "%s/one_got.mkv", dir);
-    serve_play(from, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true}, p); sibling(p, "film.mkv", q); const size_t n = get(q, &b, &c); assert(c == 200); FILE *f = fopen(to, "wb"); fwrite(b, 1, n, f); fclose(f); free(b);
+    serve_play(from, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true, 0}, p); sibling(p, "film.mkv", q); const size_t n = get(q, &b, &c); assert(c == 200); FILE *f = fopen(to, "wb"); fwrite(b, 1, n, f); fclose(f); free(b);
     const uint64_t picture = inside(from, 2, was); assert(picture && !strcmp(was, "<i>Şu</i> <çok> iyi\n{\\an8}iki satır & bir|ğüöı|son|")); assert(inside(to, 2, got) == picture && !strcmp(got, "<i>Şu</i> <çok> iyi\niki satır & bir|ğüöı|son|"));
 }
 int main(int c, char **v) {
     (void)c; dir = v[1]; port = serve_start("127.0.0.1"); assert(port);
-    words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_tv_gets_words_without_commands(); a_new_flow_ends_the_old(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing();
-    puts("serve: 20 ok");
+    words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); what_is_there_already_goes_to_the_tv(); a_channel_waits_for_its_seconds_in_hand(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_tv_gets_words_without_commands(); a_new_flow_ends_the_old(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing();
+    puts("serve: 22 ok");
 }

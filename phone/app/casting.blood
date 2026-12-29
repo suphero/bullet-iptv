@@ -116,11 +116,13 @@ fn State.cast_rest(mut s: State) {
 
 /// The one that is chosen now.
 fn State.cast_fresh(mut s: State) {
+    s.cast.ahead = s.house.ahead
     if s.cast.spot.id == s.house.cast.id { return }
     for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
     let gen = s.cast.gen
     s.cast = Cast.new(s.house.cast)
     s.cast.gen = gen
+    s.cast.ahead = s.house.ahead
 }
 
 fn State.cast_open(mut s: State, address: str, from: u64) {

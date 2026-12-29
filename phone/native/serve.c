@@ -14,14 +14,14 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-enum { FILM_AHEAD = 2, HOLD = 5, CHANNEL_HOLD = 8, MOST_CALLERS = 8 };
+enum { FILM_AHEAD = 2, HOLD = 5, CHANNEL_HOLD = 8, MOST_AHEAD = 20, MOST_HOLD = MOST_AHEAD + 4, MOST_CALLERS = 8 };
 
 struct piece { int i; struct repack_buf b, w; // w: its subtitles
     double seconds; int readers; bool old; };
 /// One stream. Whoever still uses it counts in `users`; the last one frees it.
 struct show {
     char *url, *agent, lang[8], why[24], codecs[40]; int sound, words; bool worded, channel, tv, whole, idle; int raws; struct repack_buf tracks; int number, users; atomic_bool stop; bool live, over; enum serve_state state;
-    struct repack *r; struct repack_buf head, tail, mark; long long bytes; int count, want, made; double longest; struct piece *kept[CHANNEL_HOLD]; int n; double from; int flows, given;
+    struct repack *r; struct repack_buf head, tail, mark; long long bytes; int count, want, made; double longest; struct piece *kept[MOST_HOLD]; int n, ahead; double since; /* when the first piece was there */ double from; int flows, given;
     pthread_t worker; struct show *before;
 };
 static const double FILM_ZERO = 5; // seconds: where the times of a film as one file begin, for none may be below zero
@@ -33,6 +33,11 @@ static struct { uint8_t *p; size_t n; int number; } pictures[2];
 static void let_go(struct piece *p) { if (p->old && !p->readers) { free(p->b.p); free(p->w.p); free(p); } }
 static void forget(struct show *s, int k) { struct piece *p = s->kept[k]; memmove(s->kept + k, s->kept + k + 1, sizeof *s->kept * (size_t)(--s->n - k)); p->old = true; let_go(p); }
 static struct piece *find(struct show *s, int i) { for (int k = 0; k < s->n; k++) if (s->kept[k]->i == i) return s->kept[k]; return NULL; }
+static double clock_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
+static bool wait_a_little(void) { // under the lock; true when nothing happened for 0.4 seconds
+    struct timespec t; clock_gettime(CLOCK_REALTIME, &t); t.tv_nsec += 400000000; t.tv_sec += t.tv_nsec / 1000000000; t.tv_nsec %= 1000000000;
+    return pthread_cond_timedwait(&news, &lock, &t) == ETIMEDOUT;
+}
 static void leave(struct show *s) { if (--s->users) return; while (s->n) forget(s, 0); free(s->head.p); free(s->tail.p); free(s->mark.p); free(s->tracks.p); free(s->url); free(s->agent); free(s); }
 /// The next piece worth making, or -1. A film goes a little ahead of its reader, a channel never waits.
 static int next_job(const struct show *s) {
@@ -47,7 +52,7 @@ static int next_job(const struct show *s) {
 static void *work(void *arg) {
     struct show *s = arg;
     if (s->before) { pthread_join(s->before->worker, NULL); pthread_mutex_lock(&lock); leave(s->before); s->before = NULL; pthread_mutex_unlock(&lock); } // two sources are never open together
-    char why[24] = ""; struct repack *r = atomic_load(&s->stop) ? NULL : repack_open(s->url, s->agent, (struct repack_want){s->lang, s->sound, s->words, s->channel, s->tv}, &s->stop, why);
+    char why[24] = ""; struct repack *r = atomic_load(&s->stop) ? NULL : repack_open(s->url, s->agent, (struct repack_want){s->lang, s->sound, s->words, s->channel, s->tv, 0}, &s->stop, why);
     pthread_mutex_lock(&lock);
     if (!r || repack_head(r, &s->head) != 1) { s->state = SERVE_FAILED; snprintf(s->why, sizeof s->why, "%s", *why ? why : "no_memory"); }
     else { repack_tracks(r, &s->tracks); repack_codecs(r, s->codecs); s->worded = repack_has_words(r); s->whole = s->idle = repack_whole(r); s->r = r; s->count = repack_count(r); s->bytes = (repack_bytes(r) / 188 + 1) * 188; s->live = repack_live(r); s->state = SERVE_READY; for (int i = 0; i < s->count; i++) s->longest = fmax(s->longest, repack_seconds(r, i)); }
@@ -58,8 +63,8 @@ static void *work(void *arg) {
         struct piece *p = calloc(1, sizeof *p); const int got = p ? repack_piece(r, i, &p->b, &p->seconds) : -1; if (got == 1 && s->worded) repack_words(r, i, &p->w);
         pthread_mutex_lock(&lock);
         if (got == 1) {
-            p->i = i; s->made = i + 1; if (s->live) s->longest = fmax(s->longest, p->seconds);
-            const int hold = s->live ? CHANNEL_HOLD : HOLD;
+            p->i = i; if (!s->made) s->since = clock_now(); s->made = i + 1; if (s->live) s->longest = fmax(s->longest, p->seconds);
+            const int hold = !s->live ? HOLD : s->ahead + 4 > CHANNEL_HOLD ? s->ahead + 4 : CHANNEL_HOLD; // pieces of two seconds: twice of what is wanted, for many a provider sends that much at once
             while (s->n >= hold) { int far = 0; if (!s->live) for (int k = 1; k < s->n; k++) if (abs(s->kept[k]->i - s->want) > abs(s->kept[far]->i - s->want)) far = k; forget(s, far); }
             s->kept[s->n++] = p;
         } else { if (p) { free(p->b.p); free(p); } if (got == 0 && !s->count) s->over = true; else if (!atomic_load(&s->stop)) { s->state = SERVE_FAILED; strcpy(s->why, "unreachable"); } }
@@ -96,26 +101,37 @@ static void list(const struct show *s, struct repack_buf *t, const char *kind) {
 /// Waits for news, at most until `end`. False when the time is over or the stream is no longer wanted.
 static bool wait_news(const struct show *s, const struct timespec *end) { return pthread_cond_timedwait(&news, &lock, end) != ETIMEDOUT && !atomic_load(&s->stop); }
 /// One reader of all pieces from `i` on. The latest one alone says what is wanted; an older one ends.
-struct reader { struct show *s; int c, i, mine; size_t at; struct piece *p; bool head, lost;
+struct reader { struct show *s; int c, i, mine; size_t at; struct piece *p; bool head, begun, lost;
     const struct part *film; long long sent, due; }; // `due`: with a film as one file, so much has to be sent by now
 /// A part of a film as one file: where it begins, where it ends, and the size and the length of the whole.
 struct part { long long from, to, size; double length; };
 static bool blank(int c, long long n);
 /// Rich scenes to come may need more than their share, so a little is kept back until the end.
 static long long due(const struct part *f, double at) { const long long spare = f->size / 20 < 24000000 ? f->size / 20 : 24000000; return llround((double)f->size * at / f->length) - spare - f->from; }
+/// Where a channel begins on a Chromecast. It plays as soon as it has something, and many a provider sends only every eight seconds or so:
+/// without some seconds in hand the picture stands whenever that takes a little longer. What is there already costs no time; the rest is waited for.
+static int cushion(const struct reader *x) {
+    struct show *s = x->s;
+    while (s->state == SERVE_READY && !atomic_load(&s->stop) && s->flows == x->mine && !s->over) {
+        double have = 0; for (int k = 0; k < s->n; k++) have += s->kept[k]->seconds;
+        if (have >= s->ahead || clock_now() >= s->since + s->ahead) break;
+        wait_a_little();
+    }
+    return s->n ? s->kept[0]->i : x->i;
+}
 static int read_on(void *o, uint8_t *to, int most) {
     struct reader *x = o; struct show *s = x->s; const uint8_t *b = NULL; size_t n = 0;
     pthread_mutex_lock(&lock);
     if (!x->head) { b = s->head.p; n = s->head.n; }
     else {
+        if (!x->begun) { x->begun = true; if (s->live && s->ahead) x->i = cushion(x); }
         while (!x->p && s->state == SERVE_READY && !atomic_load(&s->stop) && s->flows == x->mine && !(s->count && x->i >= s->count) && !(s->over && x->i >= s->made)) {
             if (!s->count && s->n && x->i < s->kept[0]->i && !find(s, x->i)) x->i = s->kept[0]->i; // it was away for too long
             if (!s->live && s->want != x->i) { s->want = x->i; pthread_cond_broadcast(&news); }
             if ((x->p = find(s, x->i))) { x->p->readers++; break; }
             if (!x->film) { pthread_cond_wait(&news, &lock); continue; }
             // A TV gives up on a line that says nothing for some seconds, and a provider may take that long to go to another place.
-            struct timespec t; clock_gettime(CLOCK_REALTIME, &t); t.tv_nsec += 400000000; t.tv_sec += t.tv_nsec / 1000000000; t.tv_nsec %= 1000000000;
-            const bool idle = pthread_cond_timedwait(&news, &lock, &t) == ETIMEDOUT; enum { SOME = 188 * 7 };
+            const bool idle = wait_a_little(); enum { SOME = 188 * 7 };
             if (idle && !(x->sent % 188) && x->film->to - x->film->from - x->sent > SOME) { pthread_mutex_unlock(&lock); const bool on = blank(x->c, SOME); x->sent += SOME; pthread_mutex_lock(&lock); if (!on) { x->lost = true; break; } }
         }
         if (x->p) { b = x->p->b.p; n = x->p->b.n; }
@@ -300,7 +316,7 @@ static void replace(struct show *s) { // under the lock; the old one's thread is
 }
 void serve_play(const char *url, const char *agent, struct repack_want want, char path[96]) {
     struct show *s = calloc(1, sizeof *s); path[0] = 0; if (!s) return;
-    s->url = strdup(url); s->agent = strdup(agent); snprintf(s->lang, sizeof s->lang, "%s", want.lang); s->sound = want.sound; s->words = want.words; s->channel = want.live; s->tv = want.tv; s->state = SERVE_OPENING; s->users = 1;
+    s->url = strdup(url); s->agent = strdup(agent); snprintf(s->lang, sizeof s->lang, "%s", want.lang); s->sound = want.sound; s->words = want.words; s->channel = want.live; s->tv = want.tv; s->ahead = want.ahead < 0 ? 0 : want.ahead > MOST_AHEAD ? MOST_AHEAD : want.ahead; s->state = SERVE_OPENING; s->users = 1;
     pthread_mutex_lock(&lock); s->number = ++numbers; snprintf(path, 96, "/%s/%d/m.m3u8", secret, s->number); struct show *old = now; replace(s);
     if (!s->url || !s->agent || pthread_create(&s->worker, NULL, work, s)) { now = NULL; s->before = NULL; path[0] = 0; leave(s); pthread_mutex_unlock(&lock); if (old) { pthread_join(old->worker, NULL); pthread_mutex_lock(&lock); leave(old); pthread_mutex_unlock(&lock); } return; }
     pthread_mutex_unlock(&lock);

@@ -1,0 +1,42 @@
+/// The seconds a channel has in hand when it begins on a Chromecast.
+namespace phoneapp
+
+priv fn opened_with(spot: str, live: bool, ahead: u32) -> str {
+    let c = Cast.new(CastSpot { id: spot.clone(), name: "TV" })
+    c.ahead = ahead
+    let o = c.open(0, 1, CastFilm { address: "http://p/1", live, from: 0, title: "1", sub: "" })
+    for i in 0..o.len() { if o[i] is .Serve { body, .. } { return body.clone() } }
+    ""
+}
+
+test "only_a_channel_on_a_chromecast_waits_for_its_seconds" {
+    assert opened_with("c1", true, 10) == "open\nhttp://p/1\n-1\n-1\n1\n0\n10"
+    assert opened_with("c1", true, 0).ends_with("\n1\n0\n0")
+    assert opened_with("c1", false, 10).ends_with("\n0\n0\n0")
+    assert opened_with("samsung-1", true, 10).ends_with("\n1\n1\n0")
+}
+
+test "the_seconds_are_chosen_one_after_another_and_remembered" {
+    let s = ready()
+    assert s.house.ahead == 10
+    let seen: Vec<u32> = []
+    for _ in 0..4 {
+        apply(mut s, .Ahead)
+        seen.push(s.house.ahead)
+        assert House.read(s.house.write()).ahead == s.house.ahead
+    }
+    assert seen[0] == 20 && seen[1] == 0 && seen[2] == 5 && seen[3] == 10
+}
+
+test "the_next_channel_follows_the_choice" {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    apply(mut s, .UseCast { id: "c1" })
+    apply(mut s, .Ahead)
+    s.cast_fresh()
+    assert s.cast.ahead == 20
+    let lines = s.setting_lines()
+    let there = false
+    for i in 0..lines.len() { if lines[i].msg is .Some(m) { if m is .Ahead { there = lines[i].about.contains("20") } } }
+    assert there
+}

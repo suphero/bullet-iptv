@@ -67,6 +67,8 @@ pub struct Cast {
     sound: i64 = -1
     words: i64 = -1
     size: u32 = 1
+    /// The seconds of a channel it gets before it begins to play.
+    ahead: u32 = AHEAD_USUAL
     /// Paused for so long that its source was let go. It is opened anew when the person goes on.
     parked: bool = false
     /// It has shown a picture, so a pause in the data is a wait and not the opening.
@@ -163,12 +165,18 @@ pub fn Cast.open(mut c: Cast, now: u64, turn: u32, film: CastFilm) -> Vec<Order>
     out
 }
 
+/// Only a channel on a Chromecast: a film is there as fast as it is read, and an old Samsung gives up on a line that says nothing.
+priv fn Cast.in_hand(c: Cast) -> u32 {
+    if c.film is .Some(f) { if f.live && !c.spot.samsung() { return c.ahead } }
+    0
+}
+
 priv fn Cast.serve(mut c: Cast, mut out: Vec<Order>) {
     c.freed = false
     if c.film is .Some(f) {
         let live: u32 = if f.live { 1 } else { 0 }
         let tv: u32 = if c.spot.samsung() { 1 } else { 0 }
-        out.push(.Serve { turn: c.turn, body: "open\n${f.address}\n${c.sound}\n${c.words}\n$live\n$tv" })
+        out.push(.Serve { turn: c.turn, body: "open\n${f.address}\n${c.sound}\n${c.words}\n$live\n$tv\n${c.in_hand()}" })
     }
 }
 
@@ -421,7 +429,7 @@ priv fn Cast.tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
     let stands = c.loaded && c.phase == .Up && (c.state.phase == .Waiting || c.state.phase == .Opening)
     if !stands { c.waits_since = 0 }
     else if c.waits_since == 0 { c.waits_since = now }
-    else if now > c.waits_since + (if c.state.live && c.begun { CAST_STUCK_LIVE_MS } else { CAST_STUCK_MS }) {
+    else if now > c.waits_since + (if c.state.live && c.begun { CAST_STUCK_LIVE_MS + 1000 * c.in_hand().to_u64() } else { CAST_STUCK_MS }) {
         c.waits_since = 0
         if !c.resume_there(now, true, mut out) { c.fail("unavailable", mut out) }
     }

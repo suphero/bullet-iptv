@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 399] = [
+const WORD_KEYS: [str; 402] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -29,6 +29,9 @@ const WORD_KEYS: [str; 399] = [
     "box_refused_the_list",
     "cancel",
     "casting_to_tv",
+    "channel_buffer",
+    "channel_buffer_n",
+    "channel_buffer_off",
     "channels",
     "channels_n",
     "channels_n.one",
@@ -405,7 +408,7 @@ const WORD_KEYS: [str; 399] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 399] = [
+const WORDS: [[str; 2]; 402] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -431,6 +434,9 @@ const WORDS: [[str; 2]; 399] = [
     ["The Mi Box did not accept this list. Download the list again and choose it.", "Mi Box bu listeyi kabul etmedi. Listeyi yeniden indirip seç."],
     ["Cancel", "Vazgeç"],
     ["Sending the stream to the TV", "TV'ye yayın gönderiliyor"],
+    ["Channel buffer (Chromecast)", "Kanal yedeği (Chromecast)"],
+    ["{0} s: fewer stops, a channel may open later", "{0} sn: az takılır, kanal geç açılabilir"],
+    ["Off: opens at once, may stop more often", "Kapalı: hemen açılır, daha sık takılabilir"],
     ["Channels", "Kanallar"],
     ["{0} channels", "{0} kanal"],
     ["{0} channel", "{0} kanal"],

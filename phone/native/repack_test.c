@@ -16,7 +16,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 
-static const char *dir; static atomic_bool no; static const struct repack_want BEST = {"tur", REPACK_BEST, REPACK_BEST, false, false};
+static const char *dir; static atomic_bool no; static const struct repack_want BEST = {"tur", REPACK_BEST, REPACK_BEST, false, false, 0};
 static const char *at(const char *n) { static char b[4][512]; static int k; char *s = b[k++ & 3]; snprintf(s, 512, "%s/%s", dir, n); return s; }
 static struct repack *open_ok(const char *n) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", BEST, &no, why); if (!r) { printf("%s: %s\n", n, why); abort(); } return r; }
 
@@ -67,7 +67,7 @@ static void a_woven_channel_is_made_anew(void) {
     if (!(s.video_codec == AV_CODEC_ID_H264 && !s.woven && abs(s.video - want) <= 2 && s.ordered)) { printf("woven.ts: pictures %d of %d woven %d ordered %d\n", s.video, want, s.woven, s.ordered); abort(); }
     repack_close(r);
 }
-static struct repack *open_with(const char *n, int sound, int words) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", (struct repack_want){"tur", sound, words, false, false}, &no, why); assert(r); return r; }
+static struct repack *open_with(const char *n, int sound, int words) { char why[24] = ""; struct repack *r = repack_open(at(n), "t", (struct repack_want){"tur", sound, words, false, false, 0}, &no, why); assert(r); return r; }
 static void add_end(struct repack_buf *b) { b->p = realloc(b->p, b->n + 1); b->p[b->n] = 0; }
 static bool tracks_are(struct repack *r, const char *want) { struct repack_buf b = {0}; repack_tracks(r, &b); const bool ok = b.n == strlen(want) && !memcmp(b.p, want, b.n); if (!ok) printf("tracks: %.*s", (int)b.n, b.p); free(b.p); return ok; }
 static bool words_are(struct repack *r, int i, const char *want) { struct repack_buf b = {0}; repack_words(r, i, &b); const bool ok = b.n == strlen(want) && !memcmp(b.p, want, b.n); if (!ok) printf("piece %d: %.*s\n", i, (int)b.n, b.p); free(b.p); return ok; }
@@ -129,7 +129,7 @@ static void *channel_provider(void *arg) {
 static struct repack *open_channel(const struct stretch *s, int n) {
     signal(SIGPIPE, SIG_IGN); struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; channel.door = socket(AF_INET, SOCK_STREAM, 0); channel.s = s; channel.n = n; channel.calls = 0;
     assert(!bind(channel.door, (void *)&a, l) && !listen(channel.door, 8) && !getsockname(channel.door, (void *)&a, &l)); pthread_t t; pthread_create(&t, NULL, channel_provider, NULL); pthread_detach(t);
-    char u[64], why[24] = ""; snprintf(u, sizeof u, "http://127.0.0.1:%d/1", ntohs(a.sin_port)); struct repack *r = repack_open(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, true, false}, &no, why); if (!r) { printf("channel: %s\n", why); abort(); } return r;
+    char u[64], why[24] = ""; snprintf(u, sizeof u, "http://127.0.0.1:%d/1", ntohs(a.sin_port)); struct repack *r = repack_open(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, true, false, 0}, &no, why); if (!r) { printf("channel: %s\n", why); abort(); } return r;
 }
 static void close_channel(struct repack *r) { repack_close(r); shutdown(channel.door, SHUT_RDWR); close(channel.door); }
 static void a_broken_channel_goes_on_where_it_was(bool hard) { // the provider sends the last seconds once more
@@ -181,7 +181,7 @@ static void a_channel_comes_piece_by_piece(void) {
 static void stop_ends_a_wait(void) { atomic_bool stop = true; char why[24]; assert(!repack_open("http://10.255.255.1/x", "t", BEST, &stop, why)); }
 // However the bytes are cut, the words come out the same.
 static void words_are_cleaned_in_any_portions(void) {
-    char why[24]; struct repack *r = repack_open(at("one.mkv"), "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true}, &no, why); assert(r && repack_whole(r)); const long long size = repack_size(r);
+    char why[24]; struct repack *r = repack_open(at("one.mkv"), "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, false, true, 0}, &no, why); assert(r && repack_whole(r)); const long long size = repack_size(r);
     uint8_t *all = malloc((size_t)size), *out = malloc((size_t)size), *b = malloc(9000); long long n = 0; int k; while (n < size && (k = repack_read(r, -1, n, all + n, 1 << 16)) > 0) n += k; assert(n == size);
     const int cuts[] = {1, 7, 13, 4999}; uint8_t *first = NULL;
     for (int i = 0; i < 4; i++) {
