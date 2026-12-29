@@ -12,6 +12,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <zlib.h>
 
 static int failed;
 #define CHECK(x) do { if (!(x)) { failed++; printf("FAIL %s:%d %s\n", __func__, __LINE__, #x); } } while (0)
@@ -336,10 +337,31 @@ static void a_list_from_afar(void) {
     CHECK(n == (size_t)st.st_size && !list_bytes(list_version() + 9, &n));
 }
 
+/* The bytes of `file` packed, and only the first `keep` of them when that is not 0. */
+static void pack(const char *file, const char *to, size_t keep) {
+    static char d[1 << 20]; FILE *f = fopen(file, "rb"); size_t n = fread(d, 1, sizeof d, f); fclose(f);
+    gzFile g = gzopen(to, "wb"); gzwrite(g, d, (unsigned)n); gzclose(g);
+    if (keep) CHECK(truncate(to, (off_t)keep) == 0);
+}
+static void packed_list(void) {
+    fresh();
+    char gz[1100]; snprintf(gz, sizeof gz, "%s.gz", file);
+    struct list_offer o; struct stat st;
+    make(file, 100, "aa"); pack(file, gz, 0); stat(gz, &st);
+    CHECK(list_open(dir) == LIST_NONE);
+    CHECK(list_arrived(dir, gz, st.st_size, &o) == LIST_OK && o.verdict == LIST_TAKE && o.now == 100);
+    CHECK(list_accept(dir) == LIST_OK && holds("aa"));
+    make(file, 100, "bb"); pack(file, gz, (size_t)st.st_size / 2);
+    CHECK(list_arrived(dir, gz, -1, &o) == LIST_OK && o.verdict == LIST_CUT && o.before == 100 && holds("aa"));
+    CHECK(list_accept(dir) == LIST_NONE);
+    unlink(gz); list_close();
+}
+
 int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "threads") == 0) reader_during_swap();
     else {
         first_list_and_again();
+        packed_list();
         refused_list_leaves_old();
         stale_index_is_rebuilt();
         over_100_mb_is_refused();

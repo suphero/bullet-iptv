@@ -10,6 +10,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <zlib.h>
 
 extern uint64_t liste_index(const uint8_t *src, size_t len, uint8_t *out, size_t cap);
 extern uint64_t liste_count(const uint8_t *index, size_t len, uint64_t source_len);
@@ -197,24 +198,26 @@ enum list_result list_open(const char *dir) {
     return LIST_OK;
 }
 
-static enum list_result copy_in(const char *file, const char *to, bool *too_big) {
-    int in = open(file, O_RDONLY | O_CLOEXEC);
-    if (in < 0) return LIST_IO;
+/* Unpacks it on the way when it is packed with gzip, whatever its name says. *v is LIST_CUT when a packed one ends too early. */
+static enum list_result copy_in(const char *file, const char *to, enum list_verdict *v) {
+    gzFile in = gzopen(file, "rb");
+    if (!in) return LIST_IO;
+    gzbuffer(in, 128 * 1024);
     int out = open(to, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     uint8_t *part = malloc(1 << 20);
     bool ok = out >= 0 && part;
     size_t sum = 0;
     while (ok) {
-        ssize_t n = read(in, part, 1 << 20);
-        if (n < 0 && errno == EINTR) continue;
-        if (n <= 0) { ok = n == 0; break; }
+        int n = gzread(in, part, 1 << 20), why;
+        if (n < 0) { gzerror(in, &why); if (why == Z_ERRNO) ok = false; else *v = LIST_CUT; }
+        if (n <= 0) break;
         sum += (size_t)n;
-        if (sum > LIST_MAX_BYTES) { *too_big = true; break; }
+        if (sum > LIST_MAX_BYTES) { *v = LIST_TOO_BIG; break; }
         ok = write_all(out, part, (size_t)n);
     }
-    ok = ok && (*too_big || settle(out));
+    if (gzclose_r(in) != Z_OK && *v == LIST_TAKE) *v = LIST_CUT; /* zlib says only here that the file stops too early */
+    ok = ok && (*v != LIST_TAKE || settle(out));
     if (out >= 0) ok = close(out) == 0 && ok;
-    close(in);
     free(part);
     return ok ? LIST_OK : LIST_IO;
 }
@@ -227,11 +230,11 @@ enum list_result list_offer(const char *dir, const char *file, struct list_offer
     bool unknown = !now.version && read_current(dir, &unopened) != LIST_NONE;
     char m3u[PATH_CAP];
     if (!path_of(m3u, dir, version, "m3u")) return LIST_IO;
-    bool too_big = false;
-    enum list_result r = copy_in(file, m3u, &too_big);
-    if (r != LIST_OK || too_big) {
+    enum list_verdict v = LIST_TAKE;
+    enum list_result r = copy_in(file, m3u, &v);
+    if (r != LIST_OK || v != LIST_TAKE) {
         forget(dir, version);
-        out->verdict = LIST_TOO_BIG;
+        out->verdict = v;
         return r;
     }
     struct bytes source;

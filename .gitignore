@@ -36,3 +36,4 @@ box/app/src/main/jniLibs/
 appletv/lib/
 appletv/*.xcodeproj/
 appletv/Info.plist
+.kotlin/
