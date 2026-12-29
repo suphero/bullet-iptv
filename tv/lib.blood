@@ -35,6 +35,12 @@ pub struct Tv {
     recent: Vec<u32>
     arrived: Vec<u32>
     news: str
+    guide: liste.Guide
+    // The guide that is being made.
+    job: liste.GuideJob
+    // The titles of the last answer of `on`.
+    now: str
+    next: str
 }
 
 pub fn Tv.new() -> Tv {
@@ -42,6 +48,7 @@ pub fn Tv.new() -> Tv {
         cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
         house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
         seen: Map.new(), off: Map.new(), off_all: 0, mine: [], recent: [], arrived: [], news: "",
+        guide: liste.Guide.none(), job: liste.GuideJob.new(0), now: "", next: "",
     }
 }
 
@@ -303,6 +310,8 @@ pub const NEXT_UP: u32 = 12
 pub const GROUP: u32 = 13
 pub const COUNT: u32 = 14
 pub const SHOWCASE: u32 = 15
+/// Answered by `Tv.on`.
+pub const ON_AIR: u32 = 16
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
 /// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
@@ -378,14 +387,28 @@ pub const KEPT_KEYS: u32 = 5
 pub const PLAY_KEYS: u32 = 6
 pub const NEWS: u32 = 7
 pub const BILLING: u32 = 8
+pub const ON: u32 = 9
+pub const NEXT: u32 = 10
+pub const GUIDE_URLS: u32 = 11
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
 /// BILLING a film's name and, on the next line, what goes under it;
-/// PLAY_KEYS the keys of what plays along with it; NEWS those of what the last list brought.
+/// PLAY_KEYS the keys of what plays along with it; NEWS those of what the last list brought;
+/// ON and NEXT the titles of what `Tv.on` answered last; GUIDE_URLS the list's own guides, by line.
 pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == GROUP_NAME { return if id.to_u64() < t.cat.group_count() { t.cat.group(id).name.clone() } else { "" } }
     if what == NEWS { return t.news.clone() }
+    if what == ON { return t.now.clone() }
+    if what == NEXT { return t.next.clone() }
+    if what == GUIDE_URLS {
+        let urls = ""
+        for u in t.cat.guide_urls() {
+            urls.push(u)
+            urls.push("\n")
+        }
+        return urls
+    }
     if id.to_u64() >= t.cat.count() { return "" }
     if what == PLAY_KEYS {
         let q = t.queue(id)
@@ -433,6 +456,32 @@ fn Tv.arrivals(t: Tv, old: liste.Catalog) -> str {
     out
 }
 
+/// What a channel shows at a moment and after it: from, to, from, to in Unix seconds, 0 where nothing is known.
+pub fn Tv.on(mut t: Tv, rec: u32, now_s: u32) -> Vec<u32> {
+    t.now = ""
+    t.next = ""
+    let out: Vec<u32> = [0, 0, 0, 0]
+    if rec.to_u64() >= t.cat.count() { return out }
+    let (a, b) = t.guide.at(t.cat, rec, now_s.to_u64())
+    if a is .Some(s) {
+        out[0] = s.from
+        out[1] = s.to
+        t.now = t.guide.title(s)
+    }
+    if b is .Some(s) {
+        out[2] = s.from
+        out[3] = s.to
+        t.next = t.guide.title(s)
+    }
+    out
+}
+
+/// Takes a finished guide; a bad one changes nothing.
+pub fn Tv.set_guide(mut t: Tv, d: [u8]) -> bool {
+    t.guide = liste.Guide.read(d) catch { liste.Stale {} => return false }
+    true
+}
+
 @export("tv_open")
 pub fn c_open() -> u64 { std.hot.box_new<Tv>(Tv.new()) }
 
@@ -456,7 +505,7 @@ pub fn c_house(h: u64, text: [u8]) -> bool {
 @export("tv_ask")
 pub fn c_ask(h: u64, what: u32, a: u32, b: u32, text: [u8], mut out: [u32]) -> u32 {
     let t = std.hot.box_take<Tv>(h)
-    let v = t.ask(what, a, b, std.text.from_utf8_slice(text) catch { _ => "" })
+    let v = if what == ON_AIR { t.on(a, b) } else { t.ask(what, a, b, std.text.from_utf8_slice(text) catch { _ => "" }) }
     std.hot.box_put<Tv>(h, move t)
     for i in 0..std.num.min<u64>(v.len(), out.len()) { out[i] = v[i] }
     v.len().to_u32()
@@ -470,4 +519,43 @@ pub fn c_text(h: u64, what: u32, id: u32, mut out: [u8]) -> u32 {
     let d = std.bytes.of_str(s)
     for i in 0..std.num.min<u64>(d.len(), out.len()) { out[i] = d[i] }
     d.len().to_u32()
+}
+
+@export("tv_guide_open")
+pub fn c_guide_open(h: u64, now_s: u64) {
+    let t = std.hot.box_take<Tv>(h)
+    t.job = liste.GuideJob.new(now_s)
+    std.hot.box_put<Tv>(h, move t)
+}
+
+@export("tv_guide_feed")
+pub fn c_guide_feed(h: u64, d: [u8], last: bool) -> u32 {
+    let t = std.hot.box_take<Tv>(h)
+    let n = t.job.feed(d, last)
+    std.hot.box_put<Tv>(h, move t)
+    n.to_u32()
+}
+
+@export("tv_guide_next")
+pub fn c_guide_next(h: u64) {
+    let t = std.hot.box_take<Tv>(h)
+    t.job.next_source()
+    std.hot.box_put<Tv>(h, move t)
+}
+
+/// The length of the small guide, which is written when it fits; 0 for none, all ones when it would be too big.
+@export("tv_guide_take")
+pub fn c_guide_take(h: u64, mut out: [u8]) -> u32 {
+    let t = std.hot.box_take<Tv>(h)
+    let n = t.job.take(mut out)
+    std.hot.box_put<Tv>(h, move t)
+    if n == liste.GUIDE_TOO_BIG { std.u32.MAX } else { n.to_u32() }
+}
+
+@export("tv_guide")
+pub fn c_guide(h: u64, d: [u8]) -> bool {
+    let t = std.hot.box_take<Tv>(h)
+    let ok = t.set_guide(d)
+    std.hot.box_put<Tv>(h, move t)
+    ok
 }

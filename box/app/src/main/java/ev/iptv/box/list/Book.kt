@@ -21,9 +21,12 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
     var onTiles: () -> Unit = {}
     /** The keys of what a new list brought. */
     var onNews: (List<String>) -> Unit = {}
+    /** The guide addresses that a list names itself; they may hold the subscription. */
+    var onGuides: (List<String>) -> Unit = {}
     private var turn = 0
     // Only on the own thread.
     private var core: Core? = null
+    private var guide: File? = null
     private var file: RandomAccessFile? = null
 
     private val tiles = object : LinkedHashMap<Int, Tile>(256, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Int, Tile>) = size > 4000 }
@@ -35,13 +38,13 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
         if (state != State.READY) state = if (from == null) State.NONE else State.READING
         own.execute {
             val t0 = System.nanoTime()
-            var news = ""
+            var news = ""; var guides = ""
             val ok = from != null && try {
                 val raf = RandomAccessFile(from, "r")
-                val c = core ?: make().also { core = it }
+                val c = core ?: make().also { core = it; show(it) }
                 FileInputStream(from).use { pour(it, c) }
                 file?.close(); file = raf
-                c.house(house); news = c.text(Text.NEWS)
+                c.house(house); news = c.text(Text.NEWS); guides = c.text(Text.GUIDE_URLS)
                 Log.i("BOX", "list ready in ${(System.nanoTime() - t0) / 1_000_000} ms, ${c.ask(Ask.COUNT)[0]} entries")
                 true
             } catch (e: Exception) { broken(e); false }
@@ -49,10 +52,21 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
                 turn++; tiles.clear(); wanted.clear(); asked = false
                 state = if (ok) State.READY else if (from == null) State.NONE else State.BROKEN
                 if (news.isNotEmpty()) onNews(news.trim().split('\n'))
+                if (ok) onGuides(guides.trim().split('\n').filter { it.isNotEmpty() })
                 onChange(true)
             }
         }
     }
+
+    /** Another programme guide. */
+    fun guide(from: File) {
+        own.execute {
+            guide = from
+            val ok = try { core?.let(::show); true } catch (e: Exception) { broken(e); false }
+            if (ok) main { if (state == State.READY) onChange(false) }
+        }
+    }
+    private fun show(c: Core) { val b = try { guide?.readBytes() } catch (_: java.io.IOException) { null }; if (b != null) c.guide(b) }
 
     fun house(text: String) {
         if (state != State.READY) return

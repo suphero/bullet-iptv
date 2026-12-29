@@ -168,3 +168,44 @@ test "films_for_the_waiting_screen" {
     let left = t.ask(SHOWCASE, 0, 0, "")
     assert left.len() == 1 && t.text(TITLE, left[0]).starts_with("Film Üç")
 }
+
+fn guide_of(mut t: Tv) {
+    let xml = "<tv><channel id=\"bir.tr\"><display-name>Bir</display-name></channel>\n<programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"bir.tr\"><title>Haberler</title></programme>\n<programme start=\"20261229170000 +0000\" stop=\"20261229180000 +0000\" channel=\"bir.tr\"><title>Dizi</title></programme>\n</tv>\n"
+    let j = liste.GuideJob.new(1798560000)
+    let _ = j.feed(std.bytes.of_str(xml), true)
+    let out: Vec<u8> = Vec.filled<u8>(10000, 0)
+    let n = j.take(mut out)
+    assert(n > 0 && t.set_guide(out[0..n]))
+}
+
+test "what_is_on" {
+    let t = made(text_list())
+    assert(t.on(0, 1798561800) == [0, 0, 0, 0] && t.text(ON, 0) == "")
+    guide_of(mut t)
+    assert(t.on(0, 1798561800) == [1798560000, 1798563600, 1798563600, 1798567200])
+    assert(t.text(ON, 0) == "Haberler" && t.text(NEXT, 0) == "Dizi")
+    assert(t.on(0, 1798565000) == [1798563600, 1798567200, 0, 0])
+    assert(t.text(ON, 0) == "Dizi" && t.text(NEXT, 0) == "")
+    // A channel without a programme, a film, and a number that is not in the list.
+    for r in [1u32, 3, 99] { assert(t.on(r, 1798561800) == [0, 0, 0, 0] && t.text(ON, 0) == "") }
+}
+
+test "a_bad_guide_changes_nothing" {
+    let t = made(text_list())
+    guide_of(mut t)
+    assert(!t.set_guide(std.bytes.of_str("<html>")))
+    assert(t.on(0, 1798561800)[0] == 1798560000)
+}
+
+test "the_guide_stays_when_the_list_is_read_again" {
+    let t = made(text_list())
+    guide_of(mut t)
+    let _ = t.feed(std.bytes.of_str(text_list()), true)
+    assert(t.on(0, 1798561800)[0] == 1798560000)
+}
+
+test "the_lists_own_guides" {
+    let t = made("#EXTM3U url-tvg=\"http://h/a.xml,http://h/b.xml.gz\"\n#EXTINF:-1,A\nhttp://h/1\n")
+    assert(t.text(GUIDE_URLS, 0) == "http://h/a.xml\nhttp://h/b.xml.gz\n")
+    assert(made(text_list()).text(GUIDE_URLS, 0) == "")
+}

@@ -27,7 +27,7 @@ class Server(
     private val silenceMs: Int = 60_000, // phones send `ping` every 20 s
     private val onPaired: (Phone) -> Unit = {},
     private val greeting: () -> JSONObject?,
-    /** Takes a connection over for `list_get` and `list_put`, until it returns. */
+    /** Takes a connection over for `list_get`, `list_put` and `guide_get`, until it returns. */
     private val transfer: ((JSONObject, InputStream, OutputStream) -> Unit)? = null,
     private val handler: (phone: Phone, message: JSONObject, reply: (JSONObject) -> Unit) -> Unit,
 ) {
@@ -98,7 +98,7 @@ class Server(
                 while (true) {
                     val m = read(LIMIT) ?: return
                     if (m.optString("t") == "ping") { send(JSONObject().put("t", "pong")); continue }
-                    if (transfer != null && m.optString("t").let { it == "list_get" || it == "list_put" }) {
+                    if (transfer != null && m.optString("t").let { it == "list_get" || it == "list_put" || it == "guide_get" }) {
                         // From here on the line belongs to the list: news for all phones must not come between its pieces.
                         synchronized(this@Server) { known -= this }
                         waiting.put(END); writer.join()

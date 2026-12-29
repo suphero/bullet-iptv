@@ -7,12 +7,12 @@ import java.net.URL
 import java.net.UnknownHostException
 import kotlin.concurrent.thread
 
-/** Fetches the list from its address. A reason is one word: exceptions quote addresses, so none of their text is used. */
-class Download(private val file: ListFile, private val changed: (ListFile.Outcome) -> Unit) {
+/** Fetches a file from an address and gives it to [take] with the length its sender announced, or -1. A reason is one word: exceptions quote addresses, so none of their text is used. */
+class Download(private val take: (InputStream, Long) -> String?) {
     /** Returns what stops it. [done] hears why it did not work, or null, on the thread of the download. */
     fun start(url: String, done: (why: String?) -> Unit): () -> Unit {
         val run = Run()
-        thread(name = "list") { done(run.go(url)) }
+        thread(name = "download") { done(run.go(url)) }
         return run::stop
     }
 
@@ -36,7 +36,7 @@ class Download(private val file: ListFile, private val changed: (ListFile.Outcom
                     try {
                         // Redirects by hand: Java does not go from http to https by itself.
                         c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 30_000; c.useCaches = false
-                        c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the list
+                        c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the file
                         when (val code = c.responseCode) {
                             200 -> return why(c)
                             301, 302, 303, 307, 308 -> { url = URL(url, c.getHeaderField("Location") ?: return "unavailable"); if (url.protocol != "http" && url.protocol != "https") return "unavailable" }
@@ -51,10 +51,8 @@ class Download(private val file: ListFile, private val changed: (ListFile.Outcom
         }
 
         private fun why(c: HttpURLConnection): String? {
-            val o = file.take(Watched(c.inputStream), c.contentLengthLong, null)
-            if (stopped && o == ListFile.Outcome.IO) return "stopped"
-            if (o == ListFile.Outcome.TAKEN || o == ListFile.Outcome.ASK) changed(o)
-            return if (o == ListFile.Outcome.TAKEN || o == ListFile.Outcome.SAME || o == ListFile.Outcome.ASK) null else o.name.lowercase()
+            val why = take(Watched(c.inputStream), c.contentLengthLong)
+            return if (stopped && why == "io") "stopped" else why
         }
     }
 }

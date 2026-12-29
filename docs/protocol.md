@@ -76,6 +76,17 @@ The list is the household's single copy: the box refreshes it from the address, 
 
 A separate connection is opened (with `hello`) for `list_get` and `list_put`. That connection closes when the transfer is done and carries no notifications in the meantime. The box does not download the list from the address while it is playing a stream.
 
+## Programme guide
+
+The box makes one small guide out of the XMLTV files at its addresses, once a day and never while something plays, and the phones get it from the box. Its form is that of `core/guide.blood`; times in it are Unix seconds. An address may hold the subscription; the box does not give it back in any reply.
+
+| Message | Fields | Reply |
+|---|---|---|
+| `guide_info` | | `{"t":"guide_info","version","size","sha","from_list","has_url","last","why","busy"}`. The same message goes to all phones, without `n`, on every change. `version` is 0 without a guide. `from_list`: the list names its own guide, which goes before entered addresses. With several addresses `why` can name what kept one of them out of a guide that was made |
+| `guide_urls` | `urls`: 0 to 4 addresses, the first ones going first | `ok`, `bad`, `failed`. An empty array forgets them |
+| `guide_refresh` | | `ok`, `no_url`, `playing` |
+| `guide_get` | | `{"t":"guide","version","size","sha"}`, followed by raw chunks as for `list_get`, on a connection of its own |
+
 ## What the box says on its own
 
 `{"t":"note","why":"full"}`: There is no space left on the box, and the last change could not be saved. It goes to all phones and expects no reply.

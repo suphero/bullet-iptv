@@ -2,6 +2,8 @@ package ev.iptv.box.list
 
 import ev.iptv.box.Said
 import ev.iptv.box.play.Entry
+import ev.iptv.box.data.unpacked
+import java.io.File
 import java.io.InputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -13,13 +15,24 @@ interface Core {
     fun house(text: String): Boolean
     fun ask(what: Int, a: Int = 0, b: Int = 0, text: String = ""): IntArray
     fun text(what: Int, id: Int = 0): String
+    /** Makes the small guide: open, then the pieces of each file with [guideNext] between two files, then take. */
+    fun guideOpen(nowS: Long)
+    fun guideFeed(piece: ByteArray, len: Int, last: Boolean): Int
+    fun guideNext()
+    /** Empty when there is nothing to show, null when it would be too big. */
+    fun guideTake(): ByteArray?
+    /** Takes a small guide for its answers; a bad one changes nothing. */
+    fun guide(bytes: ByteArray): Boolean
     fun close()
 }
 
 /** What can be asked, numbered as in tv/lib.blood. */
 object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; const val MINE = 3; const val RECENT = 4; const val ARRIVED = 5; const val SEASONS = 6
-    const val EPISODES = 7; const val SEARCH = 8; const val PLAYS = 9; const val ABOUT = 10; const val ALL_GROUPS = 11; const val NEXT_UP = 12; const val GROUP = 13; const val COUNT = 14; const val SHOWCASE = 15 }
-object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8 }
+    const val EPISODES = 7; const val SEARCH = 8; const val PLAYS = 9; const val ABOUT = 10; const val ALL_GROUPS = 11; const val NEXT_UP = 12; const val GROUP = 13; const val COUNT = 14; const val SHOWCASE = 15
+    /** a = entry, b = Unix seconds: from, to, from, to of what is on and of what follows, 0 where nothing is known. The titles are then [Text.ON] and [Text.NEXT]. */
+    const val ON = 16 }
+object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
+    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11 }
 
 /** Its functions are in tv/native/bridge.c. They throw when Blood gave up; nothing more can be asked then. */
 object Native {
@@ -30,6 +43,11 @@ object Native {
     external fun house(h: Long, text: ByteArray): Boolean
     external fun ask(h: Long, what: Int, a: Int, b: Int, text: ByteArray): IntArray
     external fun text(h: Long, what: Int, id: Int): ByteArray
+    external fun guideOpen(h: Long, nowS: Long)
+    external fun guideFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
+    external fun guideNext(h: Long)
+    external fun guideTake(h: Long): ByteArray?
+    external fun guide(h: Long, bytes: ByteArray): Boolean
 }
 
 class BloodCore : Core {
@@ -38,18 +56,31 @@ class BloodCore : Core {
     override fun house(text: String) = Native.house(h, text.toByteArray())
     override fun ask(what: Int, a: Int, b: Int, text: String) = Native.ask(h, what, a, b, text.toByteArray())
     override fun text(what: Int, id: Int) = String(Native.text(h, what, id))
+    override fun guideOpen(nowS: Long) = Native.guideOpen(h, nowS)
+    override fun guideFeed(piece: ByteArray, len: Int, last: Boolean) = Native.guideFeed(h, piece, len, last)
+    override fun guideNext() = Native.guideNext(h)
+    override fun guideTake(): ByteArray? = Native.guideTake(h)
+    override fun guide(bytes: ByteArray) = Native.guide(h, bytes)
     override fun close() = Native.close(h)
 }
 
+/** The small guide out of the files, in the order of their rank. */
+fun smallGuide(files: List<File>, core: Core, nowS: Long): ByteArray? {
+    core.guideOpen(nowS)
+    files.forEachIndexed { i, f -> if (i > 0) core.guideNext(); unpacked(f).use { pour(it, 512 * 1024, core::guideFeed) } }
+    return core.guideTake()
+}
+
 /** Gives a whole file to [core], piece by piece. */
-fun pour(from: InputStream, core: Core, size: Int = 512 * 1024) {
+fun pour(from: InputStream, core: Core, size: Int = 512 * 1024) = pour(from, size, core::feed)
+private fun pour(from: InputStream, size: Int, feed: (ByteArray, Int, Boolean) -> Int) {
     var b = ByteArray(size); var have = 0
     while (true) {
         val n = from.read(b, have, b.size - have)
-        if (n < 0) { core.feed(b, have, true); return }
+        if (n < 0) { feed(b, have, true); return }
         have += n
         if (have < b.size) continue
-        val used = core.feed(b, have, false)
+        val used = feed(b, have, false)
         b.copyInto(b, 0, used, have); have -= used
         if (have == b.size) b = b.copyOf(b.size * 2) // a line longer than a piece
     }

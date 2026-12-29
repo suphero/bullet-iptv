@@ -23,7 +23,8 @@ class ServerTest {
     private val folder = java.nio.file.Files.createTempDirectory("lists").toFile()
     private val file = ev.iptv.box.data.ListFile(folder)
     private var news = 0
-    private val lists = ev.iptv.box.data.ListTransfer(file) { news++ }
+    private val guide = ev.iptv.box.data.GuideFile(java.io.File(folder, "guide")) { it.first().readBytes() }
+    private val lists = ev.iptv.box.data.ListTransfer(file, guide) { news++ }
     private val server = Server(listening, pairing, phones, patienceMs = 700, penaltyMs = 200, silenceMs = 900, stallMs = 900, greeting = { JSONObject().put("t", "state") }, transfer = { m, i, o -> lists.serve(m, i, o) }) { phone, m, reply ->
         handled += phone.name + ":" + m.getString("t"); reply(JSONObject().put("t", "ok"))
     }.apply { start() }
@@ -162,6 +163,16 @@ class ServerTest {
         val b = text.toByteArray(); paired().use { it.put(b) }
         val run = java.util.concurrent.atomic.AtomicBoolean(true); val noise = Thread { while (run.get()) { server.broadcast(JSONObject().put("t", "state")); Thread.sleep(1) } }.apply { start() }
         try { repeat(5) { paired("N$it").use { c -> assertArrayEquals(b, c.fetch()) } } } finally { run.set(false); noise.join() }
+    }
+    @Test fun aGuideIsGivenWhole() {
+        paired().use { it.send("t" to "guide_get"); var m = it.next()!!; while (m.getString("t") == "state") m = it.next()!!; assertEquals("none", m.getString("why")) }
+        val g = "<tv>${"x".repeat(600_000)}</tv>".toByteArray(); assertNull(guide.arrived(g.inputStream(), -1)); assertNull(guide.finish())
+        paired().use {
+            it.send("t" to "guide_get"); var m = it.next()!!; while (m.getString("t") == "state") m = it.next()!!
+            assertEquals("guide", m.getString("t")); assertEquals(1, m.getInt("version")); assertEquals(g.size, m.getInt("size")); assertEquals(guide.meta.sha, m.getString("sha"))
+            var got = ByteArray(0); while (true) got += Frames.read(it.s.getInputStream(), 1 shl 20) ?: break
+            assertArrayEquals(g, got)
+        }
     }
     @Test fun withoutAListThereIsNothingToGet() { paired().use { it.send("t" to "list_get", "from" to 0); assertEquals("error", it.type()) } }
 

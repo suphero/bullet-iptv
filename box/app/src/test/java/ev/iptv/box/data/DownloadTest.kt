@@ -29,7 +29,7 @@ class DownloadTest {
         executor = java.util.concurrent.Executors.newCachedThreadPool(); start()
     }
     private val file by lazy { ListFile(tmp.root) }
-    private fun get(path: String): String? { val f = CompletableFuture<String?>(); Download(file) {}.start("http://127.0.0.1:${web.address.port}/$path") { f.complete(it) }; return f.get(4, TimeUnit.SECONDS) }
+    private fun get(path: String): String? { val f = CompletableFuture<String?>(); Download(file.fetched {}).start("http://127.0.0.1:${web.address.port}/$path") { f.complete(it) }; return f.get(4, TimeUnit.SECONDS) }
     @After fun stop() = web.stop(0)
 
     @Test fun aListIsFetched() { assertNull(get("ok")); assertEquals(2, file.meta.count); assertEquals("identity", encoding) }
@@ -39,10 +39,25 @@ class DownloadTest {
     @Test fun shorterThanAnnouncedIsRefused() { val why = get("short"); assertTrue("$why", why == "cut" || why == "io"); assertEquals(0, file.meta.version) }
     @Test fun aReasonIsAWordAndNeverTheAddress() {
         assertEquals("refused", get("403?u=secret")); assertEquals("not_found", get("404")); assertEquals("unavailable", get("500")); assertEquals("not_a_list", get("page"))
-        val f = CompletableFuture<String?>(); Download(file) {}.start("http://127.0.0.1:1/pass") { f.complete(it) }; assertEquals("io", f.get(4, TimeUnit.SECONDS))
+        val f = CompletableFuture<String?>(); Download(file.fetched {}).start("http://127.0.0.1:1/pass") { f.complete(it) }; assertEquals("io", f.get(4, TimeUnit.SECONDS))
+    }
+    private val guide = "<tv></tv>".toByteArray()
+    private fun guides(vararg path: String): Pair<GuideFile, String?> {
+        web.createContext("/guide") { it.sendResponseHeaders(200, guide.size.toLong()); it.responseBody.write(guide); it.close() }
+        val g = GuideFile(java.io.File(tmp.root, "guide")) { from -> ByteArray(from.size) { 7 } }; val f = CompletableFuture<String?>()
+        GuideFetch(g).start(path.map { "http://127.0.0.1:${web.address.port}/$it" }) { f.complete(it) }
+        return g to f.get(4, TimeUnit.SECONDS)
+    }
+    @Test fun aGuideFromTwoAddresses() { val (g, why) = guides("guide", "guide?2"); assertNull(why); assertEquals(2, g.meta.size) }
+    @Test fun aGuideFromTheOneThatAnswers() { val (g, why) = guides("404", "guide"); assertNull(why); assertEquals(1, g.meta.size); assertEquals("not_found", g.partly) }
+    @Test fun noGuideWithoutAnAnswer() { val (g, why) = guides("403", "page"); assertEquals("refused", why); assertFalse(g.there) }
+    @Test fun aGuideCanBeStopped() {
+        val g = GuideFile(java.io.File(tmp.root, "guide")) { ByteArray(1) }; val f = CompletableFuture<String?>()
+        val stop = GuideFetch(g).start(listOf("slow", "guide").map { "http://127.0.0.1:${web.address.port}/$it" }) { f.complete(it) }
+        Thread.sleep(200); stop(); assertEquals("stopped", f.get(1, TimeUnit.SECONDS)); assertFalse(g.there); assertEquals(0, java.io.File(tmp.root, "guide").list()!!.size)
     }
     @Test fun itCanBeStopped() {
-        val f = CompletableFuture<String?>(); val stop = Download(file) {}.start("http://127.0.0.1:${web.address.port}/slow") { f.complete(it) }
+        val f = CompletableFuture<String?>(); val stop = Download(file.fetched {}).start("http://127.0.0.1:${web.address.port}/slow") { f.complete(it) }
         Thread.sleep(200); stop(); assertEquals("stopped", f.get(1, TimeUnit.SECONDS)); assertEquals(0, file.meta.version)
     }
 }

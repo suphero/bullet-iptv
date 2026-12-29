@@ -63,6 +63,13 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         } catch (_: IOException) { return Outcome.IO } finally { new.delete(); arriving.set(false) }
     }
 
+    /** For [Download]: why it was not taken, in a word. */
+    fun fetched(changed: () -> Unit): (InputStream, Long) -> String? = { input, announced ->
+        val o = take(input, announced, null)
+        if (o == Outcome.TAKEN || o == Outcome.ASK) changed()
+        if (o == Outcome.TAKEN || o == Outcome.SAME || o == Outcome.ASK) null else o.name.lowercase()
+    }
+
     @Synchronized private fun judge(m: Meta, announced: Long): Outcome {
         if (m.sha == meta.sha && there) return Outcome.SAME
         if (m.count * 2L < meta.count || announced < 0 && m.count * 100L < meta.count * 95L) {

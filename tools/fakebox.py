@@ -14,6 +14,7 @@ a = argparse.ArgumentParser()
 a.add_argument('--port', type=int, default=27801); a.add_argument('--slow', type=int, default=0)
 a.add_argument('--drop', type=int, default=0); a.add_argument('--refuse', action='store_true')
 a.add_argument('--seconds', type=int, default=600); a.add_argument('--host')
+a.add_argument('--guide', help='a small guide from `listcli small`; the box has it once an address is given')
 a = a.parse_args()
 
 dir = tempfile.mkdtemp()
@@ -107,8 +108,31 @@ def renew():
     for x in list(clients): x.say(list_info())
 
 
+tv_guide = {'data': b'', 'version': 0, 'urls': [], 'last': 0, 'why': ''}
+
+
+def guide_info():
+    d = tv_guide['data']
+    return {'t': 'guide_info', 'version': tv_guide['version'], 'size': len(d), 'sha': hashlib.sha256(d).hexdigest() if d else '', 'from_list': False,
+            'has_url': bool(tv_guide['urls']), 'last': tv_guide['last'], 'why': tv_guide['why'], 'busy': False}
+
+
+def renew_guide():
+    """Fetches nothing: the guide is the file given with --guide."""
+    if not tv_guide['urls']: return
+    if a.guide: tv_guide.update(data=open(a.guide, 'rb').read(), version=tv_guide['version'] + 1, last=int(time.time() * 1000), why='')
+    else: tv_guide['why'] = 'unavailable'
+    for x in list(clients): x.say(guide_info())
+
+
 def move(c, m):
-    """list_get and list_put, which take the connection over."""
+    """list_get, guide_get and list_put, which take the connection over."""
+    if m['t'] == 'guide_get':
+        d = tv_guide['data']
+        if not d: c.say({'t': 'error', 'why': 'none'}); return
+        c.say({'t': 'guide', 'version': tv_guide['version'], 'size': len(d), 'sha': hashlib.sha256(d).hexdigest()})
+        for i in range(0, len(d), 262144): p = d[i:i + 262144]; c.s.sendall(struct.pack('>I', len(p)) + p)
+        return
     if m['t'] == 'list_get':
         d = lists['data']
         c.say({'t': 'list', 'version': lists['version'], 'size': len(d), 'sha': hashlib.sha256(d).hexdigest()})
@@ -133,6 +157,14 @@ def housework(m):
         return ok, False
     if t == 'list_refresh': threading.Timer(0.5, renew).start(); return ok, False
     if t == 'list_forget': lists['url'] = ''; return ok, False
+    if t == 'guide_info': return {**guide_info(), 'n': m['n']}, False
+    if t == 'guide_urls':
+        good = isinstance(m.get('urls'), list) and len(m['urls']) <= 4 and all(u.startswith(('http://', 'https://')) for u in m['urls'])
+        if not good: return {'t': 'error', 'why': 'bad', 'n': m['n']}, False
+        tv_guide['urls'] = m['urls']; threading.Timer(0.5, renew_guide).start(); return ok, False
+    if t == 'guide_refresh':
+        if not tv_guide['urls']: return {'t': 'error', 'why': 'no_url', 'n': m['n']}, False
+        threading.Timer(0.5, renew_guide).start(); return ok, False
     if t == 'invite': return {'t': 'invited', 'n': m['n'], 'link': code()}, False
     if t == 'shared': return {**shared(), 'n': m['n']}, False
     if t == 'positions': return {'t': 'positions', 'n': m['n'], 'all': [p for p in house['place'].values() if p['rev'] > m['since']]}, False
@@ -188,7 +220,7 @@ def serve(raw):
         while True:
             m = c.hear()
             if m['t'] == 'ping': c.say({'t': 'pong'}); continue
-            if m['t'] in ('list_get', 'list_put'): clients.discard(c); print(m['t'], flush=True); move(c, m); return
+            if m['t'] in ('list_get', 'list_put', 'guide_get'): clients.discard(c); print(m['t'], flush=True); move(c, m); return
             n += 1; print('command', m['t'], m.get('n'), len(m.get('items', [])), flush=True)
             if a.slow: time.sleep(a.slow / 1000)
             if a.drop and n % a.drop == 0: print('dropped', flush=True); return

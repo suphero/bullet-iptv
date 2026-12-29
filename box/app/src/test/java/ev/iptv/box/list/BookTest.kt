@@ -24,6 +24,11 @@ class BookTest {
         override fun house(text: String) = true
         override fun ask(what: Int, a: Int, b: Int, text: String) = IntArray(0)
         override fun text(what: Int, id: Int) = ""
+        override fun guideOpen(nowS: Long) { got.append("open $nowS;") }
+        override fun guideFeed(piece: ByteArray, len: Int, last: Boolean): Int { got.append(String(piece, 0, len)); return len }
+        override fun guideNext() { got.append(";next;") }
+        override fun guideTake() = byteArrayOf(1)
+        override fun guide(bytes: ByteArray) = true
         override fun close() { closed = true }
     }
 
@@ -36,6 +41,11 @@ class BookTest {
     }
     /** A line longer than a piece needs a larger piece. */
     @Test fun a_very_long_line() { val f = Fake(); val t = "y".repeat(95) + "\nz\n"; pour(ByteArrayInputStream(t.toByteArray()), f, 10); assertEquals(t, f.got.toString()) }
+
+    @Test fun a_guide_from_two_files() {
+        val f = Fake(); val a = File.createTempFile("one", "").apply { writeText("one"); deleteOnExit() }; val b = File.createTempFile("two", "").apply { writeText("two"); deleteOnExit() }
+        assertEquals(1, smallGuide(listOf(a, b), f, 5)!!.size); assertEquals("open 5;one;next;two", f.got.toString())
+    }
 
     @Test fun the_household_as_the_list_part_reads_it() {
         val shared = JSONObject("""{"t":"shared","rev":3,"fav":["b","a"],"recent":["c"],"hidden":[{"kind":1,"name":"G","on":true}]}""")
