@@ -61,6 +61,13 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
     fun refresh(newList: Boolean) { stage.refresh(newList); setup.learn() }
     fun settled() { box.hint = Said.say("search_films_shows_or_channels"); stage.again(); stage.invalidate() }
     fun tiles() = stage.invalidate()
+    /** Letters and digits go into the box for searching. */
+    val writing get() = box.isFocused
+    /** A digit of the remote; false when the page has no use for it. */
+    fun digit(d: Int) = stage.digit(d)
+    /** Another page of the box or of the app is in front: the PIN is asked for anew. */
+    override fun onVisibilityAggregated(on: Boolean) { super.onVisibilityAggregated(on); if (!on) away() }
+    override fun away() = setup.away()
     override fun toast(text: String) = stage.toast(text)
 
     /** Every key while the pages are on the screen. False leaves it to Android: the keys of the keyboard, the volume. */
@@ -105,6 +112,7 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
 
     override fun pair() = rest()
     override fun again() = stage.again()
+    override fun askPin(title: String, note: String, waits: () -> Int, take: (String) -> String?) = stage.pin(title, note, waits, take)
     override fun askAddress() = askFor("list_address", "address_help", listOf(field("https://", URI, true))) { setup.address(it[0]) }
     override fun askGuide() = askFor("guide_address", "guide_help", listOf(field("https://", URI, true))) { setup.guide(it[0]) }
     // With a remote every letter is work: the password stays in sight while it is typed.

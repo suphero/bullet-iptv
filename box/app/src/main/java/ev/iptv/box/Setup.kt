@@ -3,6 +3,7 @@ package ev.iptv.box
 import android.content.Context
 import ev.iptv.box.data.GuideDesk
 import ev.iptv.box.data.ListFile
+import ev.iptv.box.data.Lock
 import ev.iptv.box.data.Renewal
 import ev.iptv.box.link.Phones
 import ev.iptv.box.list.accountOf
@@ -13,9 +14,11 @@ import ev.iptv.box.ui.Menu
 import org.json.JSONObject
 
 /** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
-class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val guide: GuideDesk, private val list: ListFile, private val phones: Phones, private val book: Book) {
+class Setup(private val context: Context, private val remote: Remote, private val renewal: Renewal, private val guide: GuideDesk, private val list: ListFile, private val phones: Phones, private val book: Book, lock: Lock) {
     /** What only the screen can do. */
-    interface Screen { fun pair(); fun askAddress(); fun askAccount(); fun askGuide(); fun toast(text: String); fun again() }
+    interface Screen { fun pair(); fun askAddress(); fun askAccount(); fun askGuide(); fun toast(text: String); fun again()
+        /** [waits]: for how many seconds none is taken. [take] tells what is wrong with the one entered, null when it is good. */
+        fun askPin(title: String, note: String, waits: () -> Int, take: (String) -> String?) }
     lateinit var screen: Screen
 
     private val open = ArrayList<() -> List<Menu.Row>>()
@@ -27,8 +30,13 @@ class Setup(private val context: Context, private val remote: Remote, private va
     private fun name(code: String) = context.assets.open("$code.json").bufferedReader().use { JSONObject(it.readText()).optString("language", code) }
 
     fun rows(): List<Menu.Row> = (open.lastOrNull() ?: ::root)()
-    fun back(): Boolean { sure = null; if (open.isEmpty()) return false; open.removeAt(open.size - 1); return true }
-    fun close() { open.clear(); sure = null }
+    /** Showing hidden groups again, and the PIN itself; open until the page is left. */
+    private val gate = Gate(lock) { title, note, waits, take -> screen.askPin(title, note, waits, take) }
+    private fun asking(act: () -> Unit) = gate.through { act(); screen.again() }
+    fun back(): Boolean { sure = null; gate.close(); if (open.isEmpty()) return false; open.removeAt(open.size - 1); return true }
+    fun close() { open.clear(); sure = null; gate.close() }
+    /** The settings are out of sight. */
+    fun away() { if (gate.passed) { gate.close(); screen.again() } }
     private fun go(rows: () -> List<Menu.Row>) { open += rows }
     private fun row(name: String, value: String = "", on: Boolean = false, act: () -> Unit) = Menu.Row(if (value.isEmpty()) name else "$name\t$value", on, act)
     private fun pick(name: String, on: Boolean, act: () -> Unit) = Menu.Row(name + if (on) "\t✓" else "", on) { act(); back() }
@@ -43,6 +51,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             row(Said.say("subtitle_size"), sizes()[remote.size]) { go { sizes().mapIndexed { i, s -> pick(s, i == remote.size) { remote.resize(i) } } } },
         ) + kinds.mapIndexedNotNull { kind, name -> groups[kind]?.takeIf { it.isNotEmpty() }?.let { g ->
             row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } + listOf(
+            row(Said.say("tv.pin"), Said.say(if (gate.on) "tv.pin_on" else "tv.pin_off")) { if (gate.on) asking { go(::pinRows) } else gate.choose { saved() } },
             row(Said.say("list"), if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
             if (guide.ofList) row(Said.say("guide_address"), Said.say("guide_from_list")) {}
             else if (!guide.hasUrl) row(Said.say("guide_address"), Said.say("guide_none")) { screen.askGuide() }
@@ -57,9 +66,16 @@ class Setup(private val context: Context, private val remote: Remote, private va
 
     private fun toggles(kind: Int): List<Menu.Row> {
         val g = groups[kind].orEmpty(); val any = g.any { !it.hidden }
-        fun set(names: List<String>, hide: Boolean) { groups[kind] = g.map { if (it.name in names) Group(it.name, hide) else it }; remote.hide(kind, names, hide) }
+        fun put(names: List<String>, hide: Boolean) { groups[kind] = g.map { if (it.name in names) Group(it.name, hide) else it }; remote.hide(kind, names, hide) }
+        fun set(names: List<String>, hide: Boolean) = if (hide) put(names, true) else asking { put(names, false) }
         return listOf(Menu.Row(Said.say(if (any) "hide_all" else "show_all")) { set(g.map { it.name }, any) }) + g.map { x -> Menu.Row(x.name + "\t" + if (x.hidden) "" else "✓") { set(listOf(x.name), !x.hidden) } }
     }
+
+    private fun pinRows(): List<Menu.Row> = if (!gate.on || !gate.passed) { back(); rows() } else listOf(
+        row(Said.say("tv.pin_change")) { gate.choose { saved() } },
+        row(Said.say("tv.pin_remove")) { if (gate.remove()) { back(); screen.toast(Said.say("tv.pin_removed")) } },
+    )
+    private fun saved() { screen.again(); screen.toast(Said.say("tv.pin_saved")) }
 
     private fun listRows(): List<Menu.Row> {
         val out = ArrayList<Menu.Row>()

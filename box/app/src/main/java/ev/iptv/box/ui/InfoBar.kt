@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
+import android.text.StaticLayout
 import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
@@ -14,6 +15,10 @@ import ev.iptv.box.list.OnAir
 import ev.iptv.box.play.Item
 import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Status
+
+/** At most so many lines of a longer text; null without one. The paint has to stay as it is while they are drawn. */
+fun broken(s: String, p: TextPaint, w: Int, most: Int): StaticLayout? =
+    if (s.isEmpty()) null else StaticLayout.Builder.obtain(s, 0, s.length, p, w).setMaxLines(most).setEllipsize(TextUtils.TruncateAt.END).build()
 
 /** Title, time and trouble along the bottom of the picture. Shows itself for four seconds after a command. */
 class InfoBar(context: Context) : View(context) {
@@ -28,12 +33,21 @@ class InfoBar(context: Context) : View(context) {
         set(v) { field = v; asked = false; invalidate() }
     var onAsk: () -> Unit = {}
     private var asked = false
-    private val clock = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
-    private fun hour(s: Long): String { clock.timeZone = java.util.TimeZone.getDefault(); return clock.format(java.util.Date(s * 1000)) }
     private var until = 0L
-    private var out = false
-    /** Told when the bar appears or goes, so that the subtitles make room. */
-    var onShown: (Boolean) -> Unit = {}
+    private var out = -1f
+    /** Told how high the bar is when it appears, as a part of the picture, and 0 when it goes, so that the subtitles make room. */
+    var onShown: (Float) -> Unit = {}
+    /** What the present programme is about, broken into lines; made once for each. */
+    private var about: StaticLayout? = null
+    private var broken: OnAir? = null
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD0D8DE.toInt() }
+    private fun about(a: OnAir, u: Float, w: Float): StaticLayout? {
+        if (broken !== a) {
+            broken = a; small.textSize = 28 * u
+            about = broken(a.about, small, w.toInt(), 2)
+        }
+        return about
+    }
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private var shade: Shader? = null
@@ -42,6 +56,7 @@ class InfoBar(context: Context) : View(context) {
     fun poke() { until = SystemClock.elapsedRealtime() + 4000; invalidate() }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        broken = null
         // Dark before the first line begins (.77): a news channel has its white band right behind it.
         shade = LinearGradient(0f, h * .66f, 0f, h.toFloat(), intArrayOf(0, 0xBF000000.toInt(), 0xE6000000.toInt()), floatArrayOf(0f, .32f, 1f), Shader.TileMode.CLAMP)
     }
@@ -51,29 +66,36 @@ class InfoBar(context: Context) : View(context) {
         val left = until - SystemClock.elapsedRealtime()
         val trouble = Words.trouble(status)
         val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null
-        if (on != out) { out = on; post { onShown(on) }; if (on && i.live && !asked) { asked = true; post(onAsk) } }
-        if (!on) return
         val now = System.currentTimeMillis() / 1000
         val a = air?.takeIf { i.live && !it.over(now) }
+        val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
+        val told = if (on && a != null && a.title.isNotEmpty() && trouble == null && countdown == null) about(a, u, w) else null
+        // The lines about the programme push what stands above them up; without them all is where it was.
+        val up = if (told == null) 0f else told.height + 14 * u
+        val high = if (on) .24f + up / height else 0f
+        if (high != out) { val came = out <= 0f && on; out = high; post { onShown(high) }; if (came && i.live && !asked) { asked = true; post(onAsk) } }
+        if (!on) return
         if (a == null && air != null && !asked) { asked = true; post(onAsk) }
         if (left > 0) postInvalidateDelayed(minOf(left, 500))
-        val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
-        fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height.toFloat(), fill); fill.shader = null
+        c.save(); c.translate(0f, -up)
+        fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height + up, fill); fill.shader = null
         line(c, i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
         val under = countdown?.let { Said.say("tv.next_in", next?.title ?: "", "$it") } ?: trouble ?: i.sub
         if (a == null || a.title.isEmpty() || trouble != null || countdown != null) line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
         else {
             // The times stay whole however long the title is.
-            val times = "   ${hour(a.from)} – ${hour(a.to)}"; text.textSize = 32 * u; val tw = text.measureText(times)
+            val times = "   ${Words.hour(a.from)} – ${Words.hour(a.to)}"; text.textSize = 32 * u; val tw = text.measureText(times)
             val end = line(c, a.title, x, 940 * u, 32 * u, 0xFFFFFFFF.toInt(), w - tw)
             line(c, times, end, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), tw + 1)
             fill.color = 0x55FFFFFF; c.drawRoundRect(x, 960 * u, x + w, 964 * u, 2 * u, 2 * u, fill)
             fill.color = 0xFFFFFFFF.toInt(); c.drawRoundRect(x, 960 * u, x + w * ((now - a.from).toFloat() / (a.to - a.from)).coerceIn(0f, 1f), 964 * u, 2 * u, 2 * u, fill)
         }
+        c.restore()
+        if (told != null) { c.save(); c.translate(x, 978 * u - up); told.draw(c); c.restore() }
         if (i.live || status.dur <= 0 || status.sound) {
             if (!i.live) return
             val end = line(c, Said.say("live"), x, 1005 * u, 28 * u, 0xFFFF6B5E.toInt(), w)
-            if (a != null && a.next.isNotEmpty()) line(c, Said.say("tv.next_at", hour(a.nextFrom), a.next), end + 28 * u, 1005 * u, 28 * u, 0xFFD0D8DE.toInt(), x + w - end - 28 * u)
+            if (a != null && a.next.isNotEmpty()) line(c, Said.say("tv.next_at", Words.hour(a.nextFrom), a.next), end + 28 * u, 1005 * u, 28 * u, 0xFFD0D8DE.toInt(), x + w - end - 28 * u)
             return
         }
         val pos = aim ?: status.pos

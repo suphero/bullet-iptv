@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.LruCache
@@ -21,7 +22,9 @@ import ev.iptv.box.list.Card
 import ev.iptv.box.list.FILM
 import ev.iptv.box.list.LIVE
 import ev.iptv.box.list.SHOW
+import ev.iptv.box.list.Slot
 import ev.iptv.box.list.Text
+import ev.iptv.box.list.day
 
 /** What the pages ask of the rest of the app. */
 interface Hands {
@@ -33,6 +36,8 @@ interface Hands {
     /** How many settings pages lie behind the shown one, and one step back; false on the first. */
     fun depth(): Int
     fun back(): Boolean
+    /** The settings are left with the arrows. */
+    fun away()
     /** The box for typing a search comes or goes. */
     fun typing(on: Boolean)
     /** The keys go to that box. */
@@ -64,7 +69,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
     private var onTabs = false
     /** The keys are with the search box, so nothing here is framed. */
     var typing = false; set(on) { field = on; invalidate() }
-    private val over = ArrayList<Detail>()
+    private val over = ArrayList<Page>()
     private val page: Page get() = over.lastOrNull() ?: pages[tab]
     private var said = ""; private var saidUntil = 0L
 
@@ -82,15 +87,19 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { u = h / 1080f }
 
-    fun refresh(newList: Boolean) { if (newList) over.clear(); pages.forEach { it.refresh(newList) }; over.forEach { it.refresh(newList) }; invalidate() }
+    fun refresh(newList: Boolean) { if (newList) over.removeAll { it !is Pin }; pages.forEach { it.refresh(newList) }; over.forEach { it.refresh(newList) }; invalidate() }
     fun toast(s: String) { said = s; saidUntil = SystemClock.uptimeMillis() + 2500; invalidate(); postInvalidateDelayed(2600) }
     fun look(query: String) = (pages[4] as Search).look(query)
     private val searching get() = tab == 4 && over.isEmpty()
     fun again() { pages[5].refresh(false) }
+    /** Asks for a PIN. [waits] tells for how many seconds none is taken, [take] what is wrong with the one entered, null when it is good. */
+    fun pin(title: String, note: String, waits: () -> Int, take: (String) -> String?) { over += Pin(title, note, waits, take); invalidate() }
+    /** A digit of the remote; false when the page has no use for it. */
+    fun digit(d: Int): Boolean { val p = over.lastOrNull() as? Pin ?: return false; p.digit(d); invalidate(); return true }
     fun toTabs() { onTabs = true; invalidate() }
     fun toResults() { onTabs = false; if (page.rec() == null) hands.type(); invalidate() }
 
-    private fun go(t: Int) { if (t == tab) return; tab = t; hands.typing(t == 4); invalidate() }
+    private fun go(t: Int) { if (t == tab) return; if (tab == 5) hands.away(); tab = t; hands.typing(t == 4); invalidate() }
 
     /** False when nobody wants the key. */
     fun press(k: Key): Boolean {
@@ -168,6 +177,14 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         }
     }
 
+    /** Returns where it ends. */
+    private fun button(c: Canvas, s: String, x: Float, y: Float, here: Boolean): Float {
+        size(30f, WHITE, true); val to = x + text.measureText(s) + 64
+        fill.color = if (here) WHITE else CARD; c.drawRoundRect(x, y, to, y + 72, 36f, 36f, fill)
+        text.color = if (here) GROUND else WHITE; c.drawText(s, x + 32, y + 47, text)
+        return to
+    }
+
     /** A line in the middle for a page that has nothing to show. */
     private fun empty(c: Canvas, s: String) { size(38f, MUTED); val w = minOf(text.measureText(s), WIDE - 2 * SIDE); say(c, s, (WIDE - w) / 2, 560f, WIDE - 2 * SIDE) }
     private fun nothing() = when (book.state) {
@@ -187,7 +204,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
                 fill.color = AMBER; c.drawRect(dst.left, dst.bottom - 8, dst.left + dst.width() * (t.card.pos.toFloat() / t.card.dur).coerceAtMost(1f), dst.bottom, fill)
             }
             if (t.card.mine) { fill.color = AMBER; c.drawCircle(dst.right - 18, dst.top + 18, 8f, fill) }
-            size(24f, if (here) WHITE else MUTED); say(c, t.card.title, x, y + h + 38, w)
+            size(24f, if (here) WHITE else MUTED); say(c, t.card.label, x, y + h + 38, w)
         }
         if (here) { line.strokeWidth = 5f; c.drawRoundRect(dst, 12f, 12f, line) }
     }
@@ -281,6 +298,9 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         private var groups = IntArray(0); private var names = listOf<String>(); private var counts = IntArray(0)
         private var at = 0; private var first = 0
         private var recs = IntArray(0); private var grid = Grid(0, 1); private var inGrid = false
+        /** The button above the channels, there only with a guide; [onGuide] while the arrows are on it. */
+        private val guided get() = kind == LIVE && book.guided && recs.isNotEmpty()
+        private var onGuide = false; get() = field && guided
         private val many = if (kind == LIVE) 4 else 6
         private val w = (WIDE - SIDE - LEFT - (many - 1) * GAP) / many
         private val h = if (kind == LIVE) w * .5625f else w * 1.5f
@@ -300,9 +320,14 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         }
         override fun rec() = if (inGrid) recs.getOrNull(grid.at) else null
         override fun press(k: Key): Boolean {
+            if (onGuide) {
+                when (k) { Key.OK -> over += Guide(recs); Key.DOWN -> { onGuide = false; inGrid = true }; Key.LEFT, Key.BACK -> onGuide = false; Key.RIGHT -> {}; Key.UP -> return false }
+                return true
+            }
             if (inGrid) {
                 if (k == Key.OK) { rec()?.let(::open); return true }
                 if (grid.press(k)) return true
+                if (k == Key.UP && guided) { inGrid = false; onGuide = true; return true }
                 if (k == Key.LEFT || k == Key.BACK) { inGrid = false; return true }
                 return false
             }
@@ -319,21 +344,23 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             if (groups.isEmpty()) return empty(c, nothing())
             val fit = 13; first = Menu.top(first, at, groups.size, fit)
             for (n in 0 until minOf(fit, groups.size)) {
-                val i = first + n; val yy = TOP + 12 + n * 70; val here = i == at
-                if (here) { fill.color = if (on && !inGrid) WHITE else CARD; c.drawRoundRect(SIDE - 24, yy, LEFT - 48, yy + 62, 14f, 14f, fill) }
-                val color = if (here && on && !inGrid) GROUND else if (here) WHITE else MUTED
+                val i = first + n; val yy = TOP + 12 + n * 70; val here = i == at; val mark = on && !inGrid && !onGuide
+                if (here) { fill.color = if (mark) WHITE else CARD; c.drawRoundRect(SIDE - 24, yy, LEFT - 48, yy + 62, 14f, 14f, fill) }
+                val color = if (here && mark) GROUND else if (here) WHITE else MUTED
                 size(24f, color); val m = "${counts[i]}"; val mw = text.measureText(m); c.drawText(m, LEFT - 72 - mw, yy + 40, text)
                 size(28f, color); say(c, names[i], SIDE, yy + 41, LEFT - 96 - mw - SIDE)
             }
+            if (guided) button(c, Said.say("tv.guide"), LEFT, TOP + 8, on && onGuide)
+            val top = if (guided) TOP + 90 else TOP
             val step = h + 74; val l = grid.at / many
-            y = slide(y, scroll(l * step, l * step + step, grid.lines * step + 30, HIGH - TOP))
-            c.save(); c.clipRect(LEFT - 20, TOP, WIDE, HIGH)
-            val from = maxOf(0, (y / step).toInt()); val to = minOf(grid.lines - 1, ((y + HIGH - TOP) / step).toInt())
+            y = slide(y, scroll(l * step, l * step + step, grid.lines * step + 30, HIGH - top))
+            c.save(); c.clipRect(LEFT - 20, top, WIDE, HIGH)
+            val from = maxOf(0, (y / step).toInt()); val to = minOf(grid.lines - 1, ((y + HIGH - top) / step).toInt())
             for (row in from..to) for (col in 0 until many) {
                 val i = row * many + col; if (i >= recs.size) break
-                if (!(on && inGrid && i == grid.at)) cell(c, recs[i], LEFT + col * (w + GAP), TOP + 12 + row * step - y, w, h, false)
+                if (!(on && inGrid && i == grid.at)) cell(c, recs[i], LEFT + col * (w + GAP), top + 12 + row * step - y, w, h, false)
             }
-            if (on && inGrid) rec()?.let { cell(c, it, LEFT + grid.at % many * (w + GAP), TOP + 12 + l * step - y, w, h, true) }
+            if (on && inGrid) rec()?.let { cell(c, it, LEFT + grid.at % many * (w + GAP), top + 12 + l * step - y, w, h, true) }
             c.restore()
         }
         init { refresh(true) }
@@ -458,9 +485,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             size(30f, MUTED); say(c, facts.joinToString(", "), x, 244f, wide)
             var bx = x
             buttons().forEachIndexed { i, (s, _) ->
-                size(30f, WHITE, true); val w = text.measureText(s) + 64; val here = on && zone == 0 && i == button
-                fill.color = if (here) WHITE else CARD; c.drawRoundRect(bx, 290f, bx + w, 362f, 36f, 36f, fill)
-                text.color = if (here) GROUND else WHITE; c.drawText(s, bx + 32, 337f, text); bx += w + 20
+                bx = button(c, s, bx, 290f, on && zone == 0 && i == button) + 20
             }
             if (t.card.kind != SHOW) return
             var top = 410f
@@ -486,10 +511,136 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         }
         init { refresh(false) }
     }
+    /** The channels of a group below each other, the time from left to right; [Hours] has the arithmetic. Only the rows in sight are asked for, one question at a time, however fast the arrows run. */
+    private inner class Guide(private val recs: IntArray) : Page() {
+        private inner class Day(val slots: List<Slot>, val turn: Int)
+        private val days = LruCache<Int, Day>(40)
+        private val hours = Hours(recs.size, now()) { days.get(it)?.slots }
+        private var turn = 0; private var asking = false; private var minute = 0L
+        /** How far the time is moved, in units from the first moment. */
+        private var x = 0f
+        /** A later programme whose text lies over the page. */
+        private var whole: Slot? = null
+        private val small = TextPaint(Paint.ANTI_ALIAS_FLAG); private var about: StaticLayout? = null; private var of: Slot? = null
+        private val fits = LruCache<String, String>(200)
+        private fun now() = System.currentTimeMillis() / 1000
+
+        override fun refresh(newList: Boolean) { turn++ }
+        override fun rec() = recs.getOrNull(hours.row)
+        override fun press(k: Key): Boolean {
+            if (whole != null) { whole = null; return true }
+            if (k == Key.BACK) return false
+            if (k != Key.OK) return hours.press(k)
+            if (hours.live) rec()?.let { hands.play(it, false) } else whole = hours.cell().takeIf { it.title.isNotEmpty() }
+            return true
+        }
+        private fun ask(rows: List<Int>) {
+            asking = true; val t = turn; val a = hours.begin; val b = hours.end
+            book.ask({ k -> rows.map { i -> Day(Hours.tiled(day(k, recs[i], a, b), a, b), t) } }) { all -> asking = false; rows.forEachIndexed { n, i -> days.put(i, all[n]) }; invalidate() }
+        }
+        private fun lines(s: Slot, w: Float, most: Int): StaticLayout? {
+            if (of !== s || about?.width != w.toInt()) { of = s; small.textSize = 28f; small.color = MUTED; about = broken(s.about, small, w.toInt(), most) }
+            return about
+        }
+
+        override fun draw(c: Canvas, on: Boolean) {
+            val now = now(); if (now / 60 != minute) { minute = now / 60; hours.tick(now); postInvalidateDelayed((60 - now % 60) * 1000 + 100) }
+            y = slide(y, scroll(hours.row * ROW, hours.row * ROW + ROW, recs.size * ROW + 20, HIGH - ROWS))
+            val to = (hours.left - hours.begin) * PX; x = slide(x, to)
+            val first = maxOf(0, (y / ROW).toInt()); val last = minOf(recs.size - 1, ((y + HIGH - ROWS) / ROW).toInt())
+            if (!asking) (first..last).filter { days.get(it)?.turn != turn }.let { if (it.isNotEmpty()) ask(it) }
+            head(c)
+            val from = hours.begin + (x / PX).toLong()
+            size(26f, MUTED); say(c, Words.day(from), SIDE, ROWS - 20, NAMES - SIDE - 24)
+            c.save(); c.clipRect(NAMES - 40, 0f, WIDE, HIGH)
+            var t = from - from % Hours.HALF
+            while (t < from + Hours.SPAN) { if (t >= from) c.drawText(Words.hour(t), NAMES + (t - hours.begin) * PX - x, ROWS - 20, text); t += Hours.HALF }
+            c.restore()
+            c.save(); c.clipRect(0f, ROWS, WIDE, HIGH)
+            for (i in first..last) row(c, i, ROWS + i * ROW - y, from, x == to, now)
+            c.restore()
+            whole?.let { over(c, it) }
+        }
+        private fun row(c: Canvas, i: Int, y: Float, from: Long, still: Boolean, now: Long) {
+            val chosen = i == hours.row
+            size(27f, if (chosen) WHITE else MUTED, chosen); book.tile(recs[i])?.let { say(c, it.card.label, SIDE, y + 49, NAMES - SIDE - 24) }
+            var t = from; val known = days.get(i) != null; val focus = if (chosen) hours.cell() else null
+            while (true) {
+                val s = hours.cell(i, t); if (s.to <= t) return
+                val a = maxOf(NAMES, NAMES + (s.from - hours.begin) * PX - x); val b = minOf(EDGE, NAMES + (s.to - hours.begin) * PX - x) - 5; val here = focus != null && focus.from == s.from
+                if (a < b) {
+                    fill.color = if (here) WHITE else if (s.title.isEmpty()) DIM else if (now >= s.from && now < s.to) LIT else CARD
+                    c.drawRoundRect(a, y, b, y + ROW - 8, 10f, 10f, fill)
+                    val line = NAMES + (now - hours.begin) * PX - x // where the clock is, behind the words
+                    if (line >= a && line < b) { fill.color = AMBER; c.drawRect(line - 1.5f, y, line + 1.5f, y + ROW - 8, fill) }
+                    val what = s.title.ifEmpty { if (known && b - a > 340) Said.say("tv.no_programme") else "" }
+                    if (what.isNotEmpty() && b - a > 60) { size(27f, if (here) GROUND else if (s.title.isEmpty()) MUTED else WHITE); title(c, what, a + 16, y + 47, b - a - 28, still) }
+                }
+                if (NAMES + (s.to - hours.begin) * PX - x >= EDGE) return
+                t = s.to
+            }
+        }
+        /** While the time slides the widths change in every frame: then the text is only cut off, not measured. */
+        private fun title(c: Canvas, s: String, x: Float, y: Float, w: Float, still: Boolean) {
+            if (!still) { c.save(); c.clipRect(x, y - 40, x + w, y + 20); c.drawText(s, x, y, text); c.restore(); return }
+            val k = "${w.toInt()} $s"; c.drawText(fits.get(k) ?: TextUtils.ellipsize(s, text, w, TextUtils.TruncateAt.END).toString().also { fits.put(k, it) }, x, y, text)
+        }
+        /** Above the rows: what the arrows are on. */
+        private fun head(c: Canvas) {
+            val s = hours.cell(); val w = WIDE - 2 * SIDE
+            size(28f, AMBER, true); rec()?.let(book::tile)?.let { say(c, it.card.label, SIDE, 66f, w) }
+            size(42f, WHITE, true); say(c, s.title.ifEmpty { if (days.get(hours.row) == null) "" else Said.say("tv.no_programme") }, SIDE, 118f, w - 260)
+            if (s.title.isEmpty()) return
+            size(30f, MUTED); val times = times(s); c.drawText(times, WIDE - SIDE - text.measureText(times), 118f, text)
+            if (whole == null) lines(s, w, 2)?.let { c.save(); c.translate(SIDE, 142f); it.draw(c); c.restore() }
+        }
+        private fun times(s: Slot) = "${Words.hour(s.from)} – ${Words.hour(s.to)}"
+        private fun over(c: Canvas, s: Slot) {
+            val more = lines(s, 1080f, 11); val high = 200f + (more?.height?.plus(44) ?: 0); val top = (HIGH - high) / 2
+            c.drawColor(0xB0000000.toInt()); fill.color = CARD; c.drawRoundRect(360f, top, 1560f, top + high, 24f, 24f, fill)
+            size(44f, WHITE, true); say(c, s.title, 420f, top + 90, 1080f)
+            size(30f, AMBER); c.drawText("${Words.day(s.from)}  ${times(s)}", 420f, top + 146, text)
+            if (more != null) { c.save(); c.translate(420f, top + 180); more.draw(c); c.restore() }
+        }
+    }
+
+    /** Keys for a PIN on the screen; [Pad] knows what they do. */
+    private inner class Pin(private val title: String, private var note: String, private val waits: () -> Int, private val take: (String) -> String?) : Page() {
+        private val pad = Pad(); private var busy = false
+        override fun refresh(newList: Boolean) {}
+        override fun press(k: Key): Boolean { if (k == Key.BACK) return false; if (!busy && waits() == 0) { pad.press(k); entered() }; return true }
+        fun digit(d: Int) { if (!busy && waits() == 0) { pad.digit(d); entered() } }
+        /** The fourth dot is seen before the answer comes: working out the hash takes a moment. */
+        private fun entered() {
+            if (pad.typed.isNotEmpty()) note = ""
+            if (!pad.full) return
+            busy = true
+            postDelayed({
+                busy = false; val no = if (this in over) take(pad.typed) else null; pad.clear()
+                if (no == null) over.remove(this) else note = no
+                invalidate()
+            }, 120)
+        }
+        override fun draw(c: Canvas, on: Boolean) {
+            val left = waits(); if (left > 0) postInvalidateDelayed(500)
+            fun middle(s: String, y: Float) { val w = minOf(text.measureText(s), WIDE - 2 * SIDE); say(c, s, (WIDE - w) / 2, y, w + 1) }
+            size(46f, WHITE, true); middle(title, 210f)
+            for (i in 0 until Pad.LONG) { fill.color = if (i < pad.typed.length) WHITE else CARD; c.drawCircle(WIDE / 2 + (i - 1.5f) * 70, 290f, 16f, fill) }
+            size(32f, AMBER); middle(if (left > 0) Said.say("tv.pin_wait", "$left") else note, 370f)
+            Pad.KEYS.forEachIndexed { i, k ->
+                val x = WIDE / 2 - 230 + i % 3 * 160; val y = 430f + i / 3 * 130; val here = left == 0 && i == pad.at
+                fill.color = if (here) WHITE else CARD; c.drawRoundRect(x, y, x + 140, y + 110, 18f, 18f, fill)
+                size(44f, if (here) GROUND else if (left > 0) MUTED else WHITE, true); val s = if (i == Pad.BACK) "⌫" else "$k"; c.drawText(s, x + 70 - text.measureText(s) / 2, y + 71, text)
+            }
+        }
+    }
     private class Found(val next: Int, val seasons: IntArray, val season: Int, val episodes: IntArray, val going: Boolean, val group: String)
 
     companion object {
         const val WIDE = 1920f; const val HIGH = 1080f; const val SIDE = 96f; const val TOP = 140f; const val LEFT = 560f; const val GAP = 28f
+        // The guide: where the names end and the time begins and ends, the first row, and a second of time.
+        const val NAMES = 450f; const val EDGE = WIDE - SIDE + 24; const val ROWS = 290f; const val ROW = 82f; const val PX = (EDGE - NAMES) / Hours.SPAN
+        const val DIM = 0xFF15272F.toInt(); const val LIT = 0xFF2B4957.toInt()
         const val GROUND = 0xFF0F1E27.toInt(); const val CARD = 0xFF1C303B.toInt(); const val MUTED = 0xFFA9BCC4.toInt(); const val AMBER = 0xFFFFB547.toInt(); const val WHITE = 0xFFFFFFFF.toInt()
     }
 }

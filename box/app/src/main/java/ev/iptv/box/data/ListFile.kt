@@ -3,12 +3,16 @@ package ev.iptv.box.data
 import ev.iptv.box.list.Judge
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 
 /**
  * The house's list as the provider gave it. A new one takes the place of the old one only when it is whole.
@@ -38,18 +42,23 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         dir.listFiles()?.forEach { if (it.name.endsWith(".m3u") && it != file(meta)) it.delete() }
     }
 
-    /** [announced] is the length the sender gave, or -1. */
+    /** [announced] is the length the sender gave, or -1. A list packed with gzip is kept unpacked; [sha] is that of the unpacked one. */
     fun take(input: InputStream, announced: Long, sha: String?): Outcome {
         // Only one at a time arrives. Whoever wants the old list meanwhile is not held up.
         if (!arriving.compareAndSet(false, true)) return Outcome.BUSY
+        var packed = false
         try {
             discard()
             if (announced > roof) return Outcome.TOO_BIG
             Judge().use { judge ->
-                val copy = FileOutputStream(new).use { out -> Copy(input, out).also { judge.read(it); out.fd.sync() } }
-                val (count, verdict) = judge.end(meta.count, announced >= 0)
+                val wire = Wire(input); val head = ByteArray(2); val from = PushbackInputStream(wire, 2)
+                var n = 0; while (n < 2) { val more = from.read(head, n, 2 - n); if (more <= 0) break; n += more }
+                packed = n == 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte(); from.unread(head, 0, n)
+                val copy = FileOutputStream(new).use { out -> Copy(if (packed) GZIPInputStream(from, 64 * 1024) else from, out).also { judge.read(it); out.fd.sync() } }
+                if (packed) { val b = ByteArray(4096); while (wire.size <= roof && from.read(b) > 0) {} } // what lies behind the packed list belongs to the length
+                val (count, verdict) = judge.end(meta.count, announced >= 0 || packed) // gzip knows its own end
                 val m = Meta(meta.version + 1, copy.size, copy.sum.digest().joinToString("") { "%02x".format(it) }, count)
-                if (announced >= 0 && m.size != announced || sha != null && sha != m.sha) return Outcome.CUT
+                if (announced >= 0 && wire.size != announced || sha != null && sha != m.sha) return Outcome.CUT
                 return when (verdict) {
                     Judge.Verdict.EMPTY -> Outcome.EMPTY
                     Judge.Verdict.NOT_A_LIST -> Outcome.NOT_A_LIST
@@ -58,12 +67,23 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
                 }
             }
         } catch (_: TooBig) { return Outcome.TOO_BIG
+        } catch (_: ZipException) { return Outcome.CUT
+        } catch (_: EOFException) { return if (packed) Outcome.CUT else Outcome.IO
         } catch (_: IOException) { return Outcome.IO
         } catch (_: IllegalStateException) { return Outcome.IO // the core gave up
         } finally { new.delete(); arriving.set(false) }
     }
 
     private class TooBig : IOException()
+    /** Counts what came from the sender. */
+    private class Wire(private val from: InputStream) : InputStream() {
+        var size = 0L; private set
+        private var ended = false
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 255 }
+        override fun read(b: ByteArray, at: Int, most: Int): Int { val n = from.read(b, at, most); if (n > 0) size += n else if (n < 0) ended = true; return n }
+        /** Without it a packed list in several pieces could be taken for whole after the first of them. */
+        override fun available() = if (ended) 0 else 1
+    }
     /** Writes to [out] whatever is read from it. */
     private inner class Copy(private val from: InputStream, private val out: FileOutputStream) : InputStream() {
         val sum: MessageDigest = MessageDigest.getInstance("SHA-256"); var size = 0L; private set

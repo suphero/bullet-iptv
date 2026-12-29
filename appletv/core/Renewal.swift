@@ -8,8 +8,7 @@ final class Renewal {
     private let kept: Kept, vault: Kept, now: () -> Int64, playing: () -> Bool, missing: () -> Bool
     /// `good`: whether an address can be used. `own`: addresses that go before the kept one. `wait`: something else has to be fetched first.
     private let name: String, good: (String) -> Bool, own: () -> String, wait: () -> Bool
-    /// What was stopped for a stream is fetched as soon as that is over; otherwise after the usual hour.
-    private let insist: Bool
+    /// Stopped for a stream: due again after the usual hour, or channel after channel would fetch it anew.
     private var halted = false
     /// Fetches, then says why it did not work, or nil. Returns what stops it.
     private let fetch: (String, @escaping (String?) -> Void) -> () -> Void
@@ -17,9 +16,9 @@ final class Renewal {
     var onChange: () -> Void = {}
 
     init(_ kept: Kept, vault: Kept, name: String = "", now: @escaping () -> Int64, playing: @escaping () -> Bool, missing: @escaping () -> Bool,
-         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, insist: Bool = true, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
+         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
         self.kept = kept; self.vault = vault; self.now = now; self.playing = playing; self.missing = missing; self.fetch = fetch
-        self.name = name; self.good = good; self.own = own; self.wait = wait; self.insist = insist
+        self.name = name; self.good = good; self.own = own; self.wait = wait
         url = vault.read(name + "address")
         if let o = try? JSONDecoder().decode(State.self, from: Data(kept.read(name + "renewal").utf8)) { s = o }
     }
@@ -41,7 +40,7 @@ final class Renewal {
     func each(_ hours: Int) { s.every = hours; save(); beat() }
     func forget() { url = ""; vault.write(name + "address", ""); s.why = ""; wanted = false; stop?(); save() }
     /// False while something plays: the subscription may have one connection only.
-    func refresh() -> Bool { if playing() { return false }; if busy && !insist { return true }; wanted = true; beat(); return true }
+    func refresh() -> Bool { if playing() { return false }; if busy { return true }; wanted = true; beat(); return true }
 
     /// Every few minutes, and whenever playing began or ended.
     func beat() {
@@ -64,8 +63,7 @@ final class Renewal {
     private func ended(_ why: String?, _ asked: String) {
         if asked != target { wanted = hasUrl } // another address was given meanwhile
         else if why == nil { s.last = now(); s.why = "" }
-        else if why == "stopped" && !insist { halted = true }
-        else if insist && (why == "stopped" || playing()) { wanted = true } // for the picture's sake
+        else if why == "stopped" { halted = true }
         else { s.why = why! }
         save(); if wanted { beat() }
     }

@@ -52,7 +52,7 @@ class Download(private val take: (InputStream, Long) -> String?) {
 
         private fun why(c: HttpURLConnection): String? {
             val why = take(Watched(c.inputStream), c.contentLengthLong)
-            return if (stopped && why == "io") "stopped" else why
+            return if (stopped && (why == "io" || why == "cut")) "stopped" else why
         }
     }
 }

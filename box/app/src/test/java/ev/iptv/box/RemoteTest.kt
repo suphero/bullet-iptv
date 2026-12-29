@@ -35,10 +35,12 @@ class RemoteTest {
     private val shelf = object : Shelf { override fun load() = emptyList<Entry>(); override fun put(e: Entry) {} }
     private val positions = Positions(shelf) { t }
     private val shared = Shared(object : Store { override fun read() = ""; override fun write(text: String) {} })
-    private val r = Remote(fake, loud, phones, positions, shared, cast = { sent += it }, drop = { dropped += it }, front = { fake.did += "front" },
+    private val r = Remote(fake, loud, phones, positions, shared, cast = { sent += it }, drop = { dropped += it }, front = { fake.did += "front" }, able = { able },
         later = { ms, f -> val e = (t + ms) to f; timers += e; { timers -= e } })
     init { fake.changed = r::changed }
 
+    /** Whether the app is in front, or can come there. */
+    private var able = true
     private fun pass(ms: Long) { val end = t + ms; while (true) { val e = timers.filter { it.first <= end }.minByOrNull { it.first } ?: break; timers -= e; t = e.first; e.second() }; t = end }
     private fun say(text: String): JSONObject? { var a: JSONObject? = null; r.handle(Phone(me, "iPhone"), JSONObject(text).put("n", 7)) { a = it }; return a }
     private fun item(k: String, live: Boolean = false) = JSONObject().put("key", k).put("title", "T$k").put("sub", "S1").put("url", "http://secret.example/$k").put("live", live)
@@ -56,6 +58,14 @@ class RemoteTest {
         play("a"); assertEquals("bad", why(say("""{"t":"seek"}"""))); assertEquals("bad", why(say("""{"t":"seek","pos":"x"}"""))); assertEquals("bad", why(say("""{"t":"volume","level":900}""")))
     }
     @Test fun playComesToTheFrontAndAnswers() { ok(play("a")); assertEquals(listOf("front", "play a 0"), fake.did) }
+    /** From Android 10 on: sound over another app helps nobody. */
+    @Test fun whatCannotBeSeenIsNotOpened() {
+        able = false; assertEquals("behind", why(play("a", "b"))); assertEquals(emptyList<String>(), fake.did); assertFalse(r.busy)
+        sent.last().run { assertEquals("state", getString("t")); assertEquals("failed", getString("phase")); assertEquals("behind", getString("why")); assertEquals("a", getString("key")); assertEquals("Ta", getString("title")) }
+        able = true; ok(play("a", "b")); r.covered(); fake.did.clear(); able = false
+        for (c in listOf("resume", "next")) assertEquals(c, "behind", why(say("""{"t":"$c"}"""))); assertEquals(emptyList<String>(), fake.did)
+    }
+    @Test fun onlyFromAndroid10OnTheAppStaysBehind() { assertTrue(Awake.able(28, false)); assertTrue(Awake.able(29, true)); assertFalse(Awake.able(29, false)); assertFalse(Awake.able(36, false)) }
     @Test fun commandsWithoutAnythingPlayingSaySo() { for (c in listOf("pause", "resume", "next", "prev")) assertEquals(c, "idle", why(say("""{"t":"$c"}"""))) }
     @Test fun aChannelCannotBeWound() { play("a", live = true); assertEquals("live", why(say("""{"t":"seek","pos":5}"""))); assertEquals("live", why(say("""{"t":"skip","delta":5}"""))) }
     @Test fun skippingCountsFromHere() { play("a", from = 100_000); ok(say("""{"t":"skip","delta":-10000}""")); assertTrue("seek 90000" in fake.did) }

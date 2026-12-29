@@ -2,10 +2,14 @@ package ev.iptv.box
 
 import android.app.Activity
 import android.os.Bundle
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.TextView
 import ev.iptv.box.play.Item
 import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Status
@@ -16,6 +20,7 @@ import ev.iptv.box.ui.Film
 import ev.iptv.box.ui.IdleView
 import ev.iptv.box.ui.Menu
 import ev.iptv.box.ui.PlayerView
+import ev.iptv.box.ui.Stage
 import ev.iptv.box.ui.Words
 
 class MainActivity : Activity() {
@@ -32,7 +37,7 @@ class MainActivity : Activity() {
         BoxService.start(this)
         idle = IdleView(this, { BoxService.now?.trouble == true }, { BoxService.now?.fresh() != false }) { BoxService.now?.invite() }
         player = PlayerView(this)
-        root = FrameLayout(this).apply { addView(player); addView(idle) }
+        root = FrameLayout(this).apply { addView(player); addView(idle); addView(digits) }
         setContentView(root)
         player.visibility = View.INVISIBLE
     }
@@ -133,8 +138,38 @@ class MainActivity : Activity() {
     private fun close() { fill = null; player.panel.menu = null; player.removeCallbacks(tired) }
     private fun stay() { player.removeCallbacks(tired); player.postDelayed(tired, 15_000) }
 
+    /** The number of a channel while its digits are pressed, over all pages. */
+    private val digits by lazy { TextView(this).apply {
+        val u = resources.displayMetrics.heightPixels / 1080f; fun px(n: Int) = (n * u).toInt()
+        setTextColor(Stage.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_PX, 56 * u); setPadding(px(40), px(16), px(40), px(16)); visibility = View.GONE
+        background = GradientDrawable().apply { setColor(0xE6101418.toInt()); cornerRadius = 20 * u }
+        layoutParams = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = px(60); marginEnd = px(96) }
+    } }
+    private fun number(s: String?) { digits.removeCallbacks(fade); digits.text = s ?: ""; digits.visibility = if (s == null) View.GONE else View.VISIBLE }
+    private val fade = Runnable { number(null) }
+    private val dial = Dial(::number, ::tune) { ms, f -> val x = Runnable(f); root.postDelayed(x, ms); { root.removeCallbacks(x) } }
+    private fun tune(n: Int) {
+        val b = browser ?: return
+        BoxService.now?.book?.ask({ k -> k.ask(Ask.NUMBERED, n).firstOrNull()?.let { it to k.text(Text.KEY, it) } }) { found ->
+            if (found == null) { number(Said.say("tv.no_number", "$n")); digits.postDelayed(fade, 2000) }
+            else if (found.second == hands.status().item?.key) player.bar.poke() else b.play(found.first, false)
+        }
+    }
+    /** A digit goes to the PIN that is asked for, or is part of a channel's number. Without numbers in the list nothing happens, and a film is not left for one. */
+    private fun digit(d: Int) {
+        if (!playing && browser?.digit(d) == true) return
+        if (!playing || hands.status().item?.live == true) BoxService.now?.book?.numbered { if (it) dial.digit(d) }
+    }
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val k = KEYS[e.keyCode]
+        val d = when (e.keyCode) { in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> e.keyCode - KeyEvent.KEYCODE_0; in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> e.keyCode - KeyEvent.KEYCODE_NUMPAD_0; else -> -1 }
+        if (d >= 0 && browser != null && (playing || !resting && browser?.writing != true)) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && player.panel.menu == null) digit(d)
+            if (!playing) { idle.removeCallbacks(tire); idle.postDelayed(tire, 5 * 60_000) }
+            return true
+        }
+        if (k != null && e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && dial.press(k)) return true
         if (!playing) {
             val b = browser ?: return super.dispatchKeyEvent(e)
             if (resting) {

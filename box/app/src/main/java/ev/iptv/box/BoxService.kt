@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -24,6 +25,7 @@ import ev.iptv.box.data.GuideFile
 import ev.iptv.box.data.ListDesk
 import ev.iptv.box.data.ListFile
 import ev.iptv.box.data.ListTransfer
+import ev.iptv.box.data.Lock
 import ev.iptv.box.data.Renewal
 import ev.iptv.box.data.Shared
 import ev.iptv.box.data.Vault
@@ -86,7 +88,7 @@ class BoxService : Service() {
     private val desk: ListDesk by lazy { ListDesk(list, renewal) { server?.broadcast(it); MainActivity.shown?.let { a -> readList(); a.settled() } } }
     private lateinit var shared: Shared
     private lateinit var positions: Positions
-    private val setup by lazy { Setup(this, remote, renewal, guide, list, phones, book) }
+    private val setup by lazy { Setup(this, remote, renewal, guide, list, phones, book, Lock(kept("pin.json"), System::currentTimeMillis)) }
     fun setup() = setup
     /** No list and nobody paired: as it came. */
     fun fresh() = !list.there && phones.all().isEmpty()
@@ -141,7 +143,7 @@ class BoxService : Service() {
         player.last = prefs.getString("audio", null)?.let { Last(it, prefs.getString("sub", null)) }
         player.onPick = { prefs.edit().putString("audio", it.audio).putString("sub", it.sub).apply() }
         remote = Remote(player, Volume(this, player::gain), phones, positions, shared, ::answer,
-            cast = { server?.broadcast(it) }, drop = { pairing.withdraw(); server?.drop(it) }, front = { if (MainActivity.shown == null) Awake.toFront(this) },
+            cast = { server?.broadcast(it) }, drop = { pairing.withdraw(); server?.drop(it) }, front = { if (MainActivity.shown == null) Awake.toFront(this) }, able = { Awake.able(Build.VERSION.SDK_INT, MainActivity.shown != null) },
             later = { ms, f -> val r = Runnable(f); main.postDelayed(r, ms); { main.removeCallbacks(r) } })
         player.onChange = remote::changed
         remote.onState = { s, next, left -> MainActivity.shown?.show(s, next, left); beat() }

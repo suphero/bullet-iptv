@@ -6,12 +6,16 @@ enum Kind: UInt32 { case live, film, show }
 struct Card {
     let rec: UInt32, kind: Kind, group: UInt32, title: String, own: String, url: Range<UInt64>, logo: Range<UInt64>
     let season: Int, number: Int?, episodes, year, pos, dur: Int, done, mine: Bool
+    /// The channel's number, 0 without one.
+    let channel: Int
+    /// Its name in a row, a channel's number before it.
+    var label: String { channel > 0 ? "\(channel)  \(title)" : title }
     var begun: Bool { kind != .live && pos >= 60 && dur > 0 && !done }
 }
 
-/// What a channel shows, in Unix seconds. Without a programme at the moment `title` is empty; without a next one `next` is.
+/// What a channel shows, in Unix seconds, and what the present one is about. Without a programme at the moment `title` is empty; without a next one `next` is.
 struct OnAir {
-    let title: String, from, to: Int64, next: String, nextFrom: Int64
+    let title: String, from, to: Int64, next: String, nextFrom: Int64; var about = ""
     /// Whether something else is on by now.
     func over(_ now: Int64) -> Bool { now >= (to > 0 ? to : nextFrom) }
 }
@@ -62,9 +66,18 @@ final class Core {
     /// What the channel with this key shows; nil when the guide does not know.
     func onAir(_ key: String, _ now: Int64) -> OnAir? {
         let a = ask(.on, 0, UInt32(now), key).map(Int64.init); guard a.count >= 4, a[1] > 0 || a[2] > 0 else { return nil }
-        return OnAir(title: text(.on), from: a[0], to: a[1], next: text(.next), nextFrom: a[2])
+        return OnAir(title: text(.on), from: a[0], to: a[1], next: text(.next), nextFrom: a[2], about: text(.aboutIt).trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// The programmes of a channel between two moments.
+    func day(_ rec: UInt32, _ from: Int64, _ to: Int64) -> [Slot] {
+        let a = ask(.between, rec, UInt32(from), "\(to)"); if a.isEmpty { return [] }
+        let said = text(.day).split(separator: "\n", omittingEmptySubsequences: false)
+        return (0..<a.count / 2).map { i in
+            let p = i < said.count ? said[i].split(separator: "\t", maxSplits: 1, omittingEmptySubsequences: false) : []
+            return Slot(from: Int64(a[2 * i]), to: Int64(a[2 * i + 1]), title: p.first.map(String.init) ?? "", about: p.count > 1 ? p[1].trimmingCharacters(in: .whitespaces) : "")
+        }
+    }
     func ask(_ what: Ask, _ a: UInt32 = 0, _ b: UInt32 = 0, _ text: String = "") -> [UInt32] {
         var t = text
         return t.withUTF8 { s in
@@ -82,7 +95,7 @@ final class Core {
         let a = ask(.about, rec); guard a.count >= 14, let kind = Kind(rawValue: a[0]) else { return nil }
         func range(_ i: Int) -> Range<UInt64> { UInt64(a[i])..<UInt64(a[i]) + UInt64(a[i + 1]) }
         return Card(rec: rec, kind: kind, group: a[1], title: text(.title, rec), own: kind == .show ? text(.episode, rec) : "", url: range(2), logo: range(4),
-                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1)
+                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1, channel: a.count > 14 ? Int(a[14]) : 0)
     }
     /// What a player opens: the address, and behind a bar what its server wants to be told (core/extra.blood).
     func stream(_ c: Card) -> String? { address(c.url).map { let h = text(.headers, c.rec); return h.isEmpty ? $0 : $0 + "|" + h } }

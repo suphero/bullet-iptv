@@ -117,8 +117,8 @@ fun household(shared: JSONObject, places: List<Entry>, arrived: List<String>): S
     .put("fav", shared.getJSONArray("fav")).put("recent", shared.getJSONArray("recent")).put("hidden", shared.getJSONArray("hidden")).put("arrived", JSONArray(arrived))
     .put("places", JSONArray(places.map { JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at) })).toString()
 
-/** What a channel shows, in Unix seconds. Without a programme at the moment [title] is empty; without a next one [next] is. */
-class OnAir(val title: String, val from: Long, val to: Long, val next: String, val nextFrom: Long) {
+/** What a channel shows, in Unix seconds, and what the present one is about. Without a programme at the moment [title] is empty; without a next one [next] is. */
+class OnAir(val title: String, val from: Long, val to: Long, val next: String, val nextFrom: Long, val about: String = "") {
     /** Whether something else is on by now. */
     fun over(nowS: Long) = nowS >= if (to > 0) to else nextFrom
 
@@ -126,18 +126,33 @@ class OnAir(val title: String, val from: Long, val to: Long, val next: String, v
         fun of(core: Core, key: String, nowS: Long): OnAir? {
             val a = core.ask(Ask.ON, 0, nowS.toInt(), key).map { it.toLong() and 0xFFFFFFFFL }
             if (a.size < 4 || a[1] == 0L && a[2] == 0L) return null
-            return OnAir(core.text(Text.ON), a[0], a[1], core.text(Text.NEXT), a[2])
+            return OnAir(core.text(Text.ON), a[0], a[1], core.text(Text.NEXT), a[2], core.text(Text.ABOUT_IT).trim())
         }
     }
 }
 
+/** One programme of a channel, in Unix seconds. Without a [title] nothing is known of that time. */
+class Slot(val from: Long, val to: Long, val title: String, val about: String)
+
+/** The programmes of the channel [rec] between two moments. */
+fun day(core: Core, rec: Int, fromS: Long, toS: Long): List<Slot> {
+    val a = core.ask(Ask.BETWEEN, rec, fromS.toInt(), "$toS"); if (a.isEmpty()) return emptyList()
+    val said = core.text(Text.DAY).split('\n'); fun at(i: Int) = a[i].toLong() and 0xFFFFFFFFL
+    return List(a.size / 2) { i -> val s = said.getOrElse(i) { "" }; Slot(at(2 * i), at(2 * i + 1), s.substringBefore('\t'), s.substringAfter('\t', "").trim()) }
+}
+
+/** Whether the list gives its channels numbers. Goes through all of them when it does not. */
+fun numbered(core: Core) = core.ask(Ask.ALL_GROUPS, LIVE).any { g -> core.ask(Ask.ITEMS, g).any { core.ask(Ask.ABOUT, it).getOrElse(14) { 0 } != 0 } }
+
 const val LIVE = 0; const val FILM = 1; const val SHOW = 2
 
-/** An entry as the screens show it. [own] is what an episode's name says besides its number; [number] is -1 without one; places are in seconds. */
+/** An entry as the screens show it. [own] is what an episode's name says besides its number; [number] is -1 without one, [channel] 0; places are in seconds. */
 class Card(
     val rec: Int, val kind: Int, val group: Int, val title: String, val own: String, val urlAt: Int, val urlLen: Int, val logoAt: Int, val logoLen: Int,
-    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean,
+    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean, val channel: Int = 0,
 ) {
+    /** Its name in a row, a channel's number before it. */
+    val label = if (channel > 0) "$channel  $title" else title
     val episode get() = if (number < 0) own.ifEmpty { title } else if (own.isEmpty()) Said.say("episode_n", "$number") else "$number. $own"
     /** The second line while it plays, in the words of the phones. */
     fun under(group: String) = if (kind != SHOW) group else if (season > 0) Said.say("season_and", "$season", episode) else episode
@@ -146,7 +161,7 @@ class Card(
         /** Null for a number that is not in the list. */
         fun of(core: Core, rec: Int): Card? {
             val a = core.ask(Ask.ABOUT, rec); if (a.size < 14) return null
-            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1)
+            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1, a.getOrElse(14) { 0 })
         }
     }
 }

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import zlib
 
 /// The list as the provider gave it. A new one takes the place of the old one only when it is whole. The file may vanish:
 /// tvOS clears an app's folder when it needs room. The list holds the subscription: nothing of it is ever logged.
@@ -23,9 +24,14 @@ final class ListFile {
     var asked: Int? { next?.count }
 
     /// Judges a file and uses it when it is good; the file is gone afterwards. `announced` is the length its sender gave, or -1.
+    /// A list packed with gzip is kept unpacked.
     /// Reading a long list takes a while and may be done on any thread; `home` runs what looks at the list in use or changes it where its readers are.
     func take(_ f: URL, announced: Int64, home: (() -> Outcome) -> Outcome = { $0() }) -> Outcome {
-        defer { try? FileManager.default.removeItem(at: f) }
+        let open = f.appendingPathExtension("open"), packed = Self.packed(f), all = Self.size(f)
+        defer { for x in [f, open] { try? FileManager.default.removeItem(at: x) } }
+        if packed, announced >= 0, all != announced { return home { discard(); return .cut } }
+        if packed, let bad = Self.unpack(f, to: open) { return home { discard(); return bad } }
+        let f = packed ? open : f, announced = packed ? Self.size(f) ?? -1 : announced // gzip knows its own end
         var before = 0; _ = home { before = count; return .same }
         let (bad, ask, found, size, sha) = Self.judge(f, announced, before)
         return home {
@@ -39,6 +45,21 @@ final class ListFile {
             }
             return use(f, m) ? .taken : .io
         }
+    }
+    private static func packed(_ f: URL) -> Bool { (try? FileHandle(forReadingFrom: f).read(upToCount: 2)) == Data([0x1f, 0x8b]) }
+    /// nil when all of it is there.
+    private static func unpack(_ f: URL, to: URL) -> Outcome? {
+        guard FileManager.default.createFile(atPath: to.path, contents: nil), let out = try? FileHandle(forWritingTo: to), let g = gzopen(f.path, "rb") else { return .io }
+        gzbuffer(g, 128 << 10); defer { try? out.close() }
+        var part = [UInt8](repeating: 0, count: 1 << 20), sum: Int64 = 0, bad: Outcome?
+        while bad == nil {
+            let n = Int(gzread(g, &part, UInt32(part.count)))
+            if n < 0 { var why: Int32 = 0; gzerror(g, &why); bad = why == Z_ERRNO ? .io : .cut }
+            if n <= 0 { break }
+            sum += Int64(n)
+            if sum > roof { bad = .tooBig } else if (try? out.write(contentsOf: part[..<n])) == nil { bad = .io }
+        }
+        return gzclose_r(g) == Z_OK || bad != nil ? bad : .cut // zlib says only here that the file stops too early
     }
     /// Why the file cannot be a list, or whether a person has to be asked first, and its entries, length and sum. The rules are the core's.
     private static func judge(_ f: URL, _ announced: Int64, _ before: Int) -> (bad: Outcome?, ask: Bool, count: Int, size: Int64, sha: String) {

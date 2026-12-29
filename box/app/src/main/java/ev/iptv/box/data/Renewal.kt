@@ -18,8 +18,6 @@ class Renewal(
     private val own: () -> String = { "" },
     /** Something else has to be fetched first. */
     private val wait: () -> Boolean = { false },
-    /** What was stopped for a stream is fetched as soon as that is over; otherwise after the usual hour. */
-    private val insist: Boolean = true,
     private val changed: () -> Unit,
 ) {
     var every = 24; private set
@@ -30,7 +28,7 @@ class Renewal(
     private var of = 0 // which of the addresses in [own] were fetched last, not to be told from it
     private var stop: (() -> Unit)? = null
     private var now = false // wanted at once, as soon as nothing plays
-    private var halted = false
+    private var halted = false // stopped for a stream: due again after the usual hour, or channel after channel would fetch it anew
     val busy get() = stop != null
     private var url = ""
     /** Asked again while it is empty: right after boot the safe may not open yet. */
@@ -57,7 +55,7 @@ class Renewal(
     fun refresh(): String? {
         if (!hasUrl) return "no_url"
         if (playing()) return "playing"
-        if (busy && !insist) return null
+        if (busy) return null
         now = true; beat()
         return null
     }
@@ -76,8 +74,7 @@ class Renewal(
 
     private fun end(reason: String?) {
         if (reason == null) { last = clock(); why = "" }
-        else if (!insist && reason == "stopped") halted = true
-        else if (insist && playing()) now = true // it was stopped for the picture's sake
+        else if (reason == "stopped") halted = true
         else why = reason
         save()
         if (now) beat() // another address was given meanwhile

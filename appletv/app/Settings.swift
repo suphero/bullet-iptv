@@ -40,6 +40,8 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         Home.one.book.ask({ k in (0..<3).map { kind in k.ask(.allGroups, UInt32(kind)).map { (k.text(.group, $0), k.ask(.group, $0)[2] == 1) } } }) { [weak self] in self?.groups = $0.map { $0.map { (name: $0.0, hidden: $0.1) } }; self?.again() }
     }
     override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); refresh(false) }
+    /// The PIN counts for the page it was entered on or that it opened, until that is left.
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); if !head.isEmpty, presentedViewController == nil { Home.one.gate.close() } }
     /// Rows change in place, so that the focus stays where it is.
     func again() {
         let old = rows.count; rows = make(self)
@@ -58,6 +60,9 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             let hidden = groups[kind].filter(\.hidden).count
             all.append(Row(name: Said.say(k), value: Said.say("shown_hidden", "\(groups[kind].count - hidden)", "\(hidden)")) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
         }
+        all.append(Row(name: Said.say("tv.pin"), value: Said.say(h.gate.on ? "tv.pin_on" : "tv.pin_off")) { [unowned self] in
+            if h.gate.on { h.gate.through { h.afterPin { self.go(Said.say("tv.pin")) { $0.pinRows() } } } } else { h.gate.choose { [weak self] in self?.again() } }
+        })
         all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
         if !h.ofList.isEmpty { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_from_list"))) }
         else if !h.guide.hasUrl { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }) }
@@ -74,8 +79,14 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
     }
     private func toggles(_ kind: Int) -> [Row] {
         let g = groups[kind], any = g.contains { !$0.hidden }
-        func set(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
+        func put(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
+        func set(_ names: Set<String>, _ hide: Bool) { if hide { put(names, true) } else { Home.one.gate.through { put(names, false) } } }
         return g.isEmpty ? [] : [Row(name: Said.say(any ? "hide_all" : "show_all")) { set(Set(g.map(\.name)), any) }] + g.map { x in Row(name: x.name, on: !x.hidden) { set([x.name], !x.hidden) } }
+    }
+    private func pinRows() -> [Row] {
+        let g = Home.one.gate
+        func leave() { navigationController?.popViewController(animated: true) }
+        return [Row(name: Said.say("tv.pin_change")) { if g.passed { g.choose {} } else { leave() } }, Row(name: Said.say("tv.pin_remove")) { _ = g.remove(); leave() }]
     }
     private func guideRows() -> [Row] {
         let h = Home.one; guard h.guide.hasUrl else { return [Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }] }

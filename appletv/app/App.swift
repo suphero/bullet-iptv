@@ -1,3 +1,4 @@
+import TVUIKit
 import UIKit
 
 /// Everything there is, joined together. On the main thread.
@@ -9,6 +10,8 @@ final class Home {
     /// The addresses that the list names itself; entered ones are not used then.
     private(set) var ofList = ""
     private let fetch: Fetch
+    /// Showing hidden groups again, and the PIN itself.
+    private(set) lazy var gate = Gate(Lock(Defaults(), now: clock), say: { Said.say($0) }) { [unowned self] in askPin($0, $1, $2, $3) }
     private(set) var size = UserDefaults.standard.object(forKey: "size") as? Int ?? 1
     /// Pages that show the list or what is remembered.
     var pages: [Weak] = []
@@ -24,7 +27,7 @@ final class Home {
         let guides = GuideFetch(guideFile)
         guide = Renewal(Defaults(), vault: Vault(), name: "guide-", now: clock, playing: { [unowned self] in session.status.item != nil },
             missing: { [unowned self] in guideFile.current == nil && guide.last > 0 && guide.why.isEmpty }, // tvOS throws files away
-            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }, insist: false) { [unowned self] a, done in
+            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }) { [unowned self] a, done in
                 guides.start(a) { [unowned self] why in if why == nil { showGuide() }; done(why); renewal.beat() } }
         arrived = { [unowned self] o in if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } }
         player.news = session.heard
@@ -92,6 +95,26 @@ final class Home {
         a.addAction(UIAlertAction(title: Said.say("save"), style: .default) { [unowned a] _ in save(a.textFields?.first?.text ?? "") })
         a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); top.present(a, animated: true)
     }
+    /// The digits of a PIN. What is asked next while they are there comes in the same place.
+    private weak var pin: TVDigitEntryViewController?; private var asks = 0, then: (() -> Void)?
+    /// A page that opens while the digits are still going away would lose the focus to the tabs.
+    func afterPin(_ act: @escaping () -> Void) { if pin?.presentingViewController != nil { then = act } else { act() } }
+    private func askPin(_ title: String, _ note: String, _ waits: @escaping () -> Int, _ take: @escaping (String) -> String?) {
+        let old = pin.flatMap { $0.presentingViewController == nil || $0.isBeingDismissed ? nil : $0 }, v = old ?? TVDigitEntryViewController(); asks += 1; let mine = asks
+        v.numberOfDigits = 4; v.isSecureDigitEntry = true; v.titleText = title
+        func tell(_ t: String) {
+            guard mine == asks else { return }
+            let w = waits(); v.promptText = w > 0 ? Said.say("tv.pin_wait", "\(w)") : t
+            if w > 0, v.presentingViewController != nil { _ = after(1000) { [weak v] in if v != nil { tell("") } } }
+        }
+        v.entryCompletionHandler = { [weak self, weak v] typed in
+            guard let self, let v else { return }
+            let no = take(typed); if mine != asks { return }
+            if let no { v.clearEntry(animated: true); tell(no) } else { v.presentingViewController?.dismiss(animated: true) { let t = self.then; self.then = nil; t?() } }
+        }
+        if old == nil { pin = v; then = nil; v.modalPresentationStyle = .fullScreen; top.present(v, animated: true) { tell(note) } } else { v.clearEntry(animated: true) }
+        tell(note)
+    }
     func say(_ text: String) { let a = UIAlertController(title: text, message: nil, preferredStyle: .alert); a.addAction(UIAlertAction(title: Said.say("close"), style: .cancel)); top.present(a, animated: true) }
     /// A list that became much shorter may have been cut; a person decides.
     func askShorter() {
@@ -125,7 +148,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let w = UIWindow(windowScene: s); w.overrideUserInterfaceStyle = .dark; w.tintColor = Look.amber; w.backgroundColor = Look.ground; window = w
         w.rootViewController = Tabs(); w.makeKeyAndVisible(); Home.one.start()
     }
-    func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left() }
+    func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left(); Home.one.gate.close() }
     func sceneWillEnterForeground(_ s: UIScene) { Home.one.beat() }
 }
 

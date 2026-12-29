@@ -31,7 +31,7 @@ class PlayerView(context: Context) : FrameLayout(context) {
         panel.visibility = GONE
         subtitles.setStyle(CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT, CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null))
         subtitles.setApplyEmbeddedStyles(false)
-        bar.onShown = { subtitles.setBottomPaddingFraction(if (it) .24f else .07f) }
+        bar.onShown = { subtitles.setBottomPaddingFraction(maxOf(it, .07f)) }
         subtitles.setBottomPaddingFraction(.07f)
         size(1)
     }

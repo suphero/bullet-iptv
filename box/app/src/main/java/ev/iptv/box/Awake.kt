@@ -5,6 +5,9 @@ import android.content.Intent
 import android.os.PowerManager
 
 object Awake {
+    /** From Android 10 on no app may come over another one by itself. */
+    fun able(sdk: Int, inFront: Boolean) = inFront || sdk < 29
+
     /** Turns the screen on, also from the screen saver, and brings the app over whatever is open. */
     @Suppress("DEPRECATION") // the replacement only works for a screen that is already in front
     fun toFront(context: Context) {

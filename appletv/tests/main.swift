@@ -177,8 +177,10 @@ final class Box { var playing = false, missing = false }
 test("an address is fetched at once and again after a day") { let (r, n, c, _) = renewal()
     same(r.set("ftp://x", every: 24), false); same(r.set("  http://x/list?a=b|c ", every: 24), true); same(n.asked.count, 1); n.done!(nil)
     c.pass(23 * 3_600_000); r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
-test("nothing is fetched while something plays; it is made up for") { let (r, n, _, b) = renewal(); b.playing = true; _ = r.set("http://x", every: 24); same(n.asked.count, 0); b.playing = false; r.beat(); same(n.asked.count, 1)
-    b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 2) }
+test("nothing is fetched while something plays; a new address is right afterwards") { let (r, n, _, b) = renewal(); b.playing = true; _ = r.set("http://x", every: 24); same(n.asked.count, 0); b.playing = false; r.beat(); same(n.asked.count, 1)
+    b.playing = true; r.beat(); n.done!("stopped"); _ = r.set("http://y", every: 24); same(n.asked.count, 1); b.playing = false; r.beat(); same(n.asked, ["http://x", "http://y"]) }
+test("a list stopped for a stream waits the usual hour, unless a person asks") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 24); b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); same(r.why, "")
+    c.pass(3_600_000 - 1); r.beat(); same(n.asked.count, 1); c.pass(1); r.beat(); same(n.asked.count, 2); b.playing = true; r.beat(); n.done!("stopped"); b.playing = false; same(r.refresh(), true); same(n.asked.count, 3); same(r.refresh(), true); n.done!(nil); r.beat(); same(n.asked.count, 3) }
 test("a failure says why and is tried again after an hour") { let (r, n, c, _) = renewal(); _ = r.set("http://x", every: 24); n.done!("refused"); same(r.why, "refused"); r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
 test("a list that tvOS threw away is fetched again, also when it is refreshed only by hand") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 0); n.done!(nil); c.pass(100 * 3_600_000); r.beat(); same(n.asked.count, 1); b.missing = true; r.beat(); same(n.asked.count, 2) }
 test("a list that tvOS threw away right after it came is fetched at once; after a failure it waits an hour like any other") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 24); n.done!(nil)
@@ -241,7 +243,7 @@ test("of two addresses one may fail, and it is told") { let g = guideFile(), s =
 test("a stopped guide asks for nothing more") { let g = guideFile(), s = Shelf(); s.hold = true; var why: String?; let stop = fetching(g, s).start("a\nb") { why = $0 }; stop(); same(why, "stopped"); same(s.asked, ["a"]); same(g.current == nil, true) }
 
 func guiding(_ m: Memory = Memory(), _ v: Memory = Memory(), own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }) -> (Renewal, Net, Clock, Box) { let n = Net(), c = Clock(), b = Box()
-    return (Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: own, wait: wait, insist: false, fetch: n.fetch), n, c, b) }
+    return (Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: own, wait: wait, fetch: n.fetch), n, c, b) }
 test("the guide is fetched once a day, not within an hour of a failure, and not while something plays") { let (r, n, c, b) = guiding()
     same(r.set("http://a\nhttp://b", every: 24), true); same(n.asked, ["http://a\nhttp://b"]); n.done!(nil); c.pass(24 * 3_600_000 - 1); r.beat(); same(n.asked.count, 1); c.pass(1); r.beat(); same(n.asked.count, 2)
     n.done!("io"); r.beat(); same(n.asked.count, 2); c.pass(3_600_000); b.playing = true; r.beat(); same(n.asked.count, 2); b.playing = false; r.beat(); same(n.asked.count, 3) }
@@ -253,9 +255,54 @@ test("a guide stopped for the picture waits an hour, and is asked for once") { l
     b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); same(r.why, "")
     c.pass(3_600_000); r.beat(); same(n.asked.count, 2); b.playing = true; n.done!("io"); b.playing = false; r.beat(); same(n.asked.count, 2); same(r.why, "io") }
 test("a guide stopped for the picture waits an hour also when there is none yet") { let m = Memory(), v = Memory(); let c = Clock(), b = Box(); b.missing = true; let n = Net()
-    let r = Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { b.missing }, good: GuideFile.good, own: { "" }, wait: { false }, insist: false, fetch: n.fetch)
+    let r = Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { b.missing }, good: GuideFile.good, own: { "" }, wait: { false }, fetch: n.fetch)
     _ = r.set("http://a", every: 24); same(n.asked.count, 1); b.playing = true; r.beat(); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
 test("the guide waits for the list, and does not touch its address") { var busy = true; let m = Memory(), v = Memory(); let (l, _, _, _) = renewal(m, v); _ = l.set("http://list", every: 24); let (r, n, _, _) = guiding(m, v, wait: { busy })
     same(r.hasUrl, false); _ = r.set("http://a", every: 24); same(n.asked.count, 0); busy = false; r.beat(); same(n.asked.count, 1); r.forget(); let (l2, _, _, _) = renewal(m, v); same(l2.hasUrl, true) }
+
+// A list packed with gzip
+
+func size(_ f: URL) -> Int64 { Int64((try! Data(contentsOf: f)).count) }
+func cut(_ f: URL, _ n: Int) -> URL { let u = give(""); try! Data(contentsOf: f).prefix(n).write(to: u); return u }
+test("a packed list is kept unpacked") { let (f, _, _) = lists(); let s = m3u(3000), p = packed(give(s)); same(f.take(cut(p, .max), announced: size(p)), .taken); same(try String(contentsOf: f.current!, encoding: .utf8), s); same(f.count, 3000)
+    same(f.take(give(s), announced: Int64(s.utf8.count)), .same); same(f.take(cut(p, .max), announced: -1), .same) }
+test("a packed list that ends too early changes nothing") { let (f, _, d) = lists(); _ = f.take(give(m3u(10)), announced: -1); let p = packed(give(m3u(3000))), all = size(p)
+    for n in [12, 500, Int(all) - 9, Int(all) - 1] { for told in [Int64(n), all, -1] { same(f.take(cut(p, n), announced: told), .cut) } }
+    same(f.take(cut(p, .max), announced: all + 1), .cut); same(f.count, 10); same(try FileManager.default.contentsOfDirectory(atPath: d.path).count, 1) }
+test("a packed list may not grow past the roof") { let (f, _, _) = lists(); let u = give(""); let h = try FileHandle(forWritingTo: u); let mb = Data(count: 1 << 20); for _ in 0...100 { h.write(mb) }; try h.close(); let p = packed(u); same(f.take(p, announced: size(p)), .tooBig) }
+
+// The guide by time
+
+let eight: Int64 = 1_800_000_000 - 1_800_000_000 % 86_400 + 20 * 3600
+func slot(_ from: Int64, _ to: Int64, _ t: String = "") -> Slot { Slot(from: eight + from * 60, to: eight + to * 60, title: t) }
+/// 20:00 news 20:30 film 23:00 late 23:45; the second channel is unknown; the third has a hole; the fourth is not there yet.
+let evening = [[slot(0, 30, "news"), slot(30, 180, "film"), slot(180, 225, "late")], [], [slot(-20, 40, "a"), slot(60, 90, "b"), slot(90, 100, "c")]]
+func hours(_ min: Int64 = 10, n: Int = 4) -> Hours { let now = eight + min * 60, b = now - now % 1800; return Hours(n, now: now) { $0 < 3 ? Hours.tiled(evening[$0], b, b + Hours.ahead) : nil } }
+extension Hours { var on: String { cell().title }; var off: Int64 { (left - eight) / 60 }; func go(_ k: Keys.Key...) { for x in k { _ = press(x) } } }
+test("the guide begins at what is on now") { let h = hours(); same(h.on, "news"); same(h.live, true); same(h.off, 0); same(hours(29).off, 0); same(hours(31).off, 30) }
+test("right goes to the next programme and follows a long one first; left comes back to now") { let h = hours(); h.go(.right); same(h.on, "film"); same(h.live, false); h.go(.right); same(h.on, "film"); same(h.off, 60); h.go(.right); same(h.on, "late"); same(h.off, 120)
+    h.go(.left); same(h.on, "film"); same(h.off, 120); h.go(.left, .left); same(h.off, 0); same(h.on, "film"); same(h.press(.left), true); same(h.on, "news"); same(h.press(.left), false) }
+test("up and down stay in the column, and a hole can be stood on") { let h = hours(); h.go(.right, .down); same(h.on, ""); h.go(.down); same(h.on, "a"); h.go(.right); same(h.cell(), slot(40, 60)); h.go(.right); same(h.on, "b"); h.go(.up, .up); same(h.on, "film"); same(h.press(.up), false) }
+test("a channel nobody knows anything about can be played and leafed through") { let h = hours(); h.go(.down); same(h.live, true); for _ in 0..<100 { h.go(.right) }; same(h.left, h.end - Hours.span); for _ in 0..<100 { h.go(.left) }; same(h.off, 0); same(h.at, h.now) }
+test("the arrows never leave the window") { let h = hours(); var r: UInt64 = 1; let all: [Keys.Key] = [.up, .down, .left, .right]; var bad = 0
+    for i in 0..<20_000 { r = r &* 6364136223846793005 &+ 1442695040888963407; h.go(all[Int(r >> 62)]); if i % 2000 == 0 { h.tick(h.now + 60) }; let c = h.cell(); if !(h.left..<h.left + Hours.span ~= h.at) || h.at < h.now || !(c.from..<c.to ~= h.at) { bad += 1 } }; same(bad, 0) }
+test("time goes on while the guide is open") { let h = hours(); h.tick(eight + 31 * 60); same(h.on, "film"); same(h.off, 30); same(h.press(.left), false); same(hours(n: 0).press(.down), false) }
+test("a day has no holes and no overlaps") { func of(_ a: Slot...) -> [Slot] { Hours.tiled(a, eight, eight + 6000) }
+    same(of(), [slot(0, 100)]); same(of(slot(-5, 10, "a")), [slot(-5, 10, "a"), slot(10, 100)]); same(of(slot(5, 10, "a"), slot(8, 20, "b")), [slot(0, 5), slot(5, 10, "a"), slot(10, 20, "b"), slot(20, 100)]); same(of(slot(0, 50, "a"), slot(10, 20, "x"), slot(50, 120, "b")), [slot(0, 50, "a"), slot(50, 120, "b")]) }
+test("the core tells a channel's day, what is on is about, and its number") { let c = Core(), g = guideFile(); _ = c.read(give("#EXTM3U\n#EXTINF:-1 tvg-id=\"a\" tvg-chno=\"7\" group-title=\"TR\",A\nhttp://h/1\n#EXTINF:-1 group-title=\"TR\",B\nhttp://h/2\n"), house: "{}")
+    let x = xmltv("a", onAt).replacingOccurrences(of: "<title>Haber</title>", with: "<title>Haber</title><desc>Neler\noldu</desc>"); same(g.take([give(x)], now: onAt), nil); same(c.guide(g.current!), true)
+    same(c.onAir(c.text(.key, 0), onAt)?.about, "Neler oldu"); same(c.day(0, onAt, onAt + Hours.ahead).map(\.title), ["Haber", "Dizi"]); same(c.day(0, onAt, onAt + Hours.ahead)[0], Slot(from: onAt - 600, to: onAt + 600, title: "Haber", about: "Neler oldu")); same(c.day(1, onAt, onAt + Hours.ahead), [])
+    same(c.card(0)?.label, "7  A"); same(c.card(1)?.label, "B") }
+
+// The PIN
+
+func locked(_ m: Memory, _ c: Clock) -> Lock { Lock(m, now: { c.now }) }
+test("the PIN opens, also after a restart, and is not kept as it is") { let m = Memory(), c = Clock(), l = locked(m, c); same(l.on, false); l.set("4071"); same(m.read("pin").contains("4071"), false); let one = m.read("pin"); for x in [l, locked(m, c)] { same(x.on, true); same(x.open("4071"), true); same(x.open("4072"), false); same(x.open(""), false) }; l.set("4071"); same(m.read("pin") == one, false) }
+test("five wrong tries cost a minute, also across a restart") { let m = Memory(), c = Clock(); locked(m, c).set("4071"); for _ in 0..<4 { _ = locked(m, c).open("0") }; same(locked(m, c).waits(), 0); _ = locked(m, c).open("0"); same(locked(m, c).waits(), 60); same(locked(m, c).open("4071"), false)
+    c.pass(59_001); same(locked(m, c).waits(), 1); c.pass(999); same(locked(m, c).open("4071"), true); for _ in 0..<5 { _ = locked(m, c).open("0") }; c.now = 5_000; same(locked(m, c).waits(), 60); c.pass(60_000); same(locked(m, c).open("4071"), true) }
+test("the PIN is asked for once for each page, and guards itself") { let m = Memory(), c = Clock(), l = locked(m, c); var asked: [(String) -> String?] = [], done = 0; let g = Gate(l, say: { $0 }) { _, _, _, take in asked.append(take) }
+    g.through { done += 1 }; same(done, 1); g.choose { done += 1 }; same(asked.removeFirst()("4071"), nil); same(asked.removeFirst()("4072"), nil); same(l.on, false); same(asked.removeFirst()("4071"), nil); same(asked.removeFirst()("4071"), nil); same(l.on, true); same(done, 2)
+    same(g.remove(), false); g.choose {}; same(asked.isEmpty, true); g.through { done += 1 }; same(asked[0]("1111"), "tv.pin_wrong"); same(done, 2); same(asked.removeFirst()("4071"), nil); same(done, 3); g.through { done += 1 }; same(done, 4); g.close(); g.through { done += 1 }; same(done, 4)
+    same(asked.removeFirst()("4071"), nil); same(g.remove(), true); same(l.on, false) }
 
 print("\(ran) tests, \(failed) failures"); exit(failed == 0 ? 0 : 1)

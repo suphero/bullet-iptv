@@ -23,10 +23,15 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
     var onNews: (List<String>) -> Unit = {}
     /** The guide addresses that a list names itself; they may hold the subscription. */
     var onGuides: (List<String>) -> Unit = {}
+    /** There is a programme guide to show. */
+    var guided = false; private set
+    /** Whether the list has channel numbers; null until somebody wanted to know. */
+    private var numbered: Boolean? = null
     private var turn = 0
     // Only on the own thread.
     private var core: Core? = null
     private var guide: File? = null
+    private var shown = false
     private var file: RandomAccessFile? = null
 
     private val tiles = object : LinkedHashMap<Int, Tile>(256, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Int, Tile>) = size > 4000 }
@@ -48,8 +53,9 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
                 Log.i("BOX", "list ready in ${(System.nanoTime() - t0) / 1_000_000} ms, ${c.ask(Ask.COUNT)[0]} entries")
                 true
             } catch (e: Exception) { broken(e); false }
+            val has = ok && shown
             main {
-                turn++; tiles.clear(); wanted.clear(); asked = false
+                turn++; tiles.clear(); wanted.clear(); asked = false; numbered = null; guided = has
                 state = if (ok) State.READY else if (from == null) State.NONE else State.BROKEN
                 if (news.isNotEmpty()) onNews(news.trim().split('\n'))
                 if (ok) onGuides(guides.trim().split('\n').filter { it.isNotEmpty() })
@@ -63,10 +69,11 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
         own.execute {
             guide = from
             val ok = try { core?.let(::show); true } catch (e: Exception) { broken(e); false }
-            if (ok) main { if (state == State.READY) onChange(false) }
+            val has = shown
+            if (ok) main { if (state == State.READY) { guided = has; onChange(false) } }
         }
     }
-    private fun show(c: Core) { val b = try { guide?.readBytes() } catch (_: java.io.IOException) { null }; if (b != null) c.guide(b) }
+    private fun show(c: Core) { val b = try { guide?.readBytes() } catch (_: java.io.IOException) { null }; if (b != null && c.guide(b)) shown = true }
 
     fun house(text: String) {
         if (state != State.READY) return
@@ -79,6 +86,9 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
 
     /** What the channel with this key shows; null when the guide does not know. */
     fun onAir(key: String, nowS: Long = System.currentTimeMillis() / 1000, then: (OnAir?) -> Unit) = ask({ OnAir.of(it, key, nowS) }, then)
+
+    /** Whether the list gives numbers to its channels; the first answer to a list may take a moment. */
+    fun numbered(then: (Boolean) -> Unit) { numbered?.let(then) ?: ask({ numbered(it) }) { numbered = it; then(it) } }
 
     fun <T> ask(work: (Core) -> T, then: (T) -> Unit) {
         val t = turn
@@ -115,7 +125,7 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
     private fun broken(e: Exception) {
         Log.w("BOX", "list part: ${e.javaClass.simpleName}")
         try { core?.close() } catch (_: Exception) {}
-        core = null
-        main { turn++; tiles.clear(); state = State.BROKEN; onChange(true) }
+        core = null; shown = false
+        main { turn++; tiles.clear(); guided = false; state = State.BROKEN; onChange(true) }
     }
 }

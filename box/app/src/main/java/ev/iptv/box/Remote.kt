@@ -23,6 +23,8 @@ class Remote(
     private val cast: (JSONObject) -> Unit,
     private val drop: (String) -> Unit,
     private val front: () -> Unit,
+    /** Whether what is played now would be seen: the app is in front or can come there. */
+    private val able: () -> Boolean = { true },
     private val later: (Long, () -> Unit) -> (() -> Unit),
 ) {
     /** For the TV's own screen, after every change. */
@@ -56,7 +58,7 @@ class Remote(
             when (m.optString("t")) {
                 "play" -> { list(m); ok() }
                 "pause" -> { some(); if (countdown != null) calm() else player.pause(); done(ok) }
-                "resume" -> { some(); go(); done(ok) }
+                "resume" -> { some(); visible(items[index]); go(); done(ok) }
                 "stop" -> { onAct(); stop(ok) }
                 "seek" -> { wind(m.getLong("pos")); done(ok) }
                 "skip" -> { wind(player.status().pos + m.getLong("delta")); done(ok) }
@@ -65,8 +67,8 @@ class Remote(
                 "speak" -> { val to = m.getString("lang"); if (!LANG.matches(to)) throw No("bad"); onSpeak(to); done(ok); tell() }
                 "subsize" -> { size = within(m.getInt("size"), 0..2); onSize(size); done(ok) }
                 "volume" -> { volume.level = within(m.getInt("level"), 0..100); done(ok) }
-                "next" -> { some(); step(1); ok() }
-                "prev" -> { some(); step(-1); ok() }
+                "next" -> { some(); visible(items[index]); step(1); ok() }
+                "prev" -> { some(); visible(items[index]); step(-1); ok() }
                 "cancel_next" -> { calm(); done(ok) }
                 "positions" -> reply(JSONObject().put("t", "positions").put("n", n).apply { if (positions.after(m.optLong("since")).second) put("more", true) }.put("all", JSONArray(positions.after(m.optLong("since")).first.map {
                     JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at).put("rev", it.rev).put("watched", it.watched)
@@ -161,6 +163,12 @@ class Remote(
     private fun tracks(all: List<Track>) = JSONArray(all.map { JSONObject().put("id", it.id).put("lang", it.lang).put("name", it.name).put("on", it.on) })
     private fun tell() { seq++; cast(state()); onState(player.status(), next, countdown) }
     private fun done(ok: () -> Unit) { ok(); onAct(); tell() }
+    /** Sound over another app helps nobody: refused before the provider hears of it. */
+    private fun visible(i: Item) {
+        if (able()) return
+        seq++; cast(state().put("phase", "failed").put("why", "behind").put("key", i.key).put("title", i.title).put("sub", i.sub).put("live", i.live).put("pos", 0).put("dur", 0))
+        throw No("behind")
+    }
     private fun some() { if (player.status().item == null) throw No("idle") }
     private fun within(v: Int, r: IntRange) = if (v in r) v else throw No("bad")
 
@@ -170,6 +178,7 @@ class Remote(
             Item(getString("key").ifEmpty { throw No("bad") }, getString("title"), optString("sub"), getString("url").also { u -> if (!u.startsWith("http://") && !u.startsWith("https://")) throw No("bad") }, optBoolean("live"))
         } }
         if (i !in all.indices) throw No("bad")
+        visible(all[i])
         watch(all, i, if (m.has("from")) m.getLong("from").coerceAtLeast(0) else null)
     }
 

@@ -98,13 +98,16 @@ private final class Swipe: UISwipeGestureRecognizer {
 
 /// Title, time and trouble along the bottom of the picture. Goes away after four seconds while all is well.
 final class InfoBar: UIView {
+    /// What the present programme is about.
+    private let about = Look.label(28, .regular, UIColor(white: 1, alpha: 0.75), lines: 2)
     private let times = Look.label(30, .regular, UIColor(white: 1, alpha: 0.75)), title = Look.label(48, .bold), sub = Look.label(30, .regular, UIColor(white: 1, alpha: 0.75)), time = Look.label(28, .medium), left = Look.label(28, .medium), word = Look.label(32, .semibold, Look.amber), track = UIView(), done = UIView(), spin = UIActivityIndicatorView(style: .large), shade = CAGradientLayer(), low = UIView()
     /// What the channel shows; `onAsk` is told when that may have changed.
     var air: OnAir? { didSet { asked = false } }
     var onAsk: () -> Void = {}
     private var asked = false
     private static let hours: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "HH:mm"; return f }()
-    private static func hour(_ s: Int64) -> String { hours.string(from: Date(timeIntervalSince1970: TimeInterval(s))) }
+    static func times(_ a: Int64, _ b: Int64) -> String { "\(hour(a)) – \(hour(b))" }
+    static func hour(_ s: Int64) -> String { hours.string(from: Date(timeIntervalSince1970: TimeInterval(s))) }
     private var width: NSLayoutConstraint!, calm: (() -> Void)?, stays = false
     override init(frame: CGRect) {
         super.init(frame: frame); isUserInteractionEnabled = false; low.alpha = 0
@@ -115,7 +118,7 @@ final class InfoBar: UIView {
         let row = UIStackView(arrangedSubviews: [sub, times]); row.spacing = 20; row.alignment = .firstBaseline
         // The times stay whole however long the title is.
         times.setContentCompressionResistancePriority(.required, for: .horizontal); sub.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let s = UIStackView(arrangedSubviews: [word, title, row]); s.axis = .vertical; s.spacing = 6; s.alignment = .leading
+        let s = UIStackView(arrangedSubviews: [word, title, row, about]); s.axis = .vertical; s.spacing = 6; s.alignment = .leading; s.setCustomSpacing(12, after: row); about.accessibilityIdentifier = "about"
         low.addSubview(s); low.addSubview(track) // each is laid out by the other
         low.put(s, [s.leadingAnchor.constraint(equalTo: low.leadingAnchor, constant: 90), s.trailingAnchor.constraint(equalTo: low.trailingAnchor, constant: -90), s.bottomAnchor.constraint(equalTo: track.topAnchor, constant: -28)])
         low.put(track, [track.leadingAnchor.constraint(equalTo: s.leadingAnchor), track.trailingAnchor.constraint(equalTo: s.trailingAnchor), track.heightAnchor.constraint(equalToConstant: 8), track.bottomAnchor.constraint(equalTo: low.bottomAnchor, constant: -116)])
@@ -132,7 +135,7 @@ final class InfoBar: UIView {
         let now = Int64(Date().timeIntervalSince1970), a = i.live ? air.flatMap { $0.over(now) ? nil : $0 } : nil, on = a.flatMap { $0.title.isEmpty ? nil : $0 }
         if air != nil, a == nil { again() }
         title.text = i.title; sub.text = on?.title ?? i.sub; sub.isHidden = sub.text?.isEmpty != false
-        sub.textColor = on == nil ? UIColor(white: 1, alpha: 0.75) : .white; times.text = on.map { "\(Self.hour($0.from)) – \(Self.hour($0.to))" }; times.isHidden = on == nil
+        sub.textColor = on == nil ? UIColor(white: 1, alpha: 0.75) : .white; times.text = on.map { Self.times($0.from, $0.to) }; times.isHidden = on == nil
         let film = !i.live && s.dur > 0, at = aim ?? (s.phase == .ended ? s.dur : s.pos)
         track.isHidden = !film && on == nil; time.isHidden = !film && a?.next.isEmpty != false; left.isHidden = !film
         if film { time.text = Self.clock(at); left.text = "-" + Self.clock(s.dur - at); layoutIfNeeded(); width.constant = track.bounds.width * min(1, CGFloat(at) / CGFloat(s.dur)) }
@@ -143,6 +146,7 @@ final class InfoBar: UIView {
         word.textColor = aim == nil ? Look.amber : .white
         word.text = trouble(x)
         word.isHidden = word.text == nil
+        about.text = word.isHidden ? on?.about : nil; about.isHidden = about.text?.isEmpty != false
         let wait = s.phase == .opening || s.phase == .waiting; if wait { spin.startAnimating() } else { spin.stopAnimating() }
         stays = wait || s.phase == .failed || s.phase == .paused || s.phase == .ended || aim != nil || Home.one.player.dark
         if stays { calm?(); calm = nil; fade(1) } else if calm == nil, low.alpha > 0 { poke() }
