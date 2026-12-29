@@ -1,5 +1,6 @@
 package ev.iptv.box.data
 
+import ev.iptv.box.list.Judge
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
@@ -44,23 +45,35 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         try {
             discard()
             if (announced > roof) return Outcome.TOO_BIG
-            val sum = MessageDigest.getInstance("SHA-256"); val lines = Lines(); var size = 0L
-            FileOutputStream(new).use { out ->
-                val b = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(b); if (n < 0) break
-                    size += n; if (size > roof) return Outcome.TOO_BIG
-                    out.write(b, 0, n); sum.update(b, 0, n); lines.feed(b, n)
+            Judge().use { judge ->
+                val copy = FileOutputStream(new).use { out -> Copy(input, out).also { judge.read(it); out.fd.sync() } }
+                val (count, verdict) = judge.end(meta.count, announced >= 0)
+                val m = Meta(meta.version + 1, copy.size, copy.sum.digest().joinToString("") { "%02x".format(it) }, count)
+                if (announced >= 0 && m.size != announced || sha != null && sha != m.sha) return Outcome.CUT
+                return when (verdict) {
+                    Judge.Verdict.EMPTY -> Outcome.EMPTY
+                    Judge.Verdict.NOT_A_LIST -> Outcome.NOT_A_LIST
+                    Judge.Verdict.CUT -> Outcome.CUT
+                    else -> settle(m, verdict == Judge.Verdict.ASK)
                 }
-                out.fd.sync()
             }
-            val m = Meta(meta.version + 1, size, sum.digest().joinToString("") { "%02x".format(it) }, lines.count)
-            if (announced >= 0 && size != announced || sha != null && sha != m.sha) return Outcome.CUT
-            // The same rule as the phones' (core/renew.blood): what one side takes, the other must not refuse.
-            if (m.count == 0) return if (size > 0 && !lines.isList) Outcome.NOT_A_LIST else Outcome.EMPTY
-            if (lines.isOpen) return Outcome.CUT
-            return judge(m, announced)
-        } catch (_: IOException) { return Outcome.IO } finally { new.delete(); arriving.set(false) }
+        } catch (_: TooBig) { return Outcome.TOO_BIG
+        } catch (_: IOException) { return Outcome.IO
+        } catch (_: IllegalStateException) { return Outcome.IO // the core gave up
+        } finally { new.delete(); arriving.set(false) }
+    }
+
+    private class TooBig : IOException()
+    /** Writes to [out] whatever is read from it. */
+    private inner class Copy(private val from: InputStream, private val out: FileOutputStream) : InputStream() {
+        val sum: MessageDigest = MessageDigest.getInstance("SHA-256"); var size = 0L; private set
+        override fun read() = throw UnsupportedOperationException()
+        override fun read(b: ByteArray, at: Int, most: Int): Int {
+            val n = from.read(b, at, most); if (n <= 0) return n
+            size += n; if (size > roof) throw TooBig()
+            out.write(b, at, n); sum.update(b, at, n)
+            return n
+        }
     }
 
     /** For [Download]: why it was not taken, in a word. */
@@ -70,9 +83,9 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         if (o == Outcome.TAKEN || o == Outcome.SAME || o == Outcome.ASK) null else o.name.lowercase()
     }
 
-    @Synchronized private fun judge(m: Meta, announced: Long): Outcome {
+    @Synchronized private fun settle(m: Meta, ask: Boolean): Outcome {
         if (m.sha == meta.sha && there) return Outcome.SAME
-        if (m.count * 2L < meta.count || announced < 0 && m.count * 100L < meta.count * 95L) {
+        if (ask) {
             if (!new.renameTo(waiting)) return Outcome.IO
             next = m
             return Outcome.ASK
@@ -99,27 +112,5 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         meta = m
         old.delete()
         return true
-    }
-
-    /** Counts the entries on the way through, and looks at the first line and at whether the last entry has its address. */
-    private class Lines {
-        var count = 0; private set
-        val isList get() = head.toString().removePrefix("\u00EF\u00BB\u00BF").trimStart().startsWith("#EXTM3U")
-        var isOpen = false; private set
-        private val head = StringBuilder()
-        private var web = 0 // how much of "://" this line has matched, or -1 in a line that is no address
-        private var at = 0 // how much of the mark this line has matched, or -1
-        fun feed(b: ByteArray, n: Int) {
-            for (i in 0 until n) {
-                val c = b[i].toInt() and 255
-                if (head.length < 64) head.append(c.toChar())
-                if (c == 10) web = 0
-                else if (web == 0 && at == 0 && c == '#'.code) web = -1
-                else if (web in 0..2) { web = if (c == WEB[web].code) web + 1 else if (c == ':'.code) 1 else 0; if (web == 3) isOpen = false }
-                if (c == 10) at = 0
-                else if (at >= 0) { if (c == MARK[at].code) { if (++at == MARK.length) { count++; at = -1; isOpen = true } } else at = -1 }
-            }
-        }
-        private companion object { const val MARK = "#EXTINF"; const val WEB = "://" }
     }
 }

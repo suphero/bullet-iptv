@@ -27,16 +27,21 @@ pub fn count_in(index: [u8], source_len: u64) -> u64 {
     c.count()
 }
 
-/// 0 take, 1 ask, 2 empty, 3 not a list, 4 cut, 9 stale index.
-pub fn verdict_code(before: u64, index: [u8], source_len: u64) -> u32 {
-    let c = decode(index, source_len) catch { Stale {} => return 9 }
-    match judge(before, c) {
+/// 0 take, 1 ask, 2 empty, 3 not a list, 4 cut.
+pub fn verdict_number(v: Verdict) -> u32 {
+    match v {
         .Take => 0
         .Ask => 1
         .Reject(.Empty) => 2
         .Reject(.NotAList) => 3
         .Reject(.Cut) => 4
     }
+}
+
+/// As verdict_number, or 9 for a stale index.
+pub fn verdict_code(before: u64, index: [u8], source_len: u64) -> u32 {
+    let c = decode(index, source_len) catch { Stale {} => return 9 }
+    verdict_number(judge(before, c))
 }
 
 @export("liste_index")

@@ -42,6 +42,14 @@ class ListFileTest {
     }
     /** The phones take one, so the box must too, or they would offer it for ever. */
     @Test fun aListWithoutTheFirstLineIsTaken() = assertEquals(TAKEN, f.give(text(5).removePrefix("#EXTM3U\n")))
+    /** Some lists are nothing but addresses, one on each line. */
+    @Test fun aPlainListOfAddressesIsTaken() { assertEquals(TAKEN, f.give("http://h/1.ts\nhttp://h/2.ts\n")); assertEquals(2, f.meta.count) }
+    /** The phones ask about a last line that is unlike the others, so the box does too. */
+    @Test fun aLastAddressThatIsCutIsAskedAbout() {
+        val whole = (1..30).joinToString("") { "#EXTINF:-1,K$it\nhttp://h/live/u/p/$it.ts\n" }
+        assertEquals(ASK, f.give(whole + "#EXTINF:-1,Son\nhttp://h/li", announced = -1))
+    }
+    @Test fun aListLongerThanAPieceIsCountedWhole() { assertEquals(TAKEN, f.give(text(30000))); assertEquals(30000, f.meta.count) }
     @Test fun aMarkAtTheStartIsNoHarm() = assertEquals(TAKEN, f.give("\uFEFF" + text(3)))
     @Test fun aHalfSentListIsNotKept() {
         f.give(text(10))

@@ -43,6 +43,8 @@ object Native {
     external fun house(h: Long, text: ByteArray): Boolean
     external fun ask(h: Long, what: Int, a: Int, b: Int, text: ByteArray): IntArray
     external fun text(h: Long, what: Int, id: Int): ByteArray
+    external fun countFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
+    external fun countEnd(h: Long, before: Long, sized: Boolean): IntArray
     external fun guideOpen(h: Long, nowS: Long)
     external fun guideFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun guideNext(h: Long)
@@ -61,6 +63,16 @@ class BloodCore : Core {
     override fun guideNext() = Native.guideNext(h)
     override fun guideTake(): ByteArray? = Native.guideTake(h)
     override fun guide(bytes: ByteArray) = Native.guide(h, bytes)
+    override fun close() = Native.close(h)
+}
+
+/** Counts the entries of a list and judges it by the phones' rules, without keeping it. */
+class Judge : java.io.Closeable {
+    enum class Verdict { TAKE, ASK, EMPTY, NOT_A_LIST, CUT }
+    private val h = Native.open()
+    fun read(list: InputStream) = pour(list, 512 * 1024) { b, n, last -> Native.countFeed(h, b, n, last) }
+    /** [before]: the entries of the list in use. [sized]: the sender told how long the list is. */
+    fun end(before: Int, sized: Boolean): Pair<Int, Verdict> { val (n, v) = Native.countEnd(h, before.toLong(), sized); return n to Verdict.entries[v] }
     override fun close() = Native.close(h)
 }
 

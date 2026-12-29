@@ -1,6 +1,7 @@
 #!/bin/bash
 # Runs the unit tests and prints one line, or the failures.
-cd "$(dirname "$0")"; mkdir -p build; ./gradlew -q testDebugUnitTest > build/utest.log 2>&1; r=$?
+cd "$(dirname "$0")"; mkdir -p build; ../tv/native/build.sh || exit 1
+./gradlew -q testDebugUnitTest > build/utest.log 2>&1; r=$?
 grep -E '^e:|FAILED|Error' build/utest.log | cut -c1-190 | head -20
 python3 -I - <<'P'
 import glob,re

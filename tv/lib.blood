@@ -126,7 +126,7 @@ fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
     let episodes: u32 = if show is .Some(x) { t.cat.show(x).episodes } else { 0 }
     let year: u32 = if show is .Some(x) { t.cat.show(x).year } else { 0 }
     [kind_no(r.kind), r.group, r.url_at, r.url_len, r.logo_at, r.logo_len, parts.season, parts.number ?? liste.NONE, episodes, year,
-        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }]
+        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }, t.cat.number(rec)]
 }
 
 pub const GROUPS: u32 = 0
@@ -147,6 +147,8 @@ pub const COUNT: u32 = 14
 pub const SHOWCASE: u32 = 15
 /// Answered by `Tv.on` for the entry `a`, or the one whose key is given, at the Unix second `b`.
 pub const ON_AIR: u32 = 16
+/// The channel with the number `a`, if the list gives numbers.
+pub const NUMBERED: u32 = 17
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
 /// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
@@ -187,6 +189,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
     }
     if what == CONTINUE { return t.going_on() }
     if what == MINE { return t.mine.clone() }
+    if what == NUMBERED { return if t.cat.numbered(a, t.hidden) is .Some(r) { [r] } else { [] } }
     if what == RECENT { return t.recent.clone() }
     if what == ARRIVED { return t.arrived.clone() }
     if what == SHOWCASE { return t.showcase() }
@@ -225,12 +228,14 @@ pub const BILLING: u32 = 8
 pub const ON: u32 = 9
 pub const NEXT: u32 = 10
 pub const GUIDE_URLS: u32 = 11
+pub const HEADERS: u32 = 12
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
 /// BILLING a film's name and, on the next line, what goes under it;
 /// PLAY_KEYS the keys of what plays along with it; NEWS those of what the last list brought;
-/// ON and NEXT the titles of what `Tv.on` answered last; GUIDE_URLS the list's own guides, by line.
+/// ON and NEXT the titles of what `Tv.on` answered last; GUIDE_URLS the list's own guides, by line;
+/// HEADERS what the stream's server wants to be told, see liste.Extra.
 pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == GROUP_NAME { return if id.to_u64() < t.cat.group_count() { t.cat.group(id).name.clone() } else { "" } }
     if what == NEWS { return t.news.clone() }
@@ -245,6 +250,7 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
         return urls
     }
     if id.to_u64() >= t.cat.count() { return "" }
+    if what == HEADERS { return t.cat.headers(id) }
     if what == PLAY_KEYS {
         let q = t.queue(id)
         let out = ""
@@ -370,6 +376,34 @@ pub fn c_guide(h: u64, d: [u8]) -> bool {
     std.hot.box_put<Tv>(h, move t)
     ok
 }
+
+/// Judges a list on its way to the disk, without keeping it: the pieces are given as to tv_feed.
+@export("liste_count_open")
+pub fn c_count_open() -> u64 { std.hot.box_new<liste.Counting>(liste.Counting.new()) }
+@export("liste_count_feed")
+pub fn c_count_feed(h: u64, d: [u8], last: bool) -> u64 {
+    let c = std.hot.box_take<liste.Counting>(h)
+    let n = c.feed(d, last)
+    std.hot.box_put<liste.Counting>(h, move c)
+    n
+}
+@export("liste_count_of")
+pub fn c_count_of(h: u64) -> u32 {
+    let c = std.hot.box_take<liste.Counting>(h)
+    let n = c.count()
+    std.hot.box_put<liste.Counting>(h, move c)
+    n.to_u32()
+}
+/// The numbers are those of liste.verdict_number; `before` is the number of entries of the list in use.
+@export("liste_count_judge")
+pub fn c_count_judge(h: u64, before: u64, sized: bool) -> u32 {
+    let c = std.hot.box_take<liste.Counting>(h)
+    let v = c.judge(before, sized)
+    std.hot.box_put<liste.Counting>(h, move c)
+    liste.verdict_number(v)
+}
+@export("liste_count_close")
+pub fn c_count_close(h: u64) { std.hot.box_drop<liste.Counting>(h) }
 
 /// The guide a shell is making; see core/native/guide_store.c.
 @export("liste_guide_open")

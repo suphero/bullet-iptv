@@ -219,3 +219,11 @@ test "what_is_on_by_key" {
     with(mut t, [], [], [Wish { kind: 0, name: "TR | A", on: true }])
     assert(t.rec_of(t.text(KEY, 0)) == 0)
 }
+
+test "what_a_player_and_a_remote_ask_of_a_channel" {
+    let t = Tv.new()
+    let _ = t.feed("#EXTINF:-1 tvg-chno=\"12\",A\nhttp://h/1|User-Agent=Ajan\n#EXTINF:-1,B\nhttp://h/2\n", true)
+    assert t.text(HEADERS, 0) == "User-Agent=Ajan" && t.text(HEADERS, 1) == ""
+    let about = t.ask(ABOUT, 0, 0, "")
+    assert about[14] == 12 && t.ask(NUMBERED, 12, 0, "") == [0] && t.ask(NUMBERED, 13, 0, "").is_empty()
+}

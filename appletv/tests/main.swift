@@ -157,7 +157,12 @@ test("a much shorter list waits for a person's word") { let (f, _, _) = lists();
 test("a file is judged where it came, but the list changes only where its readers are") { let (f, _, _) = lists(); var seen: [Int?] = []
     func home(_ change: () -> ListFile.Outcome) -> ListFile.Outcome { seen += [f.count, f.asked]; let o = change(); seen += [f.count, f.asked]; return o }
     same(f.take(give(m3u(100)), announced: -1, home: home), .taken); same(f.take(give(m3u(9)), announced: -1, home: home), .ask); same(f.take(give("no"), announced: -1, home: home), .notAList)
-    same(seen, [0, nil, 100, nil, 100, nil, 100, 9, 100, 9, 100, nil]) }
+    // Each time once to look how long the list in use is, and once to change it.
+    same(seen, [0, nil, 0, nil, 0, nil, 100, nil, 100, nil, 100, nil, 100, nil, 100, 9, 100, 9, 100, 9, 100, 9, 100, nil]) }
+test("a list of nothing but addresses is one, and a last address that is cut is asked about") { let (f, _, _) = lists()
+    same(f.take(give("http://x/1.ts\nhttp://x/2.ts\n"), announced: -1), .taken); same(f.count, 2)
+    let s = (1...30).map { "#EXTINF:-1,N\($0)\nhttp://x/live/u/p/\($0).ts\n" }.joined()
+    same(f.take(give(s + "#EXTINF:-1,Last\nhttp://x/li"), announced: -1), .ask) }
 test("a list that tvOS threw away is missed") { let (f, m, d) = lists(); _ = f.take(give(m3u(5)), announced: -1); try FileManager.default.removeItem(at: f.current!); same(f.current == nil, true); same(ListFile(d, m).current == nil, true) }
 
 // Renewal
