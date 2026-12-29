@@ -48,10 +48,10 @@ void app_ask(uint32_t what) {
     });
 }
 
-void shell_enter_address(void (^done)(NSString *)) {
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
     NSAlert *a = [NSAlert new];
-    a.messageText = words(@"list_address");
-    a.informativeText = words(@"address_help");
+    a.messageText = words(title);
+    a.informativeText = words(help);
     [a addButtonWithTitle:words(@"save")];
     [a addButtonWithTitle:words(@"cancel")];
     NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];

@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 409] = [
+const WORD_KEYS: [str; 412] = [
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -142,6 +142,7 @@ const WORD_KEYS: [str; 409] = [
     "guide_help",
     "guide_none",
     "guide_not_a_guide",
+    "guide_old_box",
     "has_only",
     "hide_all",
     "home",
@@ -226,6 +227,7 @@ const WORD_KEYS: [str; 409] = [
     "new_arrivals",
     "new_list_is_shorter",
     "next",
+    "next_at",
     "next_channel",
     "next_episode",
     "next_episode_in",
@@ -283,6 +285,7 @@ const WORD_KEYS: [str; 409] = [
     "remove_from_my_list",
     "remove_from_row",
     "removed_from_your_list",
+    "rest_of_day",
     "results",
     "results.one",
     "resume",
@@ -415,7 +418,7 @@ const WORD_KEYS: [str; 409] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 409] = [
+const WORDS: [[str; 2]; 412] = [
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -554,6 +557,7 @@ const WORDS: [[str; 2]; 409] = [
     ["The address of an XMLTV guide. You can enter up to four, separated by spaces.", "Bir XMLTV rehberinin adresi. Boşlukla ayırarak en fazla dört adres girebilirsin."],
     ["Shows what is on now and next", "Şimdiki ve sıradaki programı gösterir"],
     ["No programme guide came from an address.", "Bir adresten yayın akışı gelmedi."],
+    ["Update the app on the Mi Box to use this", "Bunun için Mi Box'taki uygulamayı güncelle"],
     ["It has only {0} entries", "İçinde yalnızca {0} kayıt var"],
     ["Hide all", "Tümünü gizle"],
     ["Home", "Ana sayfa"],
@@ -638,6 +642,7 @@ const WORDS: [[str; 2]; 409] = [
     ["New arrivals", "Yeni gelenler"],
     ["The new list has {0} entries, the current one {1}. The file may be incomplete. Switch anyway?", "Yeni listede {0} kayıt var, şimdikinde {1}. Dosya eksik olabilir. Yine de geçilsin mi?"],
     ["Next", "Sonraki"],
+    ["Next {0}  {1}", "Sırada {0}  {1}"],
     ["Next channel", "Sonraki kanal"],
     ["Next episode", "Sonraki bölüm"],
     ["Next episode in {0} s. Cancel", "Sonraki bölüm {0} sn sonra. Vazgeç"],
@@ -695,6 +700,7 @@ const WORDS: [[str; 2]; 409] = [
     ["Remove from my list", "Listemden çıkar"],
     ["Remove from the row", "Listeden kaldır"],
     ["Removed from your list.", "Listenden çıkarıldı."],
+    ["Rest of the day", "Günün kalan akışı"],
     ["{0} results", "{0} sonuç"],
     ["{0} result", "{0} sonuç"],
     ["Resume", "Sürdür"],

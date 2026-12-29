@@ -97,12 +97,18 @@ fn Renew.of(c: std.json.Cursor) -> Renew fails { std.json.Bad } {
     r
 }
 
-priv fn State.box_is_up(s: State) -> bool { s.on_box() && s.link.phase == .Up }
+fn State.box_is_up(s: State) -> bool { s.on_box() && s.link.phase == .Up }
 
-priv fn State.day_ms(s: State) -> u64 { s.wall + s.now }
+fn State.day_ms(s: State) -> u64 { s.wall + s.now }
 
-/// The next thing to do about the list, if any. Called whenever something changed that could matter.
+/// Called whenever something changed that could matter to the list or the guide.
 fn State.renew(mut s: State) {
+    s.renew_list()
+    s.renew_guide()
+}
+
+/// The next thing to do about the list, if any.
+priv fn State.renew_list(mut s: State) {
     let r = s.house.list.clone()
     let phase = s.link.state.phase
     let moving = phase == .Opening || phase == .Playing || phase == .Waiting
@@ -110,7 +116,7 @@ fn State.renew(mut s: State) {
         s.house.list.stopping = true
         s.list_order(LIST_STOP, "")
     }
-    if r.job != 0 { return }
+    if r.job != 0 || s.house.guide.job != 0 { return }
     let what: u32 = if s.on_box() {
         let .Some(b) = r.from_box else { return }
         // A list on its way must not make the picture stutter.
@@ -135,9 +141,9 @@ fn State.renew(mut s: State) {
 }
 
 /// A clock that was set back must not put it off for ever.
-priv fn State.long_since(s: State, then: u64, span: u64) -> bool { then == 0 || then > s.day_ms() || s.day_ms() - then >= span }
+fn State.long_since(s: State, then: u64, span: u64) -> bool { then == 0 || then > s.day_ms() || s.day_ms() - then >= span }
 
-priv fn State.list_order(mut s: State, what: u32, body: str) { s.orders.push(.List { what, body: body.clone() }) }
+fn State.list_order(mut s: State, what: u32, body: str) { s.orders.push(.List { what, body: body.clone() }) }
 
 priv fn State.ask_list(mut s: State, what: str, more: str) {
     let (n, orders) = s.link.ask(s.now, what, more)
@@ -185,7 +191,8 @@ fn State.list_told(mut s: State, body: str) {
     let end = body.find("\n") catch { _ => return }
     let what = body[0..end].clone()
     let rest = body[end + 1..body.len()].clone()
-    if what == "sha" {
+    if s.guide_told(what, rest) {}
+    else if what == "sha" {
         s.house.list.sha = rest.clone()
         if s.house.list.choosing {
             s.house.list.choosing = false
@@ -204,6 +211,10 @@ priv fn State.list_done(mut s: State, text: str) {
     // The shell's work outlives the screen that asked for it.
     let number = std.num.parse_u64(f[0]) catch { _ => return }
     let job = number.to_u32()
+    if job >= GUIDE_GET {
+        s.guide_done(job, f[1], if f.len() > 2 { f[2] } else { "" })
+        return
+    }
     if s.house.list.job != 0 && s.house.list.job != job { return }
     let why = f[1].clone()
     s.house.list.job = 0
@@ -228,7 +239,7 @@ priv fn State.list_done(mut s: State, text: str) {
     s.house_mark()
 }
 
-priv fn State.house_mark(mut s: State) {
+fn State.house_mark(mut s: State) {
     s.house.dirty = true
     s.house_write()
 }

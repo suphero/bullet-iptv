@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { APP_LIST_READY = 1, APP_LIST_MISSING = 2, APP_POSTER = 3, APP_SCROLL_TEST = 4, APP_OPEN_TAB = 5, APP_LIST_NEWS = 6, APP_LINK = 7, APP_GLASS = 8, APP_BAR = 9, APP_WINDOW = 10 };
+enum { APP_LIST_READY = 1, APP_LIST_MISSING = 2, APP_POSTER = 3, APP_SCROLL_TEST = 4, APP_OPEN_TAB = 5, APP_LIST_NEWS = 6, APP_LINK = 7, APP_GLASS = 8, APP_BAR = 9, APP_WINDOW = 10, APP_GUIDE_READY = 11 };
 /* What app_ask asks for; TAKING and UNREADABLE go beside enum list_verdict in APP_LIST_NEWS. */
 enum { APP_ASK_CHOOSE = 1, APP_ASK_ACCEPT = 2, APP_ASK_DISCARD = 3, APP_ASK_SCAN = 4, APP_ASK_PRIVACY = 5, APP_ASK_LICENCES = 6 };
 #define APP_PAGE_PRIVACY "https://github.com/suphero/bullet-iptv/blob/main/PRIVACY.md"
@@ -20,8 +20,8 @@ void app_ask(uint32_t what);
 /* First byte of APP_LINK; then the connection's number as u32 (little end first), then what belongs to it. */
 enum { APP_LINK_TICK, APP_LINK_CONNECTED, APP_LINK_BYTES, APP_LINK_CLOSED, APP_LINK_FOUND, APP_LINK_OPEN, APP_LINK_CODE, APP_LINK_SLEEP, APP_LINK_WAKE, APP_LINK_NO_CAMERA, APP_LINK_PRESS, APP_LINK_OWN, APP_LINK_ASK, APP_LINK_HOUSE, APP_LINK_LIST, APP_LINK_CAST_FOUND, APP_LINK_CAST_UP, APP_LINK_CAST_SAID, APP_LINK_CAST_DOWN, APP_LINK_SERVED };
 enum { APP_LINK_DIAL = 1, APP_LINK_SEND = 2, APP_LINK_HANG_UP = 3, APP_LINK_BROWSE = 4, APP_LINK_KEEP = 5, APP_LINK_FORGET = 6, APP_LINK_NOW = 7, APP_LINK_PLAYER = 8, APP_LINK_BARS = 9, APP_LINK_KEEP_HOUSE = 10, APP_LINK_LISTS = 11, APP_LINK_CAST_DIAL = 12, APP_LINK_CAST_SEND = 13, APP_LINK_CAST_HANG_UP = 14, APP_LINK_SERVE = 15, APP_LINK_CAST_FIND = 16, APP_LINK_SHARE = 17, APP_LINK_SPEAK = 18, APP_LINK_SLIDE = 19 };
-/* The number of an APP_LINK_LISTS order; see renew.blood. */
-enum { APP_LIST_GET = 1, APP_LIST_PUT, APP_LIST_FETCH, APP_LIST_ADDRESS, APP_LIST_ENTER, APP_LIST_TELL, APP_LIST_STOP };
+/* The number of an APP_LINK_LISTS order; see renew.blood and guide.blood. */
+enum { APP_LIST_GET = 1, APP_LIST_PUT, APP_LIST_FETCH, APP_LIST_ADDRESS, APP_LIST_ENTER, APP_LIST_TELL, APP_LIST_STOP, APP_GUIDE_GET, APP_GUIDE_FETCH, APP_GUIDE_ADDRESS, APP_GUIDE_ENTER, APP_GUIDE_TELL, APP_GUIDE_STOP };
 /* What the connection to the box needs. Returns at once. The data may hold the token: never log it. */
 void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n);
 

@@ -58,6 +58,7 @@ fn State.happen(mut s: State, move ev: LinkEvent) {
     if s.link.phase == .Up && !was_up { s.house_up(pairing) }
     s.house_news()
     s.places_due(before)
+    s.guide_news()
     s.list_news()
     s.pour()
     if s.nav.page() != .Watch { s.refresh_rows() }

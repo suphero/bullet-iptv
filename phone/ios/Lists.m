@@ -1,13 +1,14 @@
 #import "Lists.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <Security/Security.h>
+#import "guide_store.h"
 #import "list_store.h"
 #import "shell.h"
 #import "Keeper.h"
 
 // The address and the list hold the subscription: nothing of them is ever logged, and a reason is one word of ours.
 
-enum { PIECE = 256 * 1024, MOST = 100 * 1024 * 1024 };
+enum { PIECE = 256 * 1024, MOST = 100 * 1024 * 1024, MOST_GUIDE = 8 * 1024 * 1024 };
 
 static NSString *hex(const uint8_t *h) {
     NSMutableString *s = [NSMutableString stringWithCapacity:64];
@@ -25,27 +26,27 @@ void lists_tell_sha(void) {
     if (at) link_list([@"sha\n" stringByAppendingString:sha_of(at, len)]);
 }
 
-// The address in the keychain
+// The addresses in the keychain: one of the list, some of the guide, one a line
 
-static NSMutableDictionary *address_query(void) {
-    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(@"list"), (__bridge id)kSecAttrAccount: @"address" } mutableCopy];
+static NSMutableDictionary *address_query(NSString *what) {
+    return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(what), (__bridge id)kSecAttrAccount: @"address" } mutableCopy];
 }
-static void address_put(NSData *a) {
-    SecItemDelete((__bridge CFDictionaryRef)address_query());
+static void address_put(NSString *what, NSData *a) {
+    SecItemDelete((__bridge CFDictionaryRef)address_query(what));
     if (!a.length) return;
-    NSMutableDictionary *q = address_query();
+    NSMutableDictionary *q = address_query(what);
     q[(__bridge id)kSecValueData] = a;
     q[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
     SecItemAdd((__bridge CFDictionaryRef)q, NULL);
 }
-static NSString *address_get(void) {
-    NSMutableDictionary *q = address_query();
+static NSString *address_get(NSString *what) {
+    NSMutableDictionary *q = address_query(what);
     q[(__bridge id)kSecReturnData] = @YES;
     CFTypeRef out = NULL;
     if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) != errSecSuccess) return nil;
     return [[NSString alloc] initWithData:(__bridge_transfer NSData *)out encoding:NSUTF8StringEncoding];
 }
-void lists_forget_address(void) { address_put(nil); }
+void lists_forget_address(void) { address_put(@"list", nil); address_put(@"guide", nil); }
 
 // A second connection to the box: raw pieces would hold up the commands on the first. Every call waits, on the mover's queue.
 
@@ -114,13 +115,13 @@ static NSString *why_of(NSDictionary *m) { return [m[@"why"] isKindOfClass:NSStr
 
 static NSString *arriving(void) { return [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.m3u"]; }
 
-static NSString *get(Pipe *p) {
-    if (![p say:@{ @"t": @"list_get", @"from": @0 }]) return @"io";
-    NSDictionary *head = [p hear:@[ @"list", @"error" ]];
+/// Asks for a file, whose answer is a `kind`, and writes it to path. Why not, or "".
+static NSString *receive(Pipe *p, NSDictionary *ask, NSString *kind, NSString *path, int64_t most) {
+    if (![p say:ask]) return @"io";
+    NSDictionary *head = [p hear:@[ kind, @"error" ]];
     if (!head || [head[@"t"] isEqual:@"error"]) return why_of(head);
     const int64_t size = [head[@"size"] longLongValue];
-    if (size <= 0 || size > MOST) return @"too_big";
-    NSString *path = arriving();
+    if (size <= 0 || size > most) return @"too_big";
     [NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:@{ NSFileProtectionKey: NSFileProtectionCompleteUntilFirstUserAuthentication }];
     NSFileHandle *out = [NSFileHandle fileHandleForWritingAtPath:path];
     __block CC_SHA256_CTX sum;
@@ -138,7 +139,30 @@ static NSString *get(Pipe *p) {
     uint8_t h[CC_SHA256_DIGEST_LENGTH];
     CC_SHA256_Final(h, &sum);
     if (left != 0 || ![hex(h) isEqual:head[@"sha"]]) { [NSFileManager.defaultManager removeItemAtPath:path error:nil]; return left > 0 ? @"io" : @"cut"; }
-    return shell_arrived(path, size, YES);
+    return @"";
+}
+static NSString *get(Pipe *p) {
+    NSString *path = arriving(), *why = receive(p, @{ @"t": @"list_get", @"from": @0 }, @"list", path, MOST);
+    // Whole by its hash, so its length is the announced one.
+    return why.length ? why : shell_arrived(path, (int64_t)[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize, YES);
+}
+
+// The programme guide
+
+static NSString *guide_file(void) { return [keeper_support() stringByAppendingPathComponent:@"guide.bin"]; }
+static NSString *why_no_guide(enum guide_verdict v) { return v == GUIDE_OK ? @"" : v == GUIDE_NOT_A_GUIDE ? @"not_a_guide" : v == GUIDE_CUT ? @"cut" : v == GUIDE_TOO_BIG ? @"too_big" : @"io"; }
+static void tell_guide(void) {
+    NSData *small = [NSData dataWithContentsOfFile:guide_file()];
+    if (!small.length) return;
+    link_list([@"guide_sha\n" stringByAppendingString:sha_of(small.bytes, small.length)]);
+    shell_guide(small);
+}
+static NSString *get_guide(Pipe *p) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.guide"], *why = receive(p, @{ @"t": @"guide_get" }, @"guide", path, MOST_GUIDE);
+    if (!why.length) why = why_no_guide(guide_take(path.fileSystemRepresentation, guide_file().fileSystemRepresentation));
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    if (!why.length) tell_guide();
+    return why;
 }
 
 static NSString *put(Pipe *p) {
@@ -155,10 +179,13 @@ static NSString *put(Pipe *p) {
     return end && [end[@"t"] isEqual:@"ok"] ? @"" : why_of(end);
 }
 
-// From the address, on Wi-Fi only
+// From an address
 
 @interface Fetcher : NSObject <NSURLSessionDownloadDelegate>
 @property NSString *why;
+/// Where the file goes, and what is done with it then: why it was not taken, or "".
+@property NSString *path;
+@property (copy) NSString *(^take)(int64_t announced);
 @property (readonly) dispatch_semaphore_t done;
 @end
 @implementation Fetcher
@@ -171,10 +198,9 @@ static NSString *put(Pipe *p) {
     (void)s;
     const NSInteger code = [t.response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)t.response).statusCode : 0;
     if (code != 200) { self.why = code == 401 || code == 403 || code == 429 ? @"refused" : code == 404 || code == 410 ? @"not_found" : @"unavailable"; return; }
-    NSString *path = arriving();
-    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
-    if (![NSFileManager.defaultManager moveItemAtPath:at.path toPath:path error:nil]) return;
-    self.why = shell_arrived(path, t.response.expectedContentLength, NO);
+    [NSFileManager.defaultManager removeItemAtPath:self.path error:nil];
+    if (![NSFileManager.defaultManager moveItemAtPath:at.path toPath:self.path error:nil]) return;
+    self.why = self.take(t.response.expectedContentLength);
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
     (void)s; (void)t;
@@ -192,16 +218,19 @@ static NSString *put(Pipe *p) {
 static NSURLSession *fetching;
 static BOOL stopped;
 
-static NSString *fetch(void) {
-    NSURL *url = [NSURL URLWithString:address_get() ?: @""];
+/// far: on a network that costs something too. Waits.
+static NSString *download(NSString *address, NSString *path, BOOL far, NSString *(^take)(int64_t announced)) {
+    NSURL *url = [NSURL URLWithString:address ?: @""];
     if (!url) return @"io";
     NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
-    how.allowsCellularAccess = NO;
-    how.allowsExpensiveNetworkAccess = NO;
+    how.allowsCellularAccess = far;
+    how.allowsExpensiveNetworkAccess = far;
     how.timeoutIntervalForRequest = 30;
     how.timeoutIntervalForResource = 600;
-    how.HTTPAdditionalHeaders = @{ @"Accept-Encoding": @"identity" }; // packed, the length would say nothing about the list
+    how.HTTPAdditionalHeaders = @{ @"Accept-Encoding": @"identity" }; // packed, the length would say nothing about the file
     Fetcher *f = [Fetcher new];
+    f.path = path;
+    f.take = take;
     NSURLSession *s = [NSURLSession sessionWithConfiguration:how delegate:f delegateQueue:nil];
     @synchronized (Fetcher.class) {
         if (stopped) { [s invalidateAndCancel]; return @"stopped"; }
@@ -213,33 +242,71 @@ static NSString *fetch(void) {
     @synchronized (Fetcher.class) { fetching = nil; }
     return f.why;
 }
+static NSString *fetch(void) {
+    NSString *path = arriving();
+    return download(address_get(@"list"), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO); });
+}
+/// own: the addresses that the list names; empty: the kept ones.
+static NSString *fetch_guide(NSString *own) {
+    NSArray<NSString *> *all = [own.length ? own : address_get(@"guide") ?: @"" componentsSeparatedByString:@"\n"];
+    NSMutableArray<NSString *> *files = [NSMutableArray array];
+    NSString *missing = @"", *why = @"";
+    for (NSUInteger i = 0; i < all.count && i < 4; i++) @autoreleasepool {
+        NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"arriving-%lu.xml", (unsigned long)i]];
+        NSString *w = download(all[i], path, YES, ^(int64_t announced) { (void)announced; return @""; });
+        if ([w isEqual:@"stopped"]) { why = w; break; }
+        if (!w.length) [files addObject:path];
+        else if (!missing.length) missing = [w isEqual:@"no_wifi"] ? @"no_network" : w;
+    }
+    if (!why.length && !files.count) why = missing;
+    if (!why.length) {
+        const char *f[4];
+        for (NSUInteger i = 0; i < files.count; i++) f[i] = files[i].fileSystemRepresentation;
+        why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, guide_file().fileSystemRepresentation));
+        if (!why.length) { tell_guide(); why = missing.length ? [@"\n" stringByAppendingString:missing] : @""; }
+    }
+    for (NSString *f in files) [NSFileManager.defaultManager removeItemAtPath:f error:nil];
+    return why;
+}
 
-void lists_order(uint32_t what, NSData *body) {
+static dispatch_queue_t the_mover(void) {
     static dispatch_queue_t mover;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ mover = dispatch_queue_create("ev.iptv.lists", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
-    if (what == APP_LIST_STOP) {
+    return mover;
+}
+void lists_show_guide(void) { dispatch_async(the_mover(), ^{ tell_guide(); }); }
+
+void lists_order(uint32_t what, NSData *body) {
+    if (what == APP_LIST_STOP || what == APP_GUIDE_STOP) {
         @synchronized (Fetcher.class) { stopped = YES; [fetching invalidateAndCancel]; }
         return;
     }
     if (what == APP_LIST_ENTER) {
-        shell_enter_address(^(NSString *a) { link_list([@"address\n" stringByAppendingString:[a stringByReplacingOccurrencesOfString:@"\n" withString:@""]]); });
+        shell_enter_address(@"list_address", @"address_help", ^(NSString *a) { link_list([@"address\n" stringByAppendingString:[a stringByReplacingOccurrencesOfString:@"\n" withString:@""]]); });
         return;
     }
-    if (what == APP_LIST_FETCH) @synchronized (Fetcher.class) { stopped = NO; }
-    dispatch_async(mover, ^{
-        if (what == APP_LIST_ADDRESS) { address_put(body); return; }
-        if (what == APP_LIST_TELL) { NSString *a = address_get(); if (a) link_list([@"kept\n" stringByAppendingString:a]); return; }
+    if (what == APP_GUIDE_ENTER) {
+        shell_enter_address(@"guide_address", @"guide_help", ^(NSString *a) { link_list([@"guide_address\n" stringByAppendingString:a]); });
+        return;
+    }
+    if (what == APP_LIST_FETCH || what == APP_GUIDE_FETCH) @synchronized (Fetcher.class) { stopped = NO; }
+    dispatch_async(the_mover(), ^{
+        if (what == APP_LIST_ADDRESS) { address_put(@"list", body); return; }
+        if (what == APP_GUIDE_ADDRESS) { address_put(@"guide", body); return; }
+        if (what == APP_LIST_TELL) { NSString *a = address_get(@"list"); if (a) link_list([@"kept\n" stringByAppendingString:a]); return; }
+        if (what == APP_GUIDE_TELL) { NSString *a = address_get(@"guide"); if (a) link_list([@"guide_kept\n" stringByAppendingString:a]); return; }
         NSString *why = @"io";
         if (what == APP_LIST_FETCH) why = fetch();
+        else if (what == APP_GUIDE_FETCH) why = fetch_guide([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]);
         else {
             NSArray<NSString *> *to = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
             Pipe *p = [Pipe new];
-            if (to.count == 4 && [p open:to]) why = what == APP_LIST_GET ? get(p) : put(p);
+            if (to.count == 4 && [p open:to]) why = what == APP_GUIDE_GET ? get_guide(p) : what == APP_LIST_GET ? get(p) : put(p);
             [p close];
         }
         char line[64];
-        const int n = snprintf(line, sizeof line, "APP list job=%u %s", what, why.length ? why.UTF8String : "ok");
+        const int n = snprintf(line, sizeof line, "APP list job=%u %s", what, why.length ? [why stringByReplacingOccurrencesOfString:@"\n" withString:@" but "].UTF8String : "ok");
         app_note((const uint8_t *)line, (size_t)MIN(n, (int)sizeof line - 1));
         link_list([NSString stringWithFormat:@"done\n%u\n%@", what, why]);
     });

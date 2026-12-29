@@ -74,6 +74,7 @@ class MainActivity : Activity() {
         // The old list first: what is said about the new one comes after it.
         var ready = opened == 0 && showList()
         if (given.exists()) ready = take(given) || ready else if (!ready) showList()
+        box?.lists?.showGuide()
         note("APP home since_start_ms=${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()}")
         note("APP list opened=$opened ready=$ready ms=${(System.nanoTime() - t0) / 1000000}")
         asked.getStringExtra("tab")?.let { 
@@ -195,7 +196,9 @@ class MainActivity : Activity() {
             val s = screen ?: return "io"
             return try { worker.submit<String> { s.arrived(file, announced, sure) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
         }
-        fun enterAddress(done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.dialog(s, done) } } }
+        fun enterAddress(title: String, help: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.dialog(s, title, help, done) } } }
+        /** Hands the small programme guide to the screen. */
+        fun guide(small: ByteArray) { screen?.post(Native.GUIDE_READY, small) }
         fun press(what: String) { box?.press(what) }
         fun own(turn: Int, json: ByteArray) { screen?.player?.order(turn, json) }
         /** The app was swiped away: without a screen nothing answers any more. */

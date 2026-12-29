@@ -317,12 +317,13 @@ fn State.house_up(mut s: State, new: bool) {
     }
     let _ = s.ask_house("shared", "")
     s.list_up(other)
+    s.guide_up(other)
     s.ask_places()
 }
 
 /// A command somebody gave is still without its answer; what the house or the list asks by itself does not count.
 fn State.awaits(s: State) -> bool {
-    for n in s.link.pending { if !s.house.asked.contains(n) && !s.house.list.asked.contains(n) { return true } }
+    for n in s.link.pending { if !s.house.asked.contains(n) && !s.house.list.asked.contains(n) && !s.house.guide.asked.contains(n) { return true } }
     false
 }
 
@@ -391,8 +392,10 @@ fn State.house_opened(mut s: State, body: str) {
     s.tell_time(body[0..end])
     // The list may have been opened first; what is known of it is not in the file.
     let sha = s.house.list.sha.clone()
+    let guide = s.house.guide.sha.clone()
     s.house = House.read(body[end + 1..body.len()])
     s.house.list.sha = sha.clone()
+    s.house.guide.sha = guide.clone()
     s.spoken()
     if s.house.away {
         s.tv_on = s.house.tv_on
@@ -412,7 +415,10 @@ fn State.note_away(mut s: State) {
     s.house_write()
 }
 
+/// "milliseconds minutes": the time of day, and how far east of UTC its clock is.
 fn State.tell_time(mut s: State, text: str) {
-    let t = std.num.parse_u64(text) catch { _ => return }
+    let f = text.split(" ")
+    let t = std.num.parse_u64(f[0]) catch { _ => return }
+    s.east = if f.len() > 1 { std.num.parse_i64(f[1]) catch { _ => 0 } } else { 0 }
     if t > s.now { s.wall = t - s.now }
 }

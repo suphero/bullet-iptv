@@ -96,6 +96,8 @@ static BOOL take(NSString *file) {
     return NO;
 }
 
+void shell_guide(NSData *small) { tell(APP_GUIDE_READY, small); }
+
 NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure) {
     __block NSString *why = @"io";
     dispatch_sync(store(), ^{
@@ -128,6 +130,7 @@ void keeper_open(void (^tell_screen)(int code, NSData *data), void (^done)(void)
         BOOL ready = opened == LIST_OK && show_list();
         if (offered) ready = take(given) || ready;
         else if (!ready) show_list();
+        lists_show_guide();
         struct kinfo_proc me; size_t size = sizeof me;
         if (!sysctl((int[]){ CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() }, 4, &me, &size, NULL, 0)) {
             struct timeval now; gettimeofday(&now, NULL);

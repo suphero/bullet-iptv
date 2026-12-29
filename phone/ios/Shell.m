@@ -23,9 +23,9 @@ static unsigned long long memory(void) {
 
 static __weak BloodViewController *the_screen;
 
-void shell_enter_address(void (^done)(NSString *)) {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:words(@"list_address")
-        message:words(@"address_help") preferredStyle:UIAlertControllerStyleAlert];
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:words(title)
+        message:words(help) preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
         f.placeholder = @"http://…";
         f.keyboardType = UIKeyboardTypeURL;

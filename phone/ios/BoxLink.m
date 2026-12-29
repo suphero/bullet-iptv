@@ -58,7 +58,8 @@ static NSURL *house_file(void) {
     [NSFileManager.defaultManager createDirectoryAtPath:keeper_support() withIntermediateDirectories:YES attributes:nil error:nil];
     return [NSURL fileURLWithPath:[keeper_support() stringByAppendingPathComponent:@"house.json"]];
 }
-static NSData *time_of_day(void) { return [[NSString stringWithFormat:@"%lld", (long long)(NSDate.date.timeIntervalSince1970 * 1000)] dataUsingEncoding:NSUTF8StringEncoding]; }
+/// And how many minutes east of UTC it is here.
+static NSData *time_of_day(void) { return [[NSString stringWithFormat:@"%lld %ld", (long long)(NSDate.date.timeIntervalSince1970 * 1000), (long)(NSTimeZone.localTimeZone.secondsFromGMT / 60)] dataUsingEncoding:NSUTF8StringEncoding]; }
 static void house_put(NSData *body) {
     static dispatch_queue_t files; static dispatch_once_t once;
     dispatch_once(&once, ^{ files = dispatch_queue_create("ev.iptv.house", DISPATCH_QUEUE_SERIAL); });

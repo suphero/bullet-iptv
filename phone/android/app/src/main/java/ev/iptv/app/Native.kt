@@ -11,6 +11,7 @@ object Native {
     const val ASK_PRIVACY = 5
     const val ASK_LICENCES = 6
     const val LINK = 7
+    const val GUIDE_READY = 11
     const val TAKING = 7
     const val UNREADABLE = 8
 
@@ -27,6 +28,11 @@ object Native {
     /** The list in use as it was given, or null. Read it on the worker or before two more lists were accepted. */
     @JvmStatic external fun listBytes(): java.nio.ByteBuffer?
     @JvmStatic external fun listDiscard(dir: String)
+
+    /** Makes the small guide out of [files]; [out] stays as it is without a good one. A place in [Lists.GUIDE_WHY]. */
+    @JvmStatic external fun guideMake(files: Array<String>, nowS: Long, out: String): Int
+    /** The same for a small guide that the box made. */
+    @JvmStatic external fun guideTake(file: String, out: String): Int
 
     /** Called by the screens, on the thread that draws. */
     @JvmStatic fun ask(what: Int) = MainActivity.ask(what)

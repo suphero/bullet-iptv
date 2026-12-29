@@ -27,6 +27,9 @@ pub enum Msg {
     ListNow
     ListForget
     ListTake { yes: bool }
+    GuideAddress
+    GuideNow
+    GuideForget
     /// Opens the page for choosing a group; Lands shows the lands in it, or its groups again.
     ChooseGroup
     /// What looks like the search field was touched: its page opens and the keyboard with it.
@@ -120,6 +123,9 @@ pub struct State {
     asked_ns: u64 = 0
     times: Vec<str> = []
     cat: liste.Catalog
+    /// The programme guide, and how many minutes east of UTC this device's clock is.
+    guide: liste.Guide
+    east: i64 = 0
     hidden: liste.Hidden
     /// Which list the addresses in `cat` belong to.
     version: u32 = 0
@@ -198,7 +204,7 @@ pub struct State {
 pub fn State.new() -> State {
     let cat = liste.finish(liste.Builder.new())
     State {
-        hidden: liste.Hidden.nothing(), cat: move cat, nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
+        hidden: liste.Hidden.nothing(), cat: move cat, guide: liste.Guide.none(), nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
         land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, off: Map.new(), off_all: 0, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
         seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, seen: Map.new(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
     }
@@ -229,6 +235,8 @@ pub const OPEN_TAB: i32 = 5
 pub const LIST_NEWS: i32 = 6
 /// One of the `LINK_` bytes and what belongs to it.
 pub const LINK: i32 = 7
+/// The small file of a programme guide, as core/guide.blood reads it.
+pub const GUIDE_READY: i32 = 11
 
 /// Decodes an index into a box for LIST_READY. For a background thread; 0 when the index is stale.
 pub fn boxed_list(index: [u8], source_len: u64) -> u64 {
@@ -268,6 +276,7 @@ pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.Windo
     } else if code == LIST_MISSING { s.status = .Missing }
     else if code == LIST_NEWS { s.hear(data) }
     else if code == LINK { s.linked(data) }
+    else if code == GUIDE_READY { s.take_guide(data) }
     else if code == BAR && data.len() == 1 { s.bar_touched(data[0]) }
     else if code == GLASS && data.len() == 2 {
         s.glass = true
@@ -650,6 +659,9 @@ fn State.act(mut s: State, msg: Msg) {
         .ListNow => { s.list_act(msg) }
         .ListForget => { s.list_act(msg) }
         .ListTake { .. } => { s.list_act(msg) }
+        .GuideAddress => { s.guide_act(msg) }
+        .GuideNow => { s.guide_act(msg) }
+        .GuideForget => { s.guide_act(msg) }
         .ChooseGroup => { s.choose_open(false) }
         .AskField => { apply(mut s, .Tab { page: .Find }) }
         .TakeOffer => {

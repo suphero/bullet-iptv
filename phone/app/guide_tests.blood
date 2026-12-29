@@ -1,0 +1,217 @@
+namespace phoneapp
+
+const DAY0: u64 = 1798560000000
+
+/// A phone without a box at 16:00 UTC, whose list may name guides itself.
+fn lone(own: str) -> State {
+    let s = ready()
+    let _ = s.attach(list("#EXTM3U$own\n#EXTINF:-1 tvg-id=\"a.tr\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",B\nhttp://h/live/u/p/2.ts\n#EXTINF:-1 group-title=\"F\",A\nhttp://h/movie/u/p/3.mkv\n"), 2)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    s.orders.clear()
+    s
+}
+
+fn at_ms(mut s: State, ms: u64) { s.linked(text_event(LINK_WAKE, 0, "${DAY0 + ms} 180")) }
+
+fn played(mut s: State, phase: PlayPhase) {
+    s.link.state.phase = phase
+    s.renew()
+}
+
+fn bodies(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in s.orders { if o is .List { body, .. } { out.push(body.clone()) } }
+    out
+}
+
+/// What the box says of its guide.
+fn guide_info(sha: str, more: str) -> str { "{\"t\":\"guide_info\",\"version\":2,\"size\":9,\"sha\":\"$sha\",\"last\":5$more}" }
+
+fn guide_line(s: State) -> Setting {
+    for l in s.guide_lines() { return l.clone() }
+    Setting { what: .None, name: "", about: "", msg: .None }
+}
+
+test "guide_alone" {
+    let s = lone("")
+    s.renew()
+    assert jobs(s).is_empty()
+    listed(mut s, "guide_address\nhttp://g/a")
+    assert jobs(s) == [GUIDE_ADDRESS, GUIDE_FETCH] && bodies(s) == ["http://g/a", ""]
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 86399000)
+    assert jobs(s).len() == 2
+    for p in [PlayPhase.Opening, .Playing, .Waiting, .Paused] {
+        s.link.state.phase = p
+        at_ms(mut s, 86400000)
+        assert jobs(s).len() == 2
+    }
+    played(mut s, .Idle)
+    assert jobs(s).len() == 3
+    // A failure waits an hour, and says why.
+    listed(mut s, "done\n9\nnot_a_guide")
+    at_ms(mut s, 86400000 + 3599000)
+    assert jobs(s).len() == 3 && s.guide_lines()[1].about == s.say("guide_not_a_guide")
+    at_ms(mut s, 86400000 + 3600000)
+    assert jobs(s).len() == 4
+    // A stream needs the connection, and the guide is fetched when it is over.
+    played(mut s, .Opening)
+    played(mut s, .Playing)
+    assert jobs(s)[4] == GUIDE_STOP && jobs(s).len() == 5
+    listed(mut s, "done\n9\nstopped")
+    assert jobs(s).len() == 5
+    played(mut s, .Idle)
+    assert jobs(s).len() == 6 && jobs(s)[5] == GUIDE_FETCH
+}
+
+test "guide_of_two_addresses_one_may_fail" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://a http://b")
+    listed(mut s, "done\n9\n\nnot_found")
+    assert s.guide_lines()[1].about == s.say("guide_not_a_guide")
+    at_ms(mut s, 3600000)
+    assert jobs(s).len() == 2
+}
+
+test "guide_and_list_take_turns" {
+    let s = lone("")
+    listed(mut s, "address\nhttp://h/a")
+    listed(mut s, "guide_address\nhttp://g/a")
+    assert jobs(s) == [LIST_ADDRESS, LIST_FETCH, GUIDE_ADDRESS]
+    listed(mut s, "done\n3\n")
+    assert jobs(s)[3] == GUIDE_FETCH
+    apply(mut s, .ListNow)
+    assert jobs(s).len() == 4
+    listed(mut s, "done\n9\n")
+    assert jobs(s)[4] == LIST_FETCH
+}
+
+test "guide_with_box" {
+    let s = paired()
+    assert spoken(s).contains("\"guide_info\"")
+    listed(mut s, "guide_sha\naaa")
+    from_box(mut s, guide_info("aaa", ""))
+    assert jobs(s).is_empty()
+    from_box(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":\"k\"}")
+    from_box(mut s, guide_info("bbb", ""))
+    assert jobs(s).is_empty()
+    from_box(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert jobs(s) == [GUIDE_GET] && bodies(s)[0].starts_with("192.168.0.9\n27800\n")
+    // One that did not come is not asked for at once again, and one that is no guide never.
+    listed(mut s, "done\n8\nio")
+    from_box(mut s, guide_info("bbb", ""))
+    assert jobs(s).len() == 1
+    s.now += 61000
+    from_box(mut s, guide_info("bbb", ""))
+    assert jobs(s).len() == 2
+    listed(mut s, "done\n8\nnot_a_guide")
+    s.now += 61000
+    from_box(mut s, guide_info("bbb", ""))
+    assert jobs(s).len() == 2
+    from_box(mut s, guide_info("", "").replace("\"version\":2", "\"version\":0"))
+    assert jobs(s).len() == 2
+}
+
+test "guide_with_an_older_box" {
+    let s = paired()
+    from_box(mut s, "{\"t\":\"error\",\"n\":${s.house.guide.info},\"why\":\"unknown\"}")
+    assert jobs(s).is_empty() && s.toast_.is_empty()
+    assert guide_line(s).about == s.say("guide_old_box") && s.guide_lines().len() == 1
+}
+
+test "guide_of_the_list_goes_first" {
+    let s = lone(" url-tvg=\"http://l/own.xml\"")
+    s.renew()
+    assert jobs(s) == [GUIDE_FETCH] && bodies(s) == ["http://l/own.xml"]
+    assert guide_line(s).about == s.say("guide_from_list") && guide_line(s).msg.is_none()
+    assert !s.house.write().contains("own.xml")
+    listed(mut s, "done\n9\n")
+    let again = House.read(s.house.write())
+    s.house = move again
+    s.renew()
+    assert jobs(s).len() == 1
+    // The box's list names it for the whole house.
+    let p = paired()
+    from_box(mut p, guide_info("", ",\"from_list\":true"))
+    assert guide_line(p).about == p.say("guide_from_list") && guide_line(p).msg.is_none()
+}
+
+test "guide_addresses" {
+    let s = lone("")
+    listed(mut s, "guide_address\n  http://a  https://b\nhttp://c\thttp://d ")
+    assert bodies(s)[0] == "http://a\nhttps://b\nhttp://c\nhttp://d"
+    assert !s.house.write().contains("http")
+    for bad in ["ftp://a", "http://a merhaba", "http://a http://b http://c http://d http://e"] {
+        let t = lone("")
+        listed(mut t, "guide_address\n$bad")
+        assert jobs(t).is_empty() && !t.toast_.is_empty() && !t.house.guide.has_url
+    }
+    listed(mut s, "done\n9\n")
+    apply(mut s, .GuideForget)
+    assert bodies(s)[2].is_empty() && jobs(s)[2] == GUIDE_ADDRESS && !s.house.guide.has_url
+}
+
+test "guide_addresses_are_the_house's" {
+    let s = paired()
+    from_box(mut s, guide_info("", ""))
+    listed(mut s, "guide_address\nhttp://a http://b?x=\"y")
+    assert spoken(s).contains("\"guide_urls\"") && spoken(s).contains(",\"urls\":[\"http://a\",\"http://b?x=\\\"y\"]")
+    assert jobs(s) == [GUIDE_ADDRESS]
+    apply(mut s, .GuideForget)
+    assert spoken(s).contains(",\"urls\":[]")
+}
+
+test "guide_addresses_go_to_a_new_box" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://a")
+    listed(mut s, "done\n9\n")
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    from_box(mut s, "{\"t\":\"welcome\"}")
+    from_box(mut s, guide_info("", ",\"has_url\":false"))
+    assert jobs(s)[2] == GUIDE_TELL
+    listed(mut s, "guide_kept\nhttp://a")
+    assert spoken(s).contains(",\"urls\":[\"http://a\"]")
+    from_box(mut s, guide_info("", ",\"has_url\":false"))
+    assert jobs(s).len() == 3
+}
+
+/// The small file of a guide in which A shows two things in a row, from 16:00 UTC on.
+fn small_guide() -> std.bytes.Bytes {
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a.tr\"><title>Haber</title></programme><programme start=\"20261229170000 +0000\" stop=\"20261229180000 +0000\" channel=\"a.tr\"><title>Dizi</title></programme></tv>"), true)
+    liste.GuideMaker.finish(move m)
+}
+
+test "guide_moves_on" {
+    let s = lone("")
+    assert s.on_air(0).is_none()
+    s.take_guide(small_guide())
+    let a = s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }
+    assert a.title == "Haber" && s.hour(a.from) == "19:00" && s.hour(a.to) == "20:00" && a.next == "Dizi" && a.next_from == a.to
+    s.now += 3600000
+    let b = s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }
+    assert b.title == "Dizi" && b.next.is_empty()
+    s.now += 3600000
+    assert s.on_air(0).is_none()
+}
+
+test "guide_only_for_channels_it_knows" {
+    let s = lone("")
+    s.take_guide(small_guide())
+    assert s.on_air(1).is_none() && s.on_air(2).is_none() && s.on_air(liste.NONE).is_none()
+    // Something else than a guide leaves the old one in use.
+    s.take_guide(std.bytes.of_str("<html></html>"))
+    assert s.on_air(0).is_some()
+}
+
+test "guide_hour" {
+    let s = lone("")
+    assert s.hour(1798560000) == "19:00"
+    s.linked(text_event(LINK_WAKE, 0, "$DAY0"))
+    assert s.hour(1798560000) == "16:00"
+    s.linked(text_event(LINK_WAKE, 0, "$DAY0 -300"))
+    assert s.hour(1798560000) == "11:00"
+    s.linked(text_event(LINK_WAKE, 0, "$DAY0 330"))
+    assert s.hour(1798560000 - 57600) == "05:30"
+}

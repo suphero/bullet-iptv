@@ -27,13 +27,15 @@ import javax.net.ssl.SSLContext
 import kotlin.concurrent.thread
 
 /**
- * Moves the list: from the box, to the box, or from its address. One thing at a time, on a thread of its own.
+ * Moves the list: from the box, to the box, or from its address, and the programme guide the same way. One thing at a time, on a thread of its own.
  * [tell] takes a LINK_LIST text. The address and the list hold the subscription: nothing of them is ever logged, and a
  * reason is always one word of ours, because exceptions quote addresses.
  */
 class Lists(private val context: Context, private val trust: (print: String) -> SSLContext, private val tell: (String) -> Unit) {
     private val mover = Executors.newSingleThreadExecutor()
     private val vault = Vault(context, "list-address")
+    private val guides = Vault(context, "guide-address")
+    private val guide = File(context.filesDir, "guide.bin")
     @Volatile private var web: HttpURLConnection? = null
     @Volatile private var stopped = false
 
@@ -44,16 +46,21 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         when (what) {
             GET, PUT -> mover.execute { done(what) { val f = body.split("\n"); if (f.size == 4) Box(f[0], f[1].toInt(), f[2], f[3]).use { if (what == GET) get(it) else put(it) } else "io" } }
             FETCH -> { stopped = false; mover.execute { done(what, ::fetch) } }
-            STOP -> { stopped = true; thread { web?.disconnect() } }
+            GUIDE_GET -> mover.execute { done(what) { val f = body.split("\n"); if (f.size == 4) Box(f[0], f[1].toInt(), f[2], f[3]).use(::getGuide) else "io" } }
+            GUIDE_FETCH -> { stopped = false; mover.execute { done(what) { fetchGuide(body) } } }
+            GUIDE_ADDRESS -> mover.execute { guides.put(body.toByteArray().takeIf { it.isNotEmpty() }) }
+            GUIDE_ENTER -> MainActivity.enterAddress("guide_address", "guide_help") { tell("guide_address\n$it") }
+            GUIDE_TELL -> mover.execute { guides.get()?.let { tell("guide_kept\n" + String(it)) } }
+            STOP, GUIDE_STOP -> { stopped = true; thread { web?.disconnect() } }
             ADDRESS -> mover.execute { vault.put(body.toByteArray().takeIf { it.isNotEmpty() }) }
-            ENTER -> MainActivity.enterAddress { tell("address\n" + it.replace("\n", "").trim()) }
+            ENTER -> MainActivity.enterAddress("list_address", "address_help") { tell("address\n" + it.replace("\n", "").trim()) }
             TELL -> mover.execute { vault.get()?.let { tell("kept\n" + String(it)) } }
         }
     }
 
     private fun done(what: Int, act: () -> String) {
         val why = try { act() } catch (_: IOException) { "io" } catch (_: JSONException) { "io" } catch (_: RuntimeException) { "io" }
-        MainActivity.note("APP list job=$what " + if (why.isEmpty()) "ok" else why)
+        MainActivity.note("APP list job=$what " + why.replace("\n", " but ").ifEmpty { "ok" })
         tell("done\n$what\n$why")
     }
 
@@ -78,13 +85,19 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         val head = box.hear("list", "error")
         if (head.getString("t") == "error") return head.optString("why", "io")
         val size = head.getLong("size")
-        if (size !in 1..MOST) return "too_big"
         val file = File(context.cacheDir, "arriving.m3u")
+        return box.receive(file, head, MOST) ?: MainActivity.arrived(file, size, sure = true)
+    }
+
+    /** What follows [head]; null when it is whole. */
+    private fun Box.receive(file: File, head: JSONObject, most: Long): String? {
+        val size = head.getLong("size")
+        if (size !in 1..most) return "too_big"
         val sum = MessageDigest.getInstance("SHA-256")
         var left = size
-        file.outputStream().use { out -> while (left > 0) { val p = box.frame(); out.write(p); sum.update(p); left -= p.size } }
+        file.outputStream().use { out -> while (left > 0) { val p = frame(); out.write(p); sum.update(p); left -= p.size } }
         if (left != 0L || hex(sum) != head.getString("sha")) { file.delete(); return if (left > 0) "io" else "cut" }
-        return MainActivity.arrived(file, size, sure = true)
+        return null
     }
 
     private fun put(box: Box): String {
@@ -104,6 +117,52 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         val can = net.getNetworkCapabilities(net.activeNetwork) ?: return "no_network"
         if (!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return "no_wifi"
         val file = File(context.cacheDir, "arriving.m3u")
+        return try { download(url, file) { MainActivity.arrived(file, it, sure = false) } } finally { file.delete() }
+    }
+
+    /** The guide's files, on any network: from the addresses that the list names, or else the kept ones. */
+    private fun fetchGuide(own: String): String {
+        val urls = own.ifEmpty { guides.get()?.let { String(it) } ?: return "io" }.split("\n")
+        val net = context.getSystemService(ConnectivityManager::class.java)
+        if (net.activeNetwork == null) return "no_network"
+        val files = mutableListOf<File>()
+        var missing = ""
+        try {
+            urls.forEachIndexed { i, url ->
+                val f = File(context.cacheDir, "arriving-$i.xml")
+                val why = download(url, f) { "" }
+                if (why == "stopped") { f.delete(); return why }
+                if (why.isEmpty()) files += f else { f.delete(); if (missing.isEmpty()) missing = why }
+            }
+            if (files.isEmpty()) return missing
+            val why = GUIDE_WHY[Native.guideMake(files.map { it.path }.toTypedArray(), System.currentTimeMillis() / 1000, guide.path)]
+            if (why.isNotEmpty()) return why
+        } finally { files.forEach { it.delete() } }
+        tellGuide()
+        return if (missing.isEmpty()) "" else "\n$missing"
+    }
+
+    private fun getGuide(box: Box): String {
+        box.say(JSONObject().put("t", "guide_get"))
+        val head = box.hear("guide", "error")
+        if (head.getString("t") == "error") return head.optString("why", "io")
+        val file = File(context.cacheDir, "arriving.guide")
+        box.receive(file, head, MOST_GUIDE)?.let { return it }
+        val why = GUIDE_WHY[Native.guideTake(file.path, guide.path)]
+        file.delete()
+        if (why.isEmpty()) tellGuide()
+        return why
+    }
+
+    fun showGuide() = mover.execute { if (guide.exists()) tellGuide() }
+    private fun tellGuide() {
+        val small = try { guide.readBytes() } catch (_: IOException) { return }
+        tell("guide_sha\n" + hex(ByteBuffer.wrap(small)))
+        MainActivity.guide(small)
+    }
+
+    /** Into [file], and [take] with the length its sender announced. Why not, or "". */
+    private fun download(url: String, file: File, take: (Long) -> String): String {
         try {
             var at = URL(url)
             repeat(6) {
@@ -111,7 +170,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 val c = (at.openConnection() as HttpURLConnection).also { web = it }
                 try {
                     c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 30_000; c.useCaches = false
-                    c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the list
+                    c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the file
                     when (c.responseCode) {
                         200 -> {
                             val size = c.contentLengthLong
@@ -121,7 +180,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                                 val b = ByteArray(1 shl 16)
                                 while (true) { if (stopped) return "stopped"; val k = c.inputStream.read(b); if (k < 0) break; n += k; if (n > MOST) return "too_big"; out.write(b, 0, k) }
                             }
-                            return MainActivity.arrived(file, size, sure = false)
+                            return take(size)
                         }
                         301, 302, 303, 307, 308 -> { at = URL(at, c.getHeaderField("Location") ?: return "unavailable"); if (at.protocol != "http" && at.protocol != "https") return "unavailable" }
                         401, 403, 429 -> return "refused"
@@ -131,7 +190,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 } finally { c.disconnect() }
             }
             return "unavailable"
-        } catch (_: UnknownHostException) { return "unavailable" } catch (_: IOException) { return if (stopped) "stopped" else "io" } finally { file.delete(); web = null }
+        } catch (_: UnknownHostException) { return "unavailable" } catch (_: IOException) { return if (stopped) "stopped" else "io" } finally { web = null }
     }
 
     private fun hex(b: ByteBuffer) = hex(MessageDigest.getInstance("SHA-256").apply { update(b) })
@@ -139,20 +198,24 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
 
     companion object {
         const val GET = 1; const val PUT = 2; const val FETCH = 3; const val ADDRESS = 4; const val ENTER = 5; const val TELL = 6; const val STOP = 7
+        const val GUIDE_GET = 8; const val GUIDE_FETCH = 9; const val GUIDE_ADDRESS = 10; const val GUIDE_ENTER = 11; const val GUIDE_TELL = 12; const val GUIDE_STOP = 13
         private const val PIECE = 256 * 1024
         private const val MOST = 100L * 1024 * 1024
+        private const val MOST_GUIDE = 8L * 1024 * 1024
         /** By the verdicts of the list store. The same list again is as good as a new one. */
         val WHY = listOf("", "", "empty", "not_a_list", "cut", "", "too_big")
+        /** By the verdicts of the guide store. */
+        private val GUIDE_WHY = listOf("", "not_a_guide", "cut", "too_big", "io")
 
-        fun dialog(a: Activity, done: (String) -> Unit) {
+        fun dialog(a: Activity, title: String, help: String, done: (String) -> Unit) {
             val field = EditText(a).apply {
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
                 hint = "http://…"; isSingleLine = true
             }
             val side = (20 * a.resources.displayMetrics.density).toInt()
-            val window = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say("list_address"))
-                .setMessage(Said.say("address_help"))
+            val window = AlertDialog.Builder(a, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title))
+                .setMessage(Said.say(help))
                 .setView(FrameLayout(a).apply { setPadding(side, 0, side, 0); addView(field) })
                 .setNegativeButton(Said.say("cancel"), null).setPositiveButton(Said.say("save")) { _, _ -> done(field.text.toString()) }.show()
             // The keyboard's done key is the same as Save.

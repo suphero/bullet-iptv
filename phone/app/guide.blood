@@ -1,0 +1,317 @@
+/// The programme guide on this phone: when it is got, its lines in the settings, and what is on. With a box, the box
+/// fetches it and the phones take it from there; a phone alone fetches by itself. The addresses are the shell's to keep,
+/// as the list's is: they pass through here once and are never kept, shown or logged.
+namespace phoneapp
+
+/// `what` of an `Order.List`, after the list's own. GET carries where the box is and the token.
+pub const GUIDE_GET: u32 = 8
+/// The body has the addresses that the list names, one a line; empty: the kept ones.
+pub const GUIDE_FETCH: u32 = 9
+/// Keeps the addresses in the body, one a line; an empty body forgets them.
+pub const GUIDE_ADDRESS: u32 = 10
+pub const GUIDE_ENTER: u32 = 11
+/// Gives the kept addresses back once, for a box that has none.
+pub const GUIDE_TELL: u32 = 12
+pub const GUIDE_STOP: u32 = 13
+
+const MOST_ADDRESSES: u64 = 4
+const GUIDE_EVERY_MS: u64 = 24 * HOUR_MS
+
+/// The guide of the box, as it told.
+pub struct BoxGuide {
+    pub version: u64
+    pub sha: str
+    /// The box's list names the guide itself.
+    pub from_list: bool
+    pub has_url: bool
+    pub last: u64
+    pub why: str
+    pub busy: bool
+}
+
+pub struct Guiding {
+    /// What this phone does by itself. Times are times of day in milliseconds.
+    pub has_url: bool = false
+    pub last: u64 = 0
+    pub tried: u64 = 0
+    pub why: str = ""
+    /// Which of the list's addresses were fetched last; they cannot be told from it.
+    pub of: u64 = 0
+    /// Of the guide in use; empty without one.
+    pub sha: str = ""
+    pub from_box: Option<BoxGuide> = .None
+    /// The box's app knows no guide.
+    old_box: bool = false
+    /// What the shell is busy with, 0 when nothing.
+    job: u32 = 0
+    stopping: bool = false
+    wanted: bool = false
+    hand: bool = false
+    /// Not before this, in the time of `State.now`.
+    not_before: u64 = 0
+    /// A guide of the box this phone could not use.
+    useless: str = ""
+    asked: Vec<u32> = []
+    /// The command that asks for the box's guide, the one that carries this phone's addresses, and whether the box must be given them again.
+    info: u32 = 0
+    given: u32 = 0
+    owed: bool = false
+}
+
+/// What a channel shows, in Unix seconds. Without a programme at the moment `title` is empty; without a next one `next` is.
+pub struct Air { pub title: str, pub from: u32, pub to: u32, pub next: str, pub next_from: u32 }
+
+fn read_box_guide(text: str) -> Option<BoxGuide> {
+    let g = box_guide(text) catch { std.json.Bad { .. } => return .None }
+    .Some(g)
+}
+
+priv fn box_guide(text: str) -> BoxGuide fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    BoxGuide {
+        version: c.u64_or("version", 0)?, sha: c.str_or("sha", "")?, from_list: c.bool_or("from_list", false)?, has_url: c.bool_or("has_url", false)?
+        last: c.u64_or("last", 0)?, why: c.str_or("why", "")?, busy: c.bool_or("busy", false)?
+    }
+}
+
+/// The part of this phone's file about the guide.
+fn Guiding.text(g: Guiding) -> str { "{\"has_url\":${g.has_url},\"last\":${g.last},\"tried\":${g.tried},\"why\":${std.json.encode<str>(g.why)},\"of\":${g.of}}" }
+
+fn Guiding.read(c: std.json.Cursor) -> Guiding fails { std.json.Bad } {
+    let g = Guiding {}
+    g.has_url = c.bool_or("has_url", false)?
+    g.last = c.u64_or("last", 0)?
+    g.tried = c.u64_or("tried", 0)?
+    g.why = c.str_or("why", "")?
+    g.of = c.u64_or("of", 0)?
+    g
+}
+
+priv fn mark_of(urls: Vec<str>) -> u64 {
+    let h: u64 = 5381
+    for u in urls { for b in std.bytes.of_str(u) { h = (h * 33 + b.to_u64()) % 4294967296 } }
+    h
+}
+
+/// The next thing to do about the guide, if any. The list goes first, and one thing at a time.
+fn State.renew_guide(mut s: State) {
+    let g = s.house.guide.clone()
+    let phase = s.link.state.phase
+    let moving = phase == .Opening || phase == .Playing || phase == .Waiting
+    if g.job == GUIDE_FETCH && moving && !g.stopping {
+        s.house.guide.stopping = true
+        s.list_order(GUIDE_STOP, "")
+    }
+    if g.job != 0 || s.house.list.job != 0 || moving { return }
+    if s.on_box() {
+        let .Some(b) = g.from_box else { return }
+        let .Some(k) = s.link.known else { return }
+        if s.link.phase != .Up || s.now < g.not_before || b.version == 0 || b.sha == g.sha || b.sha == g.useless { return }
+        s.house.guide.job = GUIDE_GET
+        s.list_order(GUIDE_GET, "${k.host}\n${k.port}\n${k.print}\n${k.token}")
+        return
+    }
+    // Before the list is there nobody knows whether it names a guide.
+    if phase == .Paused || s.status != .Ready || s.wall == 0 { return }
+    let own = s.cat.guide_urls()
+    if own.is_empty() && !g.has_url { return }
+    let of = if own.is_empty() { g.of } else { mark_of(own) }
+    if !g.wanted && of == g.of && !(s.long_since(g.last, GUIDE_EVERY_MS) && s.long_since(g.tried, HOUR_MS)) { return }
+    s.house.guide.job = GUIDE_FETCH
+    s.house.guide.wanted = false
+    s.house.guide.tried = s.day_ms()
+    s.house.guide.of = of
+    s.house.dirty = true
+    s.list_order(GUIDE_FETCH, std.text.join(own, "\n"))
+}
+
+priv fn State.ask_guide(mut s: State, what: str, more: str) -> u32 {
+    let (n, orders) = s.link.ask(s.now, what, more)
+    for i in 0..orders.len() { s.orders.push(orders[i].clone()) }
+    s.house.guide.asked.push(n)
+    n
+}
+
+/// The connection is up. A box that was just paired gets this phone's addresses, unless it has some.
+fn State.guide_up(mut s: State, new: bool) {
+    s.house.guide.from_box = .None
+    s.house.guide.old_box = false
+    s.house.guide.hand = new && s.house.guide.has_url
+    s.house.guide.info = s.ask_guide("guide_info", "")
+}
+
+/// What the box said of its guide.
+fn State.guide_news(mut s: State) {
+    for x in std.mem.take(mut s.link.guides) {
+        if read_box_guide(x) is .Some(b) {
+            if s.house.guide.owed || (s.house.guide.hand && !b.has_url) { s.list_order(GUIDE_TELL, "") }
+            s.house.guide.hand = false
+            s.house.guide.owed = false
+            s.house.guide.old_box = false
+            s.house.guide.from_box = .Some(b)
+        }
+    }
+}
+
+/// True: the answer was to a command about the guide.
+fn State.guide_heard(mut s: State, r: Reply) -> bool {
+    if !s.house.guide.asked.contains(r.n) { return false }
+    s.house.guide.asked = s.house.guide.asked.filter { n => n != r.n }
+    if r.why == "unknown" { s.house.guide.old_box = true }
+    else if r.n == s.house.guide.info { return true } // nobody asked for it
+    else if r.why == "playing" { s.toast("stop_the_stream_on_the_tv_first") }
+    else if r.why == "bad" { s.toast("box_refused_the_address") }
+    else if r.why == "failed" { s.toast("the_mi_box_could_not_keep_the") }
+    else if r.why == "lost" {
+        let address = r.n == s.house.guide.given
+        if address { s.house.guide.owed = true }
+        s.toast(if address { "could_not_reach_the_mi_box_it" } else { "could_not_reach_the_mi_box" })
+    }
+    true
+}
+
+/// LINK_LIST, when its first line is about the guide. False: it is not.
+fn State.guide_told(mut s: State, what: str, rest: str) -> bool {
+    if what == "guide_sha" { s.house.guide.sha = rest.clone() }
+    else if what == "guide_address" { s.guide_entered(rest) }
+    else if what == "guide_kept" { if s.box_is_up() { s.give_guide(rest.split("\n")) } }
+    else { return false }
+    true
+}
+
+/// The shell ended a job of the guide's. `partly`: why one of the files is missing in a guide that was made.
+fn State.guide_done(mut s: State, job: u32, why: str, partly: str) {
+    if s.house.guide.job != 0 && s.house.guide.job != job { return }
+    s.house.guide.job = 0
+    s.house.guide.stopping = false
+    if job == GUIDE_FETCH && why == "stopped" { s.house.guide.wanted = true }
+    else if job == GUIDE_FETCH {
+        if why.is_empty() { s.house.guide.last = s.day_ms() }
+        s.house.guide.why = if why.is_empty() { partly.clone() } else { why.clone() }
+    } else if !why.is_empty() {
+        s.house.guide.not_before = s.now + LIST_AGAIN_MS
+        if why == "not_a_guide" || why == "cut" || why == "too_big" { if s.house.guide.from_box is .Some(b) { s.house.guide.useless = b.sha.clone() } }
+    }
+    s.house_mark()
+}
+
+priv fn State.guide_entered(mut s: State, text: str) {
+    let urls: Vec<str> = []
+    for w in text.replace("\t", " ").replace("\r", " ").replace("\n", " ").split(" ") { if !w.is_empty() { urls.push(w.clone()) } }
+    if urls.is_empty() { return }
+    for u in urls {
+        if !u.starts_with("http://") && !u.starts_with("https://") {
+            s.toast("the_address_must_begin_with_http_or")
+            return
+        }
+    }
+    if urls.len() > MOST_ADDRESSES {
+        s.toast("guide_help")
+        return
+    }
+    s.toast_ = ""
+    s.list_order(GUIDE_ADDRESS, std.text.join(urls, "\n"))
+    s.house.guide.has_url = true
+    s.house.guide.last = 0
+    s.house.guide.tried = 0
+    s.house.guide.why = ""
+    if s.box_is_up() { s.give_guide(urls) } else { s.house.guide.wanted = true }
+    s.house_mark()
+}
+
+priv fn State.give_guide(mut s: State, urls: Vec<str>) { s.house.guide.given = s.ask_guide("guide_urls", ",\"urls\":${std.json.encode<Vec<str>>(urls)}") }
+
+fn State.guide_act(mut s: State, msg: Msg) {
+    let up = s.box_is_up()
+    match msg {
+        .GuideAddress => { s.list_order(GUIDE_ENTER, "") }
+        .GuideNow => {
+            let phase = s.link.state.phase
+            if up { let _ = s.ask_guide("guide_refresh", "") }
+            else if phase != .Idle && phase != .Ended && phase != .Failed { s.toast("close_the_stream_first_your_subscription_plays") }
+            else {
+                s.house.guide.wanted = true
+                s.renew()
+            }
+        }
+        .GuideForget => {
+            s.list_order(GUIDE_ADDRESS, "")
+            if up { let _ = s.ask_guide("guide_urls", ",\"urls\":[]") }
+            s.house.guide.has_url = false
+            s.house.guide.wanted = false
+            s.house.guide.owed = false
+            s.house.guide.why = ""
+            s.house_mark()
+        }
+        _ => {}
+    }
+}
+
+/// How the last renewal went, in one line.
+priv fn State.guide_text(s: State) -> str {
+    let g = s.house.guide.clone()
+    let busy = g.job == GUIDE_FETCH || g.wanted
+    let why = g.why.clone()
+    let last = g.last
+    if s.box_is_up() {
+        let .Some(b) = g.from_box else { return "" }
+        busy = b.busy
+        why = b.why.clone()
+        last = b.last
+    }
+    if busy || g.job == GUIDE_GET { s.say("guide_getting") }
+    else if why == "not_a_guide" || why == "not_found" || why == "too_big" { s.say("guide_not_a_guide") }
+    else if !why.is_empty() { list_trouble(why, s.tongue) }
+    else if last > 0 && last <= s.day_ms() { s.say_with("refreshed", [ago(s.day_ms() - last, s.tongue)]) }
+    else { s.say("not_refreshed_yet") }
+}
+
+fn State.guide_lines(s: State) -> Vec<Setting> {
+    let g = s.house.guide.clone()
+    let name = s.say("guide_address")
+    let own = !s.cat.guide_urls().is_empty()
+    let has = g.has_url
+    if s.on_box() {
+        if g.old_box { return [fact(.Live, name, s.say("guide_old_box"))] }
+        if s.link.phase != .Up { return [item(.Live, name, s.say("shown_when_connected_to_the_mi_box"), .Devices)] }
+        let .Some(b) = g.from_box else { return [] }
+        own = b.from_list
+        has = b.has_url
+    }
+    if own { return [fact(.Live, name, s.say("guide_from_list"))] }
+    if !has { return [item(.Live, name, s.say("guide_none"), .GuideAddress)] }
+    [
+        item(.Live, name, s.say("saved_and_kept_hidden_tap_to_change"), .GuideAddress),
+        item(.Again, s.say("refresh_now"), s.guide_text(), .GuideNow),
+        item(.Close, s.say("forget_the_address"), "", .GuideForget),
+    ]
+}
+
+/// Takes another guide; what is none leaves the old one in use.
+fn State.take_guide(mut s: State, d: [u8]) { s.guide = liste.Guide.read(d) catch { liste.Stale {} => return } }
+
+/// What a channel shows now and next; none when the guide does not know.
+fn State.on_air(s: State, rec: u32) -> Option<Air> {
+    if s.wall == 0 || rec.to_u64() >= s.cat.count() { return .None }
+    let (now, next) = s.guide.at(s.cat, rec, s.day_ms() / 1000)
+    if now.is_none() && next.is_none() { return .None }
+    let a = Air { title: "", from: 0, to: 0, next: "", next_from: 0 }
+    if now is .Some(x) {
+        a.title = s.guide.title(x)
+        a.from = x.from
+        a.to = x.to
+    }
+    if next is .Some(x) {
+        a.next = s.guide.title(x)
+        a.next_from = x.from
+    }
+    .Some(a)
+}
+
+/// `19:00` where this device is.
+fn State.hour(s: State, at_s: u32) -> str {
+    let m = (at_s.to_i64() / 60 + s.east + 1440) % 1440
+    "${two_digits(m / 60)}:${two_digits(m % 60)}"
+}
+
+priv fn two_digits(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }

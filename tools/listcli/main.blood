@@ -120,6 +120,16 @@ fn guide(c: liste.Catalog, files: [str], now_s: u64, pairs: bool) -> str needs {
 pub fn main() fails { std.sys.IoError, liste.Stale, std.Malformed, std.Overflow } {
     provide { std.sys.Host } {
         let a = std.os.args()
+        // For tools/fakebox.py: small OUT NOW GUIDE.xml...
+        if a[0] == "small" {
+            let m = liste.GuideMaker.new(std.num.parse_u64(a[2])?)
+            for i in 3..a.len() {
+                if i > 3 { m.next_source() }
+                let _ = m.feed(std.sys.Fs.read(a[i])?, true)
+            }
+            std.sys.Fs.write(a[1], std.bytes.Bytes.into_vec(m.finish()))?
+            return
+        }
         let c = load(a[1])?
         if a[0] == "bench" { std.sys.Stdio.write_out(bench(a[1])?)? }
         if a[0] == "ids" { for i in 2..a.len() { std.sys.Stdio.write_out(ids(c, a[i]))? } }

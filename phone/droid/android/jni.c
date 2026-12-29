@@ -1,3 +1,4 @@
+#include "guide_store.h"
 #include "list_store.h"
 #include "shell.h"
 #include <android/log.h>
@@ -103,6 +104,33 @@ static jstring JNICALL next(JNIEnv *env, jclass c, jintArray rec) {
     return url[0] ? (*env)->NewStringUTF(env, url) : NULL;
 }
 
+static jint JNICALL make_guide(JNIEnv *env, jclass c, jobjectArray files, jlong now_s, jstring out) {
+    (void)c;
+    enum { MOST = 4 };
+    const char *f[MOST];
+    jstring names[MOST];
+    jint n = 0, r = GUIDE_IO;
+    const jint all = (*env)->GetArrayLength(env, files);
+    const char *o = (*env)->GetStringUTFChars(env, out, NULL);
+    for (; o && n < all && n < MOST; n++) {
+        names[n] = (jstring)(*env)->GetObjectArrayElement(env, files, n);
+        f[n] = names[n] ? (*env)->GetStringUTFChars(env, names[n], NULL) : NULL;
+        if (!f[n]) break;
+    }
+    if (n && n == all) r = (jint)guide_make(f, (size_t)n, (uint64_t)now_s, o);
+    while (n--) (*env)->ReleaseStringUTFChars(env, names[n], f[n]);
+    if (o) (*env)->ReleaseStringUTFChars(env, out, o);
+    return r;
+}
+static jint JNICALL take_guide(JNIEnv *env, jclass c, jstring file, jstring out) {
+    (void)c;
+    const char *f = (*env)->GetStringUTFChars(env, file, NULL), *o = f ? (*env)->GetStringUTFChars(env, out, NULL) : NULL;
+    const jint r = o ? (jint)guide_take(f, o) : GUIDE_IO;
+    if (o) (*env)->ReleaseStringUTFChars(env, out, o);
+    if (f) (*env)->ReleaseStringUTFChars(env, file, f);
+    return r;
+}
+
 /* The library hides its symbols, so natives are registered instead of looked up. */
 int32_t app_register(uint64_t vm_bits) {
     JavaVM *vm = (JavaVM *)(uintptr_t)vm_bits;
@@ -123,6 +151,8 @@ int32_t app_register(uint64_t vm_bits) {
         { "listDiscard", "(Ljava/lang/String;)V", (void *)discard },
         { "listAccept", "(Ljava/lang/String;)I", (void *)accept_list },
         { "listReady", "()[B", (void *)ready },
+        { "guideMake", "([Ljava/lang/String;JLjava/lang/String;)I", (void *)make_guide },
+        { "guideTake", "(Ljava/lang/String;Ljava/lang/String;)I", (void *)take_guide },
         { "instead", "(Ljava/lang/String;)V", (void *)instead },
         { "picture", "(III)Ljava/lang/String;", (void *)picture },
         { "nextPoster", "([I)Ljava/lang/String;", (void *)next },

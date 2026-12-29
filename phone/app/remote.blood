@@ -186,7 +186,7 @@ fn State.hear_replies(mut s: State) {
         s.asked_ns = 0
     }
     for i in 0..all.len() {
-        if s.house_heard(all[i]) || s.list_heard(all[i]) { continue }
+        if s.house_heard(all[i]) || s.list_heard(all[i]) || s.guide_heard(all[i]) { continue }
         let why = all[i].why.clone()
         if why == "lost" { s.toast("the_command_did_not_reach_the_mi") }
         else if why == "unknown" || why == "bad" { s.toast("the_mi_box_does_not_know_this") }

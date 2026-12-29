@@ -101,7 +101,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
 
     fun open() {
         val kept = try { house.readFully() } catch (_: IOException) { ByteArray(0) }
-        post(HOUSE, 0, "${System.currentTimeMillis()}\n".toByteArray() + kept)
+        post(HOUSE, 0, "${clock()}\n".toByteArray() + kept)
         out.execute { vault.get()?.let { post(OPEN, 0, it) } }
     }
     fun code(text: String) = post(CODE, 0, ((if ('\n' in text) "" else text) + "\n" + name()).toByteArray())
@@ -114,7 +114,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     /** See [Cast.reset]. */
     fun uncast() = cast.reset()
     fun press(what: String) = post(PRESS, 0, what.toByteArray())
-    fun awake(on: Boolean) = if (on) post(WAKE, 0, System.currentTimeMillis().toString().toByteArray()) else post(SLEEP)
+    fun awake(on: Boolean) = if (on) post(WAKE, 0, clock().toByteArray()) else post(SLEEP)
 
     private fun name() = (if (Build.VERSION.SDK_INT >= 25) Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) else null)
         ?.replace('\n', ' ') ?: Build.MODEL
@@ -155,6 +155,8 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     /** One tick a second for Blood's own waiting: a box that does not answer, the countdown to the next episode. */
     private fun ticks() { main.post { if (!ticking) { ticking = true; tick() } } }
 
+    /** The time of day, and how many minutes east of UTC it is here. */
+    private fun clock(): String { val now = System.currentTimeMillis(); return "$now ${java.util.TimeZone.getDefault().getOffset(now) / 60_000}" }
     private fun tick() { post(TICK); main.postDelayed(::tick, 1000) }
 
     /** Looks for a box whose address changed, for a few seconds. */

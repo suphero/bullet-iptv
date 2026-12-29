@@ -46,6 +46,7 @@ pub struct House {
     /// The box is older than this and does not know these commands.
     deaf: bool = false
     pub list: Renew
+    pub guide: Guiding
     dirty: bool = false
     saved_at: Option<u64> = .None
 }
@@ -54,7 +55,7 @@ const RECENTS: u64 = 50
 const PLACES: u64 = 2000
 const SAVE_MS: u64 = 10000
 
-pub fn House.new() -> House { House { places: Map.new(), list: Renew {} } }
+pub fn House.new() -> House { House { places: Map.new(), list: Renew {}, guide: Guiding {} } }
 
 priv fn without(all: Vec<str>, key: str) -> Vec<str> { all.filter { x => x != key } }
 
@@ -293,7 +294,7 @@ pub fn House.write(h: House) -> str {
         if i > 0 { out.push(",") }
         out.push("{\"what\":$what,\"kind\":${c.kind},\"key\":${std.json.encode<str>(c.key)},\"on\":${c.on}}")
     }
-    out.push("],\"list\":${h.list.text()}}")
+    out.push("],\"list\":${h.list.text()},\"guide\":${h.guide.text()}}")
     out
 }
 
@@ -323,6 +324,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     h.lang = c.str_or("lang", "")?
     h.lang_due = c.bool_or("lang_due", false)?
     if c.opt_field("list")? is .Some(l) { h.list = Renew.of(l)? }
+    if c.opt_field("guide")? is .Some(g) { h.guide = Guiding.read(g)? }
     let .Some(all) = c.opt_field("changes")? else { return h }
     let list = all
     while list.next_elem()? is .Some(x) {
