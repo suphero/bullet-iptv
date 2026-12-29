@@ -41,7 +41,10 @@ class InfoBar(context: Context) : View(context) {
     fun set(s: Status, next: Item?, countdown: Int?) { status = s; this.next = next; this.countdown = countdown; invalidate() }
     fun poke() { until = SystemClock.elapsedRealtime() + 4000; invalidate() }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { shade = LinearGradient(0f, h * .66f, 0f, h.toFloat(), 0, 0xE6000000.toInt(), Shader.TileMode.CLAMP) }
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        // Dark before the first line begins (.77): a news channel has its white band right behind it.
+        shade = LinearGradient(0f, h * .66f, 0f, h.toFloat(), intArrayOf(0, 0xBF000000.toInt(), 0xE6000000.toInt()), floatArrayOf(0f, .32f, 1f), Shader.TileMode.CLAMP)
+    }
 
     override fun onDraw(c: Canvas) {
         val i = status.item ?: return

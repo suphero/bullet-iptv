@@ -82,7 +82,9 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
     let x = s.link.state
     let dark = rgb(0x000000) // as the picture's own edges
     let up = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.85), to: dark.with_alpha(0.0), vertical: true }) })
-    let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.0), to: dark.with_alpha(0.9), vertical: true }) })
+    // The dark is there before the first word: a news channel has its white band right behind it.
+    let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.0), to: dark.with_alpha(0.75), vertical: true }) })
+    let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.75), to: dark.with_alpha(0.9), vertical: true }) })
     let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
     v.col("controls", ui.Box { h: .Fill }) { mut v =>
         v.row("top", ui.Box { h: .Fixed(s.edges.top + 72.0), align: .Center, gap: 6.0, pad: ui.Insets { left: side - 8.0, top: s.edges.top, right: side, bottom: 0.0 }, style: up }) { mut v =>
@@ -122,7 +124,8 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
             }
         }
         let wide = s.view_w - 2.0 * side
-        v.col("bottom", ui.Box { h: .Hug, pad: ui.Insets { left: side, top: 24.0, right: side, bottom: s.edges.bottom + 8.0 }, style: down }) { mut v =>
+        v.col("into", ui.Box { h: .Fixed(36.0), style: into }) { _v => }
+        v.col("bottom", ui.Box { h: .Hug, pad: ui.Insets { left: side, top: 4.0, right: side, bottom: s.edges.bottom + 8.0 }, style: down }) { mut v =>
             if s.air_there() is .Some(a) { air_lines(s, mut v, a.0, a.1, wide, "") }
             else if x.live {
                 let on = v.style(words(15.0, SEMIBOLD, amber()))

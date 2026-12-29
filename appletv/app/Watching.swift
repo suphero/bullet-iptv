@@ -108,7 +108,8 @@ final class InfoBar: UIView {
     private var width: NSLayoutConstraint!, calm: (() -> Void)?, stays = false
     override init(frame: CGRect) {
         super.init(frame: frame); isUserInteractionEnabled = false; low.alpha = 0
-        shade.colors = [UIColor.clear.cgColor, UIColor(white: 0, alpha: 0.85).cgColor]; low.layer.addSublayer(shade); track.backgroundColor = UIColor(white: 1, alpha: 0.3); track.layer.cornerRadius = 4; track.clipsToBounds = true; done.backgroundColor = Look.amber
+        // Dark before the first line begins: a news channel has its white band right behind it.
+        shade.colors = [UIColor.clear, UIColor(white: 0, alpha: 0.75), UIColor(white: 0, alpha: 0.9)].map(\.cgColor); shade.locations = [0, 0.38, 1]; low.layer.addSublayer(shade); track.backgroundColor = UIColor(white: 1, alpha: 0.3); track.layer.cornerRadius = 4; track.clipsToBounds = true; done.backgroundColor = Look.amber
         for l in [time, left] { l.font = .monospacedDigitSystemFont(ofSize: 28, weight: .medium) }; title.accessibilityIdentifier = "title"; word.accessibilityIdentifier = "word"; time.accessibilityIdentifier = "time"
         put(low, [low.leadingAnchor.constraint(equalTo: leadingAnchor), low.trailingAnchor.constraint(equalTo: trailingAnchor), low.bottomAnchor.constraint(equalTo: bottomAnchor), low.heightAnchor.constraint(equalToConstant: 420)])
         let row = UIStackView(arrangedSubviews: [sub, times]); row.spacing = 20; row.alignment = .firstBaseline
