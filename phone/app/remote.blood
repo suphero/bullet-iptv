@@ -8,6 +8,8 @@ const QUEUE_MOST: u64 = 200
 const LOUD_MS: u64 = 100
 const TOAST_MS: u64 = 5000
 const WANT_MS: u64 = 6000
+/// The box says what it plays right after the greeting; one that does not is not waited for.
+const SAYS_MS: u64 = 3000
 
 @derive(Copy, Eq)
 pub enum SlideOf { Position, Loudness }
@@ -104,7 +106,34 @@ fn State.tell(mut s: State, what: str, more: str) {
 }
 
 /// Not before the stream here is closed: the subscription has one.
-fn State.want_due(s: State) -> bool { s.want.is_some() && s.link.phase == .Up && s.own.stage == .Shut }
+fn State.want_due(s: State) -> bool {
+    if s.want.is_none() || s.link.phase != .Up || s.own.stage != .Shut { return false }
+    if !s.want_blind { return true }
+    if s.link.heard_state { !streams(s.link.tv) } else { s.now >= s.link.since + SAYS_MS }
+}
+
+/// Somebody's film or channel is on the TV, and this phone did not know it when something was chosen here.
+fn State.want_asks(s: State) -> bool { s.want.is_some() && s.want_blind && s.on_box() && s.link.phase == .Up && s.link.heard_state && streams(s.link.tv) }
+
+/// The TV plays already what was chosen: it goes on there.
+fn State.want_met(mut s: State) {
+    if !s.want_asks() { return }
+    let .Some(w) = s.want else { return }
+    if s.status == .Ready && s.link.state.key == key_text(s.cat.key(w.rec)) { s.want = .None }
+}
+
+fn State.along(mut s: State, mine: bool) {
+    if s.guest_asks() {
+        s.guest_answer(mine)
+        return
+    }
+    let .Some(w) = s.want else { return }
+    s.want = .None
+    if mine {
+        s.play(w.rec, w.from)
+        s.want_blind = false
+    } else if s.nav.page() != .Remote { s.nav.open(.Remote) }
+}
 
 /// Something chosen right after the start waits for the connection, but not for long.
 fn State.give_up_want(mut s: State) {
@@ -155,6 +184,7 @@ fn State.play(mut s: State, rec: u32, from: Option<u64>) {
     }
     s.want_at = s.now
     s.want = .Some(Want { rec, from })
+    s.want_blind = s.link.phase != .Up || !s.link.heard_state
     let (title, sub) = titles(s.cat, rec, s.tongue)
     // Shown at once; the box's own word follows within a moment.
     let vol = s.link.state.vol
@@ -346,6 +376,7 @@ fn State.press(mut s: State, what: str) {
         s.times.push("APP note cast=${s.casting()} box=${s.on_box()} link=${s.link.phase == .Up} phase=$phase why=${x.why} pos=${s.link.pos(s.now)} dur=${x.dur} sounds=${x.audio.len()} words=${x.subs.len()} on=${on_track(x.audio)},${on_track(x.subs)}")
     } else if what == "here" { s.act(.LeaveBox) }
     else if what == "join" { s.act(.JoinBox) }
+    else if what == "mine" || what == "theirs" { s.act(.Along { mine: what == "mine" }) }
     else if what == "invite" { s.act(.Invite) }
     else if what.starts_with("key ") { s.key(what[4..what.len()]) }
     else if what.starts_with("sound ") { s.act(.Choose { audio: true, id: std.num.parse_i64(what[6..what.len()]) catch { _ => return } }) }
@@ -421,14 +452,14 @@ fn State.steer(mut s: State, msg: Msg) {
             }
         }
         .Skip { by } => {
-            if live { return }
+            if live || s.guest() { return }
             let at = s.shown_pos().to_i64() + by
             s.link.state.pos = if at < 0 { 0 } else { at.to_u64() }
             s.link.state_at = s.now
             s.tell("skip", ",\"delta\":$by")
         }
         .Slide { what: .Position, part, done } => {
-            if live || s.link.state.dur == 0 { return }
+            if live || s.guest() || s.link.state.dur == 0 { return }
             let at = (part.to_f64() * s.link.state.dur.to_f64() + 0.5).to_u64()
             s.scrub = .Some(at)
             if !done { return }

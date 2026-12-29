@@ -26,6 +26,7 @@ class TV:
     app, session, level, lines = None, 0, 0.35, []
     media, state, reason, base, since, dur, turn, live = 0, 'IDLE', None, 0.0, 0.0, 0.0, 0, False
     url, got, after, kind, shown = '', 0, 'PLAYING', '', 0
+    told = {}  # what came with the film: every phone gets it back, as from the real one
 
     def at(self): return self.base + (time.time() - self.since if self.state == 'PLAYING' else 0)
 
@@ -35,7 +36,7 @@ class TV:
 
     def playing(self):
         if not self.media: return {'type': 'MEDIA_STATUS', 'status': []}
-        m = {'mediaSessionId': self.media, 'playerState': self.state, 'currentTime': round(self.at(), 3), 'media': {'contentId': self.url, 'contentType': self.kind, **({} if self.live or self.kind == 'image/jpeg' else {'duration': self.dur})}}
+        m = {'mediaSessionId': self.media, 'playerState': self.state, 'currentTime': round(self.at(), 3), 'media': {**self.told, 'contentId': self.url, 'contentType': self.kind, **({} if self.live or self.kind == 'image/jpeg' else {'duration': self.dur})}}
         if self.state == 'IDLE': m['idleReason'] = self.reason; del m['media']
         return {'type': 'MEDIA_STATUS', 'status': [m]}
 
@@ -169,7 +170,8 @@ class Line:
             elif ns == MEDIA:
                 if t == 'LOAD' and m['media']['contentType'] == 'image/jpeg': picture(m['media']['contentId'])
                 elif t == 'LOAD':
-                    x = m['media']; tv.kind = x['contentType']; ok = x.get('hlsSegmentFormat') == 'fmp4' and x.get('hlsVideoSegmentFormat') == 'fmp4'
+                    if tv.media and tv.state != 'IDLE': tv.turn_to('IDLE', 'INTERRUPTED')
+                    x = m['media']; tv.told = {k: x[k] for k in ('metadata', 'customData') if k in x}; tv.kind = x['contentType']; ok = x.get('hlsSegmentFormat') == 'fmp4' and x.get('hlsVideoSegmentFormat') == 'fmp4'
                     tv.turn += 1; tv.media += 1; tv.url = x['contentId']; tv.state = 'BUFFERING'; tv.base = m.get('currentTime', 0); one = x['contentType'] == 'video/x-matroska'; tv.after = 'PLAYING' if m.get('autoplay', True) else 'PAUSED'; note('title', x.get('metadata', {}).get('title'), 'from ' + tv.url.rsplit('/', 1)[1] if one else 'fmp4' if ok else 'NOT FMP4')
                     threading.Thread(target=flow if one else play, args=(tv.turn, tv.url) if one else (tv.turn, tv.url, tv.base), daemon=True).start()
                 elif t == 'SEEK': tv.turn += 1; tv.state = 'BUFFERING'; tv.base = m['currentTime']; threading.Thread(target=play, args=(tv.turn, tv.url, tv.base), daemon=True).start()

@@ -17,6 +17,7 @@ fn paired() -> State {
     hello.push_u32_le(s.link.gen)
     hello.push_bytes(wire("{\"t\":\"welcome\"}"))
     s.linked(hello.view_of())
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}") // the box says it at once
     s
 }
 

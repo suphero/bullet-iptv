@@ -403,6 +403,7 @@ fn State.house_opened(mut s: State, body: str) {
         if s.link.phase != .Off { s.happen(.Leave) }
     }
     if s.status == .Ready { s.regrouped() }
+    s.look_quietly()
 }
 
 /// Whether this phone left the box, and whether the TV played then, outlives the app.

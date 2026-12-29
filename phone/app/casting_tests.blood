@@ -26,14 +26,17 @@ priv fn some_line(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(w
 
 priv fn from_cast(mut s: State, body: str) { s.linked(text_event(LINK_CAST_SAID, s.cast.gen, "urn:x-cast:com.google.cast.${if body.contains("RECEIVER") { "receiver" } else { "media" }}\n$body")) }
 
+const FREE_TV: str = "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"applications\":[{\"appId\":\"E8C28D3C\",\"sessionId\":\"b\",\"transportId\":\"b\",\"isIdleScreen\":true}]}}"
+
 /// A film on the Chromecast in the living room, one minute in.
 priv fn film_on_cast(rec: u32) -> State {
     let s = ready()
     s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
     apply(mut s, .UseCast { id: "c1" })
+    s.linked(text_event(LINK_CAST_UP, 1, ""))
+    from_cast(mut s, FREE_TV)
     apply(mut s, .Play { rec })
     let _ = sent_out(mut s)
-    s.linked(text_event(LINK_CAST_UP, 1, ""))
     from_cast(mut s, "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.35},\"applications\":[{\"appId\":\"CC1AD845\",\"sessionId\":\"s1\",\"transportId\":\"web-1\"}]}}")
     s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://h/1/\n600000\n0\na\t1\teng\tDolby\t1\ns\t3\ttur\t\t0\n"))
     from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"PLAYING\",\"currentTime\":60,\"media\":{\"contentId\":\"http://h/1/0.mkv\"}}]}")
@@ -91,10 +94,12 @@ test "a_film_here_goes_along_to_the_chromecast" {
     let _ = sent_out(mut s)
     s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
     apply(mut s, .UseCast { id: "c1" })
-    assert some_line(sent_out(mut s), "own {\"t\":\"close\"}")
-    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
     let o = sent_out(mut s)
-    assert some_line(o, "serve open") && some_line(o, "dial c1") && s.nav.page() == .Remote
+    assert some_line(o, "own {\"t\":\"close\"}") && some_line(o, "dial c1")
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    from_cast(mut s, FREE_TV)
+    assert some_line(sent_out(mut s), "serve open") && s.nav.page() == .Remote
 }
 
 test "stop_gives_the_tv_back_without_slides" {

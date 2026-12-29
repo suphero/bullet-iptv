@@ -1,0 +1,349 @@
+/// Two phones and one Chromecast or Samsung TV.
+namespace phoneapp
+
+const G_IDLE: str = "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"applications\":[{\"appId\":\"E8C28D3C\",\"sessionId\":\"b\",\"transportId\":\"b\",\"isIdleScreen\":true}]}}"
+const G_OURS: str = "{\"type\":\"RECEIVER_STATUS\",\"status\":{\"volume\":{\"level\":0.35},\"applications\":[{\"appId\":\"CC1AD845\",\"sessionId\":\"s1\",\"transportId\":\"web-1\"}]}}"
+const G_OVER: str = "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":3,\"playerState\":\"IDLE\",\"idleReason\":\"CANCELLED\"}]}"
+
+priv fn g_out(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) {
+        let body = s.own_open(w, "http://p/${w.rec}")
+        if !body.is_empty() { out.push("own $body") }
+    }
+    let orders = std.mem.take(mut s.orders)
+    for i in 0..orders.len() {
+        match orders[i] {
+            .Own { body, .. } => { out.push("own $body") }
+            .CastDial { id, .. } => { out.push("dial $id") }
+            .CastSend { to, ns, body, .. } => { out.push("$to $ns $body") }
+            .CastHangUp { .. } => { out.push("hang") }
+            .Serve { body, .. } => { out.push("serve $body") }
+            _ => {}
+        }
+    }
+    out
+}
+priv fn g_has(o: Vec<str>, what: str) -> bool { o.filter { x => x.contains(what) }.len() > 0 }
+priv fn g_said(mut s: State, body: str) { s.linked(text_event(LINK_CAST_SAID, s.cast.gen, "urn:x-cast:com.google.cast.${if body.contains("RECEIVER") { "receiver" } else { "media" }}\n$body")) }
+
+/// The other phone's film, as the TV tells of it.
+priv fn g_theirs(s: State, rec: u32, phase: str, at: u32) -> str {
+    let k = std.json.encode<str>(key_text(s.cat.key(rec)))
+    "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":3,\"playerState\":\"$phase\",\"currentTime\":$at,\"media\":{\"contentId\":\"http://other:5/x/1/60000.mkv\",\"contentType\":\"video/x-matroska\",\"customData\":{\"key\":$k,\"live\":false,\"dur\":600000,\"base\":60000},\"metadata\":{\"title\":\"Film $rec\",\"subtitle\":\"TR\"}}}]}"
+}
+priv fn g_app() -> State {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    s
+}
+/// Chosen while another phone's film 1 is on.
+priv fn g_visiting() -> State {
+    let s = g_app()
+    apply(mut s, .UseCast { id: "c1" })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_OURS)
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+    s
+}
+/// Plays film 0 on this phone, and chooses the TV with the other one's film 1.
+priv fn g_coming() -> State {
+    let s = g_app()
+    apply(mut s, .Play { rec: 0 })
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
+    apply(mut s, .UseCast { id: "c1" })
+    s
+}
+priv fn g_connect(mut s: State) {
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_OURS)
+}
+
+test "another_phones_film_is_seen_on_the_chosen_tv" {
+    let s = g_visiting()
+    let x = s.link.state
+    assert s.guest() && x.phase == .Playing && x.title == "Film 1" && x.pos == 90000 && x.dur == 600000 && x.vol == 35 && s.on_tv == .Some(1)
+    assert s.strip_shown() && s.now_news().is_none()
+    let o = g_out(mut s)
+    assert !g_has(o, "LOAD") && !g_has(o, "serve") && !g_has(o, "STOP") && !g_has(o, "hang")
+    g_said(mut s, g_theirs(s, 1, "PAUSED", 40))
+    assert s.link.state.phase == .Paused && s.link.state.pos == 100000
+}
+
+test "a_guest_can_pause_and_stop_but_not_move_it" {
+    let s = g_visiting()
+    let _ = g_out(mut s)
+    apply(mut s, .Toggle)
+    assert g_has(g_out(mut s), "\"PAUSE\",\"mediaSessionId\":3")
+    apply(mut s, .Skip { by: 10000 })
+    apply(mut s, .Slide { what: .Position, part: 0.5, done: true })
+    apply(mut s, .Command { what: "next" })
+    assert g_out(mut s).is_empty() && s.link.state.pos < 100000
+    apply(mut s, .Command { what: "stop" })
+    assert g_has(g_out(mut s), "\"STOP\",\"mediaSessionId\":3")
+    g_said(mut s, G_OVER)
+    assert !s.guest() && s.link.state.phase == .Idle && s.on_tv.is_none()
+}
+
+test "leaving_does_not_end_the_other_phones_film" {
+    let s = g_visiting()
+    let _ = g_out(mut s)
+    apply(mut s, .LeaveBox)
+    let o = g_out(mut s)
+    assert g_has(o, "hang") && !g_has(o, "STOP") && !g_has(o, "open") && s.link.state.phase == .Idle
+}
+
+test "a_film_that_goes_along_waits_for_the_answer" {
+    let s = g_coming()
+    let o = g_out(mut s)
+    assert g_has(o, "dial c1") && g_has(o, "\"close\"") && !g_has(o, "serve open")
+    g_connect(mut s)
+    assert !g_has(g_out(mut s), "serve open")
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+    assert s.notice() is .Some(n) && n.along && n.text.contains("Film 1") && n.text.contains("Film 0")
+    assert s.link.state.title == "Film 1" && !g_has(g_out(mut s), "serve open")
+    apply(mut s, .Along { mine: false })
+    assert s.notice().is_none() && s.guest() && s.link.state.title == "Film 1" && s.nav.page() == .Remote
+    let o = g_out(mut s)
+    assert !g_has(o, "serve open") && !g_has(o, "STOP")
+}
+
+test "ones_own_film_goes_there_after_the_other_has_ended" {
+    let s = g_coming()
+    g_connect(mut s)
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+    let _ = g_out(mut s)
+    apply(mut s, .Along { mine: true })
+    let o = g_out(mut s)
+    assert g_has(o, "\"STOP\",\"mediaSessionId\":3") && !g_has(o, "serve open") && s.notice().is_none() && s.link.state.title == "Film 0"
+    // The provider allows one stream, so the other phone lets go first.
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 31))
+    assert !g_has(g_out(mut s), "serve open") && s.link.state.title == "Film 0"
+    g_said(mut s, G_OVER)
+    assert g_has(g_out(mut s), "serve open\nhttp://p/0") && s.link.state.phase == .Opening
+}
+
+test "a_tv_that_does_not_say_it_stopped_holds_it_up_only_for_a_moment" {
+    let s = g_coming()
+    g_connect(mut s)
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+    apply(mut s, .Along { mine: true })
+    s.now += 5000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert g_has(g_out(mut s), "serve open\nhttp://p/0")
+}
+
+test "a_free_tv_takes_the_film_without_a_question" {
+    let s = g_coming()
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    assert !g_has(g_out(mut s), "serve open")
+    g_said(mut s, G_IDLE)
+    assert g_has(g_out(mut s), "serve open") && s.notice().is_none()
+}
+
+test "a_tv_that_cannot_be_reached_does_not_hold_it_up" {
+    let s = g_coming()
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    s.linked(text_event(LINK_CAST_DOWN, s.cast.gen, ""))
+    assert g_has(g_out(mut s), "serve open")
+}
+
+test "the_same_film_there_goes_on" {
+    let s = g_coming()
+    g_connect(mut s)
+    g_said(mut s, g_theirs(s, 0, "PLAYING", 30))
+    assert s.notice().is_none() && s.guest() && !g_has(g_out(mut s), "serve open") && s.link.state.pos == 90000
+}
+
+test "a_choice_with_their_film_in_sight_is_no_question" {
+    let s = g_visiting()
+    let _ = g_out(mut s)
+    apply(mut s, .Play { rec: 0 })
+    assert s.notice().is_none() && s.link.state.title == "Film 0"
+    assert g_has(g_out(mut s), "\"STOP\"")
+    g_said(mut s, G_OVER)
+    assert g_has(g_out(mut s), "serve open")
+}
+
+test "leaving_during_the_question_plays_nothing" {
+    for way in 0..2u64 {
+        let s = g_coming()
+        if way == 1 { s.link.known = .Some(KnownBox { host: "192.168.0.6", port: 1, print: "p", id: "b", token: "t" }); s.link.left = true }
+        g_connect(mut s)
+        g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+        apply(mut s, if way == 0 { .LeaveBox } else { .JoinBox })
+        let o = g_out(mut s)
+        assert s.notice().is_none() && !g_has(o, "open") && !g_has(o, "STOP") && s.want.is_none()
+    }
+}
+
+/// The phone that fed the TV, when another one takes it over.
+test "the_phone_that_is_replaced_lets_go_and_goes_on_watching" {
+    let s = g_app()
+    apply(mut s, .UseCast { id: "c1" })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    g_said(mut s, G_OURS)
+    apply(mut s, .Play { rec: 0 })
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://me:5/1/\n600000\n0"))
+    let o = g_out(mut s)
+    assert g_has(o, "LOAD") && g_has(o, "\"customData\":{\"key\":") && !g_has(o, "http://p/0")
+    g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":2,\"playerState\":\"PLAYING\",\"currentTime\":5,\"media\":{\"contentId\":\"http://me:5/1/0.mkv\"}}]}")
+    assert s.link.state.phase == .Playing && !s.guest()
+    g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":2,\"playerState\":\"IDLE\",\"idleReason\":\"INTERRUPTED\"}]}")
+    let o = g_out(mut s)
+    assert g_has(o, "serve drop") && !g_has(o, "STOP") && !g_has(o, "hang") && s.link.state.phase == .Idle
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 0))
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert s.guest() && s.link.state.title == "Film 1" && !g_has(g_out(mut s), "hang")
+}
+
+test "a_phone_that_was_stopped_sees_what_comes_next" {
+    let s = g_app()
+    apply(mut s, .UseCast { id: "c1" })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    g_said(mut s, G_OURS)
+    apply(mut s, .Play { rec: 0 })
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://me:5/1/\n600000\n0"))
+    g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":3,\"playerState\":\"PLAYING\",\"currentTime\":5,\"media\":{\"contentId\":\"http://me:5/1/0.mkv\"}}]}")
+    g_said(mut s, G_OVER)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert !g_has(g_out(mut s), "hang") && s.link.state.phase == .Idle && s.own.stage == .Shut
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 0))
+    assert s.guest() && s.link.state.title == "Film 1"
+    // It lets go of the TV as soon as another place is chosen.
+    apply(mut s, .LeaveBox)
+    let o = g_out(mut s)
+    assert g_has(o, "hang") && !g_has(o, "STOP")
+}
+
+// ---- a Samsung
+
+priv fn g_tv(mut s: State, what: str, body: str) { s.linked(text_event(LINK_CAST_SAID, s.cast.gen, "$what\n$body")) }
+priv fn g_tv_is(mut s: State, phase: str, uri: str) {
+    g_tv(mut s, "GetPositionInfo", "<TrackDuration>1:30:00</TrackDuration><TrackMetaData>&lt;DIDL-Lite&gt;&lt;item&gt;&lt;dc:title&gt;Tom &amp;amp; Jerry&lt;/dc:title&gt;&lt;/item&gt;</TrackMetaData><TrackURI>$uri</TrackURI><RelTime>0:01:02</RelTime>")
+    g_tv(mut s, "GetTransportInfo", "<CurrentTransportState>$phase</CurrentTransportState>")
+}
+priv fn g_samsung(playing: bool) -> State {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "samsung-1\n[TV] Samsung\n192.168.0.16"))
+    if playing {
+        apply(mut s, .Play { rec: 0 })
+        let _ = g_out(mut s)
+        s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}"))
+    }
+    apply(mut s, .UseCast { id: "samsung-1" })
+    if playing { s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}")) }
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    s
+}
+
+test "another_phones_film_is_seen_on_a_samsung" {
+    let s = g_samsung(false)
+    assert g_has(g_out(mut s), "GetPositionInfo")
+    g_tv_is(mut s, "PLAYING", "http://192.168.0.20:5/x/1/film.ts")
+    let x = s.link.state
+    assert s.guest() && x.title == "Tom & Jerry" && x.phase == .Playing && x.pos == 62000 && x.dur == 5400000
+    apply(mut s, .Toggle)
+    assert g_has(g_out(mut s), "AVTransport Pause")
+    apply(mut s, .LeaveBox)
+    assert !g_has(g_out(mut s), "Stop")
+}
+
+test "a_film_waits_for_what_a_samsung_says" {
+    let s = g_samsung(true)
+    assert !g_has(g_out(mut s), "serve open")
+    g_tv_is(mut s, "PLAYING", "http://192.168.0.20:5/x/1/film.ts")
+    assert s.notice() is .Some(n) && n.along && !g_has(g_out(mut s), "serve open")
+    apply(mut s, .Along { mine: true })
+    let o = g_out(mut s)
+    assert g_has(o, "AVTransport Stop") && !g_has(o, "serve open")
+    g_tv_is(mut s, "STOPPED", "http://192.168.0.20:5/x/1/film.ts")
+    assert g_has(g_out(mut s), "serve open")
+    let t = g_samsung(true)
+    g_tv_is(mut t, "NO_MEDIA_PRESENT", "")
+    assert t.notice().is_none() && g_has(g_out(mut t), "serve open")
+}
+
+test "a_samsung_given_something_else_lets_this_phone_go" {
+    let s = g_samsung(true)
+    s.now += 1000
+    g_tv_is(mut s, "NO_MEDIA_PRESENT", "")
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_SERVE, s.own.turn, "served\nhttp://192.168.0.11:5/x/1/\n600000\n0"))
+    g_tv(mut s, "SetAVTransportURI", "<ok/>")
+    let place = "<TrackURI>@</TrackURI><RelTime>0:00:01</RelTime>"
+    s.now += 2000
+    g_tv(mut s, "GetPositionInfo", place.replace("@", "http://192.168.0.11:5/x/1/film.ts"))
+    let _ = g_out(mut s)
+    // Without a word on the address it stays as it was.
+    g_tv(mut s, "GetPositionInfo", place.replace("@", ""))
+    assert !g_has(g_out(mut s), "serve drop")
+    g_tv(mut s, "GetPositionInfo", place.replace("@", "http://192.168.0.20:5/x/9/film.ts"))
+    assert g_has(g_out(mut s), "serve drop")
+}
+
+// ---- the app opened again
+
+priv fn g_again(id: str) -> State {
+    let s = ready()
+    let h = House.new()
+    h.cast = CastSpot { id: id.clone(), name: "Salon" }
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n${h.write()}"))
+    s
+}
+
+test "an_app_opened_again_sees_what_another_phone_plays" {
+    let s = g_again("c1")
+    assert g_has(g_out(mut s), "dial c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_OURS)
+    g_said(mut s, g_theirs(s, 1, "PLAYING", 30))
+    assert s.guest() && s.strip_shown() && s.link.state.title == "Film 1"
+    let o = g_out(mut s)
+    assert !g_has(o, "LAUNCH") && !g_has(o, "hang")
+    g_said(mut s, G_OVER)
+    assert !g_has(g_out(mut s), "hang") && s.link.state.phase == .Idle
+}
+
+test "a_tv_with_nothing_on_is_left_alone_again" {
+    let s = g_again("c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_OURS)
+    g_said(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[]}")
+    let o = g_out(mut s)
+    assert g_has(o, "hang") && !g_has(o, "STOP") && s.cast.phase == .Off
+    let t = g_again("samsung-1")
+    t.linked(text_event(LINK_CAST_UP, t.cast.gen, ""))
+    g_tv_is(mut t, "NO_MEDIA_PRESENT", "")
+    let o = g_out(mut t)
+    assert g_has(o, "hang") && !g_has(o, "Stop") && t.cast.phase == .Off
+}
+
+test "a_film_chosen_while_it_looks_starts_the_player" {
+    let s = g_again("c1")
+    apply(mut s, .Play { rec: 0 })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    let o = g_out(mut s)
+    assert g_has(o, "LAUNCH") && g_has(o, "serve open")
+}
+
+test "coming_back_does_not_disturb_ones_own_film" {
+    let s = g_again("c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    apply(mut s, .Play { rec: 0 })
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    g_said(mut s, G_IDLE)
+    let _ = g_out(mut s)
+    let _ = g_out(mut s)
+    s.linked(text_event(LINK_WAKE, 0, "1000"))
+    assert !g_has(g_out(mut s), "hang") && s.own.there && !s.cast.quiet
+}

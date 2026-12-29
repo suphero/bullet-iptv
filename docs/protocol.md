@@ -52,10 +52,11 @@ Error reasons: `unknown` (no such command), `bad` (field missing or wrong), `idl
 
 ## State
 
-Sent to all phones once on connecting, on every change and, while playing, every 5 seconds:
+Sent to all phones once on connecting, right after `paired` or `welcome`, on every change and, while playing, every 5 seconds:
 
 `{"t":"state","seq":12,"phase":"playing","key":"…","title":"…","sub":"…","live":false,"pos":61000,"dur":5400000,"vol":40,"size":1,"lang":"en","audio":[{id,lang,name,on}],"subs":[…],"next":"…","countdown":10}`
 
+- A phone that chose something before it had heard the first `state` waits for it. When another film or channel is on, it shows that one and asks the person before it sends `play`.
 - `phase`: `idle`, `opening`, `playing`, `paused`, `waiting` (waiting for data; if there is a `why`, it is reconnecting), `ended`, `failed`.
 - `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`.
 - `next` and `countdown` are sent only when they exist. The stream address is never included.

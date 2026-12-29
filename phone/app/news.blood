@@ -16,7 +16,7 @@ pub const TAKING: u32 = 7
 pub enum News { Nothing, Taking, Ask { before: u64, now: u64 }, Refused { why: u32 } }
 
 /// A page of its own. `first` is that of a new installation: every way to get a list.
-pub struct Notice { title: str, text: str, choose: bool, take: bool, close: bool, pair: bool = false, here: bool = false, first: bool = false }
+pub struct Notice { title: str, text: str, choose: bool, take: bool, close: bool, pair: bool = false, here: bool = false, along: bool = false, first: bool = false }
 
 /// LIST_NEWS: the verdict as u32, then how many entries there were and are, as u64.
 fn State.hear(mut s: State, data: [u8]) {
@@ -40,6 +40,12 @@ fn State.notice(s: State) -> Option<Notice> {
     }
     if s.own.check is .Some(c) {
         if c.asks { return .Some(Notice { title: s.say("the_tv_is_playing"), text: s.say("your_subscription_allows_one_stream_at_a"), choose: false, take: false, close: false, here: true }) }
+    }
+    if s.want_asks() || s.guest_asks() {
+        if (if s.want_asks() { s.want } else { s.own.then }) is .Some(w) {
+            let (mine, _) = titles(s.cat, w.rec, s.tongue)
+            return .Some(Notice { title: s.say("the_tv_is_playing"), text: s.say_with("tv_plays_something_else", [s.link.state.title.clone(), mine]), choose: false, take: false, close: false, along: true })
+        }
     }
     match s.news {
         .Taking => .Some(Notice { title: s.say("preparing_the_list"), text: s.say("this_may_take_a_few_seconds"), choose: false, take: false, close: false })
@@ -84,6 +90,10 @@ fn notice_page(s: State, n: Notice, mut v: ui.View<Msg>) {
             if n.here {
                 button(mut v, "here", s.say("play_here"), true, .StopTv { yes: true })
                 button(mut v, "there", s.say("keep_it_on_the_tv"), false, .StopTv { yes: false })
+            }
+            if n.along {
+                button(mut v, "theirs", s.say("go_on_with_what_is_on"), true, .Along { mine: false })
+                button(mut v, "mine", s.say("play_mine_instead"), false, .Along { mine: true })
             }
             if n.first {
                 button(mut v, "address", s.say("enter_the_list_address"), true, .ListAddress)

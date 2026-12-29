@@ -51,6 +51,7 @@ fn State.happen(mut s: State, move ev: LinkEvent) {
     if here && s.on_box() && s.own.stage != .Shut && !s.own.leave { s.own_goes_along(before.live, at) }
     // What was just chosen stays on the screen until the box knows of it.
     if before.phase == .Opening && s.link.state.phase == .Idle && (s.want.is_some() || s.awaits()) { s.link.state = before.clone() }
+    s.want_met()
     s.give_up_want()
     s.brought()
     s.checked()
@@ -137,6 +138,7 @@ fn State.linked(mut s: State, data: [u8]) {
         s.tell_time(body)
         s.happen(.Wake)
         s.slides_wake()
+        s.look_quietly()
     }
     else if kind == LINK_PRESS {
         s.press(body)

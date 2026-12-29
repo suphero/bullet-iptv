@@ -53,6 +53,11 @@ fn State.part(s: State) -> f32 { if s.link.state.dur == 0 { 0.0 } else { s.shown
 fn transport(s: State, mut v: ui.View<Msg>, big: f32, size: f32, gap: f32) {
     let live = s.link.state.live
     v.row("transport", ui.Box { w: .Hug, h: .Fixed(big), align: .Center, gap }) { mut v =>
+        // Only the phone that feeds it can go to another place or channel.
+        if s.guest() {
+            big_button(s, mut v, big)
+            return
+        }
         round(s.tongue, mut v, "back", if live { .Prev } else { .Back10 }, size, 56.0, if live { Msg.Command { what: "prev" } } else { Msg.Skip { by: -10000 } })
         big_button(s, mut v, big)
         round(s.tongue, mut v, "on", if live { .Next } else { .On10 }, size, 56.0, if live { Msg.Command { what: "next" } } else { Msg.Skip { by: 10000 } })
@@ -99,7 +104,7 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                 v.text("why", s.why_text(x.why), warn)
                 button(mut v, "again", s.say("try_again"), true, .Command { what: "resume" })
             } else if !x.live {
-                slider(s.tongue, mut v, "position", w, s.part(), .Position)
+                if s.guest() { progress(mut v, w, s.part()) } else { slider(s.tongue, mut v, "position", w, s.part(), .Position) }
                 v.row("times", ui.Box { h: .Fixed(18.0) }) { mut v =>
                     let quiet = v.style(words(13.0, REGULAR, muted()))
                     v.text_box("now", clock(s.shown_pos()), .Fill, .Hug, quiet)
@@ -227,7 +232,7 @@ fn tv_strip(s: State, mut v: ui.View<Msg>) {
             let small = v.style(words(14.0, REGULAR, ink()))
             if !x.live {
                 v.text("now", clock(s.shown_pos()), small)
-                slider(s.tongue, mut v, "position", w, s.part(), .Position)
+                if s.guest() { v.col("position", ui.Box { w: .Fixed(w), h: .Fixed(4.0) }) { mut v => progress(mut v, w, s.part()) } } else { slider(s.tongue, mut v, "position", w, s.part(), .Position) }
                 v.text("end", if x.dur == 0 { "" } else { clock(x.dur) }, small)
             } else { v.rect("space", ui.Box {}) }
             v.rect("gap", ui.Box {})

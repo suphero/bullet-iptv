@@ -28,6 +28,8 @@ pub struct CastFilm {
     pub sub: str
     /// What the channel shows when it opens. The TV is not told when that changes: it would take a new stream.
     pub on: str = ""
+    /// Its entry in the list, for the other phones.
+    pub key: str = ""
 }
 
 /// The line below the title.
@@ -67,6 +69,12 @@ pub struct Cast {
     pub news: Vec<CastNews> = []
     /// Someone else plays on it now.
     pub taken: bool = false
+    /// What plays there comes from another phone; see guest.blood.
+    pub guest: bool = false
+    /// It has said over this connection what is on there.
+    pub seen: bool = false
+    /// Only looks at what is on there: its player is not started, and the TV notices nothing.
+    pub quiet: bool = false
     turn: u32 = 0
     film: Option<CastFilm> = .None
     url: str = ""
@@ -137,6 +145,7 @@ priv fn Cast.tell_media(mut c: Cast, mut out: Vec<Order>, what: str, rest: str) 
 priv fn Cast.dial(mut c: Cast, now: u64, mut out: Vec<Order>) {
     c.gen += 1
     c.phase = .Dialing
+    c.seen = false
     c.since = now
     out.push(.CastDial { gen: c.gen, id: c.spot.id.clone() })
 }
@@ -165,6 +174,8 @@ pub fn Cast.open(mut c: Cast, now: u64, turn: u32, film: CastFilm) -> Vec<Order>
     c.plays_since = 0
     c.waits_since = 0
     c.taken = false
+    c.guest = false
+    c.quiet = false
     c.parked = false
     c.media = -1
     c.tries = 0
@@ -255,10 +266,10 @@ fn Cast.load(mut c: Cast, mut out: Vec<Order>) {
     if c.worded { // this one has all places of the film in it, so its clock is the film's own
         c.base = 0
         let whole = from / 1000
-        c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"currentTime\":$whole,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"application/x-mpegurl\",\"streamType\":\"BUFFERED\",\"hlsSegmentFormat\":\"fmp4\",\"hlsVideoSegmentFormat\":\"fmp4\",${c.style()},$names}")
+        c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"currentTime\":$whole,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"application/x-mpegurl\",\"streamType\":\"BUFFERED\",\"hlsSegmentFormat\":\"fmp4\",\"hlsVideoSegmentFormat\":\"fmp4\",${c.style()},${f.card(c.state.dur, 0)},$names}")
         return
     }
-    c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"video/x-matroska\",\"streamType\":\"LIVE\",$names}")
+    c.ask(mut out, room, NS_MEDIA, "LOAD", ",\"autoplay\":$goes,\"media\":{\"contentId\":${std.json.encode<str>(c.given)},\"contentType\":\"video/x-matroska\",\"streamType\":\"LIVE\",${f.card(c.state.dur, c.base)},$names}")
 }
 
 pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
@@ -273,6 +284,7 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
     if c.spot.samsung() && (what == "pause" || what == "resume") { c.tv_command(what, 0, mut out) }
     else if what == "pause" { c.tell_media(mut out, "PAUSE", "") }
     else if what == "resume" { c.tell_media(mut out, "PLAY", "") }
+    else if what == "stop" { if c.spot.samsung() { c.tv_command(what, 0, mut out) } else { c.tell_media(mut out, "STOP", "") } }
     else if what == "seek" {
         let to = args.u64_or("pos", 0) catch { _ => return out }
         c.state.pos = to
@@ -326,6 +338,7 @@ pub fn Cast.command(mut c: Cast, now: u64, what: str, more: str) -> Vec<Order> {
 
 /// Gets the player there ready before there is something to play: it takes seconds.
 pub fn Cast.warm(mut c: Cast, now: u64) -> Vec<Order> {
+    c.quiet = false
     let out: Vec<Order> = []
     if c.phase == .Off { c.dial(now, mut out) }
     out
@@ -346,13 +359,16 @@ pub fn Cast.close(mut c: Cast, now: u64) -> Vec<Order> {
 pub fn Cast.leave(mut c: Cast, now: u64) -> Vec<Order> {
     let out: Vec<Order> = []
     if c.phase == .Off { return out }
-    if !c.session.is_empty() && !c.taken && c.phase == .Up {
+    // Another phone's film goes on without this one.
+    if !c.session.is_empty() && !c.taken && c.mine && c.phase == .Up {
         let session = c.session.clone()
         c.ask(mut out, "receiver-0", NS_RECEIVER, "STOP", ",\"sessionId\":${std.json.encode<str>(session)}")
     }
     out.push(.CastHangUp { gen: c.gen })
     c.phase = .Off
     c.session = ""
+    c.guest = false
+    c.seen = false
     out
 }
 
@@ -414,6 +430,7 @@ priv fn Cast.lost(mut c: Cast, now: u64, mut out: Vec<Order>) {
     c.tv.cut = true
     if c.film.is_none() || c.parked {
         c.phase = .Off
+        c.guest_gone()
         return
     }
     if c.tries > CAST_TRIES {
@@ -491,12 +508,13 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
             return
         }
         // Chosen, but nothing to play yet: whoever watches something there goes on.
-        if busy && c.film.is_none() {
+        if (busy || c.quiet) && c.film.is_none() {
             c.let_go(mut out)
             return
         }
         c.phase = .Launching
         c.mine = true
+        c.seen = true
         c.since = now
         c.ask(mut out, "receiver-0", NS_RECEIVER, "LAUNCH", ",\"appId\":\"$CAST_PLAYER\"")
         return
@@ -518,12 +536,25 @@ fn Cast.let_go(mut c: Cast, mut out: Vec<Order>) {
     // What comes next has to call it again and take the TV back.
     out.push(.CastHangUp { gen: c.gen })
     c.phase = .Off
+    c.guest_gone()
     if c.parked || c.freed || c.film.is_none() { return }
     c.taken = true
     c.film = .None
     c.loaded = false
     c.media = -1
     out.push(.Serve { turn: c.turn, body: "drop" })
+}
+
+/// Another phone ended what this one played. The line stays, for what is on there now.
+priv fn Cast.ended_there(mut c: Cast, mut out: Vec<Order>) {
+    c.taken = true
+    c.mine = false
+    c.film = .None
+    c.loaded = false
+    c.media = -1
+    out.push(.Serve { turn: c.turn, body: "drop" })
+    let room = c.room.clone()
+    c.ask(mut out, room, NS_MEDIA, "GET_STATUS", "")
 }
 
 /// The stream ended or broke before its time: a pause that was too long, a gap in the network. It goes on where it was.
@@ -569,7 +600,7 @@ priv fn Cast.show_words(mut c: Cast, m: std.json.Cursor, mut out: Vec<Order>) fa
 
 priv fn Cast.playing(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
     if !c.loaded {
-        if c.others(j)? { c.let_go(mut out) }
+        if c.film.is_none() { c.guest_reads(j)? }
         return
     }
     let .Some(all) = j.opt_field("status")? else { return }
@@ -586,6 +617,11 @@ priv fn Cast.playing(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Ord
     let phase = x.str_or("playerState", "")?
     if phase == "IDLE" {
         let why = x.str_or("idleReason", "")?
+        // Stopped by another phone, or another phone's film came in its place: that one is watched from now on.
+        if why == "CANCELLED" || why == "INTERRUPTED" {
+            c.ended_there(mut out)
+            return
+        }
         let early = c.state.live || c.state.pos + 15000 < c.state.dur
         if (why == "ERROR" || why == "FINISHED" && early) && c.resume_there(now, false, mut out) { return }
         if why == "FINISHED" {

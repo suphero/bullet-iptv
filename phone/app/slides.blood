@@ -41,22 +41,6 @@ fn Cast.slid(mut c: Cast, n: u32, url: str, mut out: Vec<Order>) {
     c.pic_ask = c.number
 }
 
-/// Whether someone else began something there between two pictures. Pictures that were there before are
-/// this app's own, left by a phone that went away; they are taken over.
-fn Cast.others(mut c: Cast, j: std.json.Cursor) -> bool fails { std.json.Bad } {
-    if c.pics.is_empty() || c.film.is_some() { return false }
-    let .Some(all) = j.opt_field("status")? else { return false }
-    let list = all
-    let .Some(x) = list.next_elem()? else { return false }
-    if x.str_or("playerState", "")? == "IDLE" { return false }
-    let .Some(m) = x.opt_field("media")? else { return false }
-    if m.str_or("contentType", "")?.starts_with("image/") {
-        c.mine = true
-        return false
-    }
-    m.str_or("contentId", "")? != c.given
-}
-
 /// The first film of each row of the home page, then the second of each, and so on. What someone watched is nobody
 /// else's business, so the rows of one's own are left out; and so are adult films, whatever the page shows.
 fn State.slides(s: State) -> Vec<CastPic> {

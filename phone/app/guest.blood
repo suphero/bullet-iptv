@@ -1,0 +1,211 @@
+/// Another phone's film on the chosen TV. This phone is a guest there: it shows what plays, and can pause it, stop it or
+/// make it louder, but it does not feed it. Its own film goes there only when the person says so.
+namespace phoneapp
+
+/// So long a film waits for the word of what is on the TV, and then goes there anyway.
+const LOOK_MS: u64 = 4000
+
+/// Before a film goes to a TV that another phone may be using.
+@derive(Copy)
+struct Look { at: u64, yes: bool = false }
+
+/// What is on the TV of another phone; `turn` 0 is no stream of this phone.
+fn Cast.guest_says(mut c: Cast, move x: BoxState) {
+    x.vol = c.vol
+    c.guest = true
+    c.quiet = false
+    c.mine = false
+    c.news.push(CastNews { turn: 0, state: .Some(move x) })
+}
+
+fn Cast.guest_gone(mut c: Cast) {
+    if !c.guest { return }
+    c.guest = false
+    c.media = -1
+    c.news.push(CastNews { turn: 0, state: .None })
+}
+
+/// What this app writes beside a film, so that another phone can tell which entry it is. Never its address.
+fn CastFilm.card(f: CastFilm, dur: u64, base: u64) -> str { "\"customData\":{\"key\":${std.json.encode<str>(f.key)},\"live\":${f.live},\"dur\":$dur,\"base\":$base}" }
+
+/// The status of a player this phone has given nothing to.
+fn Cast.guest_reads(mut c: Cast, j: std.json.Cursor) fails { std.json.Bad } {
+    c.seen = true
+    let .Some(all) = j.opt_field("status")? else { return }
+    let list = all
+    let .Some(x) = list.next_elem()? else {
+        c.guest_gone()
+        return
+    }
+    let phase = x.str_or("playerState", "")?
+    if phase == "IDLE" {
+        c.guest_gone()
+        return
+    }
+    let id = x.i64_or("mediaSessionId", -1)?
+    if x.opt_field("media")? is .Some(m) {
+        if m.str_or("contentType", "")?.starts_with("image/") {
+            // Pictures that were there before are this app's own, left by a phone that went away; they are taken over.
+            c.guest_gone()
+            if !c.pics.is_empty() { c.mine = true }
+            return
+        }
+        // The last word of what this phone has just ended.
+        if m.str_or("contentId", "")? == c.given { return }
+        let y = BoxState {}
+        if m.opt_field("metadata")? is .Some(d) {
+            y.title = d.str_or("title", "")?
+            y.sub = d.str_or("subtitle", "")?
+        }
+        c.base = 0
+        if m.opt_field("customData")? is .Some(d) {
+            y.key = d.str_or("key", "")?
+            y.live = d.bool_or("live", false)?
+            y.dur = d.u64_or("dur", 0)?
+            c.base = d.u64_or("base", 0)?
+        }
+        c.state = move y
+    } else if id != c.media { return }
+    c.media = id
+    c.state.pos = if c.state.live { 0 } else { c.base + (x.f64_or("currentTime", 0.0)? * 1000.0).to_u64() }
+    c.state.phase = if phase == "PLAYING" { .Playing } else if phase == "PAUSED" { .Paused } else { .Waiting }
+    c.guest_says(c.state.clone())
+}
+
+/// A Samsung was asked where it is: address, name, place and length of what it plays.
+fn Cast.tv_guest_place(mut c: Cast, body: str) {
+    c.tv.on = xml_plain(xml_field(body, "TrackURI"))
+    let about = xml_plain(xml_field(body, "TrackMetaData"))
+    let dur = tv_clock(xml_field(body, "TrackDuration"))
+    c.state = BoxState { title: xml_plain(xml_field(about, "dc:title")), dur, pos: tv_clock(xml_field(body, "RelTime")), live: dur == 0 }
+}
+
+fn Cast.tv_guest_phase(mut c: Cast, phase: str) {
+    c.seen = true
+    let there = phase == "PLAYING" || phase == "PAUSED_PLAYBACK" || phase == "TRANSITIONING"
+    if !there || c.tv.on.is_empty() {
+        c.guest_gone()
+        return
+    }
+    if c.tv.on == c.given { return }
+    c.state.phase = if phase == "PLAYING" { .Playing } else if phase == "PAUSED_PLAYBACK" { .Paused } else { .Waiting }
+    c.guest_says(c.state.clone())
+}
+
+fn xml_plain(t: str) -> str { t.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&") }
+
+/// "http://192.168.0.11:5" of an address there: the phone that feeds it.
+fn feeder(url: str) -> str {
+    let f = url.split("/")
+    if f.len() < 3 { "" } else { f[2].clone() }
+}
+
+// ---- the app
+
+/// Another phone plays on the chosen TV.
+fn State.guest(s: State) -> bool { s.casting() && s.cast.guest }
+
+/// A film of this phone waits, and the person has to say whether it may end that of the other one.
+fn State.guest_asks(s: State) -> bool {
+    let .Some(l) = s.own.look else { return false }
+    !l.yes && s.guest() && s.own.then.is_some()
+}
+
+/// Before a film goes there. With another phone's film in sight the choice was made knowingly.
+fn State.look_there(mut s: State, knowing: bool) {
+    s.own.look = .None
+    if !s.casting() || s.own.there { return }
+    s.own.look = .Some(Look { at: s.now })
+    s.cast_fresh()
+    for o in s.cast.warm(s.now) { s.orders.push(o.clone()) }
+    if knowing { s.end_theirs() }
+    s.looked()
+}
+
+/// The app is opened, or comes back, with a TV chosen: is another phone playing there?
+fn State.look_quietly(mut s: State) {
+    if !s.casting() || s.own.stage != .Shut || s.own.then.is_some() { return }
+    s.cast_fresh()
+    if s.cast.phase != .Off { return }
+    for o in s.cast.warm(s.now) { s.orders.push(o.clone()) }
+    s.cast.quiet = true
+}
+
+/// Nothing is on: a TV that was only looked at is left alone again.
+fn State.quiet_ends(mut s: State) {
+    if !s.cast.quiet || !s.cast.seen || s.cast.guest || s.cast.phase != .Up { return }
+    s.cast.quiet = false
+    for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
+}
+
+/// The other phone lets go of the provider when its film is stopped, and only then this one may call there.
+priv fn State.end_theirs(mut s: State) {
+    s.own.look = .Some(Look { at: s.now, yes: true })
+    for o in s.cast.command(s.now, "stop", "") { s.orders.push(o.clone()) }
+}
+
+/// After every word from the TV: may the film go there now?
+fn State.looked(mut s: State) {
+    let .Some(l) = s.own.look else { return }
+    if s.own.then.is_none() || !s.casting() {
+        s.own.look = .None
+        return
+    }
+    let late = s.now >= l.at + LOOK_MS
+    if s.cast.guest && !(l.yes && late) { return }
+    if s.cast.seen || s.cast.phase == .Off || late {
+        s.own.look = .None
+        s.cast.guest = false
+    }
+}
+
+/// The word of a TV that another phone feeds. None: that is over.
+fn State.guest_told(mut s: State, news: Option<BoxState>) {
+    if !s.casting() || s.own.stage == .Open { return }
+    let .Some(x) = news else {
+        if s.own.then is .Some(w) { s.own_shows(w.rec, w.from ?? 0) } else {
+            s.link.state = BoxState { size: s.house.size, vol: s.cast.vol }
+            s.on_tv = .None
+        }
+        return
+    }
+    if s.own.look is .Some(l) { if l.yes { return } } else if s.own.then.is_some() { return }
+    let rec: Option<u32> = if s.status == .Ready { entry_of(s.cat, x.key) } else { .None }
+    // The same film or channel is on already: it goes on there.
+    if s.own.then is .Some(w) { if rec == .Some(w.rec) { s.own.then = .None } }
+    s.link.state = x.clone()
+    s.link.state.size = s.house.size
+    if x.title.is_empty() { s.link.state.title = s.say("a_stream_of_another_device") }
+    if s.loud is .Some(l) { s.link.state.vol = l }
+    s.link.state_at = s.now
+    s.on_tv = rec
+}
+
+/// Goes away from a TV another phone feeds: what it plays is no news here any more.
+fn State.guest_leaves(mut s: State) {
+    if !s.guest() { return }
+    // What waited for an answer was meant for that TV.
+    s.own.then = .None
+    s.own.look = .None
+    s.link.state = BoxState { size: s.house.size }
+    s.on_tv = .None
+    s.scrub = .None
+}
+
+/// The answer to `guest_asks`.
+fn State.guest_answer(mut s: State, mine: bool) {
+    let .Some(w) = s.own.then else { return }
+    if mine {
+        s.own_shows(w.rec, w.from ?? 0)
+        s.end_theirs()
+        return
+    }
+    s.own.then = .None
+    s.own.look = .None
+}
+
+/// What a guest may do there. Another place or another channel would take a new stream, and only its own phone has that.
+fn State.guest_command(mut s: State, what: str, more: str) {
+    if what != "pause" && what != "resume" && what != "stop" && what != "volume" { return }
+    for o in s.cast.command(s.now, what, more) { s.orders.push(o.clone()) }
+}

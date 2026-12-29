@@ -51,6 +51,7 @@ fn State.use_cast(mut s: State, id: str) {
     for i in 0..s.casts.len() { if s.casts[i].id == id { at = i } }
     if at == s.casts.len() { return }
     let same = s.casting() && s.house.cast.id == id
+    if !same { s.guest_leaves() }
     let going: Option<u64> = if same { .None } else { s.own_going() }
     if s.on_box() { s.leave_box() }
     s.own.check = .None
@@ -71,7 +72,7 @@ fn State.cast_warm(mut s: State) {
 
 /// What plays on this phone's player, here or on a Chromecast, and where it is.
 fn State.own_going(s: State) -> Option<u64> {
-    if s.on_box() || s.own.leave || s.on_tv.is_none() || !streams(s.link.state.phase) { return .None }
+    if s.on_box() || s.guest() || s.own.leave || s.on_tv.is_none() || !streams(s.link.state.phase) { return .None }
     .Some(if s.link.state.live { 0 } else { s.link.pos(s.now) })
 }
 
@@ -98,6 +99,7 @@ fn State.leave_box(mut s: State) {
 /// This phone instead of the Chromecast.
 fn State.leave_cast(mut s: State) {
     let going = s.own_going()
+    s.guest_leaves()
     s.close_pages()
     s.cast_choose(CastSpot { id: "", name: "" })
     s.own_on(going)
@@ -105,6 +107,8 @@ fn State.leave_cast(mut s: State) {
 
 /// A TV nothing is played on shows pictures, or gets its own screen back.
 fn State.cast_rest(mut s: State) {
+    // Where another phone took over, this one stays to see what comes.
+    if s.casting() && (s.guest() || s.cast.taken) { return }
     if s.cast.phase == .Off || s.own.stage != .Shut || (s.own.then.is_some() && s.casting()) { return }
     let pics = s.slides()
     if !pics.is_empty() && s.cast.mine && s.cast.phase == .Up {
@@ -127,7 +131,7 @@ fn State.cast_fresh(mut s: State) {
 
 fn State.cast_film(s: State, address: str, from: u64) -> CastFilm {
     let x = s.link.state.clone()
-    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" } }
+    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" }, key: if s.on_tv is .Some(rec) { key_text(s.cat.key(rec)) } else { "" } }
 }
 
 fn State.cast_open(mut s: State, address: str, from: u64) {
@@ -147,7 +151,9 @@ fn State.cast_on(mut s: State, move ev: CastEvent) {
         s.toast("the_stream_was_closed_on_the_tv")
     }
     let news = std.mem.take(mut s.cast.news)
-    for i in 0..news.len() { s.own_told(news[i].turn, news[i].state.clone()) }
+    for i in 0..news.len() { if news[i].turn == 0 { s.guest_told(news[i].state.clone()) } else { s.own_told(news[i].turn, news[i].state.clone()) } }
+    s.looked()
+    s.quiet_ends()
 }
 
 /// "served", "from", "all", "broke" or "dropped", and what belongs to it.

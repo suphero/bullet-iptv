@@ -3,7 +3,8 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 412] = [
+const WORD_KEYS: [str; 416] = [
+    "a_stream_of_another_device",
     "about",
     "add_a_mac",
     "add_to_my_list",
@@ -133,6 +134,7 @@ const WORD_KEYS: [str; 412] = [
     "forward_10_seconds",
     "from_the_start",
     "getting_the_list",
+    "go_on_with_what_is_on",
     "groups",
     "groups_n",
     "groups_n.one",
@@ -268,6 +270,7 @@ const WORD_KEYS: [str; 412] = [
     "play_episode",
     "play_here",
     "play_in",
+    "play_mine_instead",
     "play_or_pause",
     "playing_title",
     "point_the_camera",
@@ -400,6 +403,7 @@ const WORD_KEYS: [str; 412] = [
     "tv.unavailable",
     "tv.unsupported",
     "tv.waiting",
+    "tv_plays_something_else",
     "tv_remote",
     "type_the_name_of_a_film_show",
     "unpair_the_mi_box",
@@ -418,7 +422,8 @@ const WORD_KEYS: [str; 412] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 412] = [
+const WORDS: [[str; 2]; 416] = [
+    ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
     ["Add to my list", "Listeme ekle"],
@@ -548,6 +553,7 @@ const WORDS: [[str; 2]; 412] = [
     ["Forward 10 seconds", "10 saniye ileri"],
     ["From the start", "Baştan"],
     ["Getting the list…", "Liste alınıyor…"],
+    ["Watch what is on", "TV'dekini izle"],
     ["Groups", "Gruplar"],
     ["{0} groups", "{0} grup"],
     ["{0} group", "{0} grup"],
@@ -683,6 +689,7 @@ const WORDS: [[str; 2]; 412] = [
     ["Play episode {0}", "{0}. bölümü oynat"],
     ["Play here", "Burada aç"],
     ["Play ({0})", "Oynat ({0})"],
+    ["Play mine instead", "Benimkini aç"],
     ["Play or pause", "Oynat ya da duraklat"],
     ["Playing {0}", "{0} oynuyor"],
     ["Point the camera at the QR code on the TV", "TV'deki QR kodu kameraya göster"],
@@ -815,6 +822,7 @@ const WORDS: [[str; 2]; 412] = [
     ["The stream does not answer right now", "Yayın şu an yanıt vermiyor"],
     ["The box cannot play this format", "Kutu bu yayının biçimini oynatamıyor"],
     ["Waiting…", "Bekleniyor…"],
+    ["\"{0}\" is on the TV. If you play \"{1}\", it stops.", "TV'de \"{0}\" oynuyor. \"{1}\" açılırsa o durur."],
     ["TV remote", "TV kumandası"],
     ["Type the name of a film, show or channel.", "Film, dizi ya da kanal adı yaz."],
     ["Unpair the Mi Box", "Mi Box eşleşmesini kaldır"],

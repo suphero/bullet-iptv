@@ -50,6 +50,8 @@ pub struct Own {
     framed: str = ""
     /// The open stream is on the Chromecast, not on this screen.
     there: bool = false
+    /// What waits for the TV first has to know what another phone plays there.
+    pub look: Option<Look> = .None
 }
 
 fn State.watching_here(s: State) -> bool { !s.far() && s.nav.page() == .Watch }
@@ -87,12 +89,8 @@ fn State.own_start(mut s: State, from: Option<u64>) {
     }
     let rec = s.own.items[s.own.index]
     let at = from ?? s.left_at(rec)
-    let (title, sub) = titles(s.cat, rec, s.tongue)
-    let size = s.house.size
-    s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live, size, pos: at }
-    s.link.state_at = s.now
-    s.on_tv = .Some(rec)
-    s.scrub = .None
+    let knowing = s.guest()
+    s.own_shows(rec, at)
     s.own.then = .Some(Want { rec, from: .Some(at) })
     s.own.parked = false
     s.own.failed = false
@@ -100,10 +98,20 @@ fn State.own_start(mut s: State, from: Option<u64>) {
     s.own.panel = .None
     s.own.show_until = s.now + CONTROLS_MS
     s.own_shut()
+    s.look_there(knowing)
     let page: Page = if s.casting() { .Remote } else { .Watch }
     if s.nav.page() != page { s.nav.open(page) }
     // A list that is being downloaded has the provider's connection too.
     s.renew()
+}
+
+/// On the screen at once, before it opens.
+fn State.own_shows(mut s: State, rec: u32, at: u64) {
+    let (title, sub) = titles(s.cat, rec, s.tongue)
+    s.link.state = BoxState { phase: .Opening, title, sub, live: s.cat.rec(rec).kind == .Live, size: s.house.size, pos: at }
+    s.link.state_at = s.now
+    s.on_tv = .Some(rec)
+    s.scrub = .None
 }
 
 priv fn State.own_shut(mut s: State) {
@@ -131,7 +139,7 @@ fn State.own_say(mut s: State, what: str, more: str) {
 }
 
 /// What may be opened now.
-fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.house.list.job != LIST_FETCH && s.house.guide.job != GUIDE_FETCH { s.own.then } else { .None } }
+fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.own.look.is_none() && s.house.list.job != LIST_FETCH && s.house.guide.job != GUIDE_FETCH { s.own.then } else { .None } }
 
 /// The order to open it. Empty when it goes to a Chromecast.
 fn State.own_open(mut s: State, w: Want, address: str) -> str {
@@ -151,6 +159,10 @@ fn State.own_open(mut s: State, w: Want, address: str) -> str {
 
 /// A command as the box would get it, carried out here.
 fn State.own_command(mut s: State, what: str, more: str) {
+    if s.guest() {
+        s.guest_command(what, more)
+        return
+    }
     let counting = s.link.state.countdown > 0
     if what == "next" { s.own_step(1) }
     else if what == "prev" { s.own_step(-1) }
@@ -265,6 +277,7 @@ fn State.own_tick(mut s: State) {
         else { s.toast("checking_the_mi_box") }
     }
     if s.on_box() { return }
+    s.looked()
     if s.link.state.countdown > 0 {
         let gone = (s.now - s.own.count_at) / 1000
         if gone >= COUNT_S { s.own_step(1) } else { s.link.state.countdown = (COUNT_S - gone).to_u32() }
@@ -318,7 +331,12 @@ fn State.join(mut s: State) {
     if s.own.leave { return }
     s.own.check = .None
     if s.own.stage == .Shut {
+        s.guest_leaves()
+        let waited: Option<Want> = if s.own.look.is_some() { s.own.then } else { .None }
+        s.own.look = .None
+        if waited.is_some() { s.own.then = .None }
         s.happen(.Join)
+        if waited is .Some(w) { s.play(w.rec, w.from) }
         return
     }
     s.own.leave = true
@@ -388,7 +406,16 @@ priv fn State.own_to_box(mut s: State) {
     s.own.leave = false
     s.happen(.Join)
     while s.nav.page() == .Device || s.nav.page() == .Watch { let _ = s.nav.back() }
-    if s.own.taken is .Some(w) { s.play(w.rec, w.from) }
+    if s.own.taken is .Some(w) {
+        if s.link.phase == .Up && s.link.heard_state && streams(s.link.tv) {
+            // Paired just now, so the TV has been heard already, and it stays on the screen.
+            s.want = .Some(w)
+            s.want_at = s.now
+            s.want_blind = true
+            s.want_met()
+            s.nav.open(.Remote)
+        } else { s.play(w.rec, w.from) }
+    }
     s.own.taken = .None
 }
 

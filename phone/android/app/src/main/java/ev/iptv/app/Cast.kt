@@ -46,6 +46,8 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     private val hosts = HashMap<String, Pair<String, Int>>()
     @Volatile private var line: Line? = null
     @Volatile private var tv: Samsung? = null
+    /** What plays there comes from here, and not from another phone. */
+    @Volatile private var feeds = false
     private var waiting: Pair<Int, String>? = null
     private val wire by lazy { CastWire.apply { hear = this@Cast::told; start() } }
 
@@ -116,14 +118,14 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
             }
             // What was just said, a stop, still has to leave.
             HANG_UP -> { main.post { waiting = null }; out.execute { if (tv?.gen == number) tv = null; line?.let { if (it.gen == number) { line = null; it.end(false) } } } }
-            SERVE -> { if (body.size > 5) CastService.awake(context, true); wire.order(number, body) }
+            SERVE -> { feeds = body.size > 5; if (feeds) CastService.awake(context, true); wire.order(number, body) }
         }
     }
 
     /** The screen that knew what plays is gone or begins anew: nobody could stop it any more, so the provider's line is closed. */
     fun reset() {
         main.post { waiting = null }
-        out.execute { tv?.let { tv = null; it.ask("AVTransport", "Stop", "<InstanceID>0</InstanceID>") }; line?.let { line = null; it.end(false) } }
+        out.execute { tv?.let { tv = null; if (feeds) it.ask("AVTransport", "Stop", "<InstanceID>0</InstanceID>") }; line?.let { line = null; it.end(false) } }
         CastService.awake(context, false)
         wire.order(-1, "drop".toByteArray())
     }

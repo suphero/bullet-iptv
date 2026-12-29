@@ -147,6 +147,8 @@ test "play_waits_a_moment_for_the_connection" {
     assert !s.want_due() && s.want.is_some() && s.link.state.phase == .Opening
     s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
     told(mut s, "{\"t\":\"welcome\"}")
+    assert !s.want_due()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
     assert s.want_due() && s.link.state.title == "Film 0"
     let t = ready()
     t.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))

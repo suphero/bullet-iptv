@@ -50,6 +50,8 @@ pub struct TvSet {
     sought: Option<u64> = .None
     sought_at: u64 = 0
     clock: u64 = 0
+    /// The address of what it plays, as it says itself.
+    on: str = ""
     /// Its clock is that of what it was given last.
     fresh: bool = false
 }
@@ -66,7 +68,15 @@ fn Cast.tv_connected(mut c: Cast, now: u64, mut out: Vec<Order>) {
     c.tv.asked = false
     c.tv.asked_vol = now
     c.tv_say(mut out, TV_SOUND, "GetVolume", "<Channel>Master</Channel>")
-    if c.film.is_some() { c.load(mut out) }
+    if c.film.is_some() {
+        c.load(mut out)
+        return
+    }
+    // What is on there now?
+    c.pinged = now
+    c.tv.asked = true
+    c.tv_say(mut out, TV_PLAY, "GetPositionInfo", "")
+    c.tv_say(mut out, TV_PLAY, "GetTransportInfo", "")
 }
 
 fn Cast.tv_load(mut c: Cast, f: CastFilm, mut out: Vec<Order>) {
@@ -95,7 +105,7 @@ fn Cast.tv_load(mut c: Cast, f: CastFilm, mut out: Vec<Order>) {
 
 fn Cast.tv_tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
     if c.tv.asked { return }
-    let rest = !c.loaded && now < c.pinged + CAST_PING_MS
+    let rest = !c.loaded && !c.guest && now < c.pinged + CAST_PING_MS
     if rest { return }
     c.pinged = now
     c.tv.asked = true
@@ -112,9 +122,23 @@ fn Cast.tv_heard(mut c: Cast, now: u64, what: str, body: str, mut out: Vec<Order
     if what == "GetVolume" { if !no { c.vol = (std.num.parse_u64(xml_field(body, "CurrentVolume")) catch { _ => return }).to_u32() } }
     else if what == "SetAVTransportURI" { c.tv_took(now, !no, mut out) }
     else if what == "Seek" { c.tv_went(now, !no, mut out) }
-    else if what == "GetPositionInfo" { if !no { c.tv_place(now, tv_clock(xml_field(body, "RelTime"))) } }
+    else if what == "GetPositionInfo" {
+        if no { return }
+        if c.film.is_none() {
+            c.tv_guest_place(body)
+            return
+        }
+        // Another phone gave it something else in the meantime.
+        let on = feeder(xml_plain(xml_field(body, "TrackURI")))
+        if c.loaded && c.tv.fresh && !on.is_empty() && on != feeder(c.given) {
+            c.let_go(mut out)
+            return
+        }
+        c.tv_place(now, tv_clock(xml_field(body, "RelTime")))
+    }
     else if what == "GetTransportInfo" {
         c.tv.asked = false
+        if c.film.is_none() { c.tv_guest_phase(if no { "" } else { xml_field(body, "CurrentTransportState") }) }
         if !no && c.loaded && c.tv.took_at > 0 && !c.parked { c.tv_phase(now, xml_field(body, "CurrentTransportState"), mut out) }
     }
 }

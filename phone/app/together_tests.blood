@@ -1,0 +1,109 @@
+/// Several phones and one TV: what plays there is seen by every phone, and none of them ends it without asking.
+namespace phoneapp
+
+const IDLE_TV: str = "{\"t\":\"state\",\"phase\":\"idle\"}"
+
+priv fn plays_sent(mut s: State) -> u64 {
+    let n: u64 = 0
+    for c in sent(mut s) { if c.contains("\"t\":\"play\"") { n += 1 } }
+    n
+}
+
+/// This phone left the idle box, plays film 0 itself, and now chooses the box. Its own stream is closed.
+priv fn joining_with_a_film() -> State {
+    let s = paired()
+    told(mut s, IDLE_TV)
+    apply(mut s, .LeaveBox)
+    apply(mut s, .Play { rec: 0 })
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":60000,\"dur\":600000}")
+    apply(mut s, .JoinBox)
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"closed\"}")
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    s
+}
+
+test "a_film_taken_along_waits_for_what_the_tv_says" {
+    let s = joining_with_a_film()
+    assert s.on_box() && s.want.is_some() && !s.want_due()
+    told(mut s, IDLE_TV)
+    assert s.want_due() && s.notice().is_none() && s.link.state.title == "Film 0"
+}
+
+test "another_phones_film_is_shown_and_not_replaced" {
+    let s = joining_with_a_film()
+    told(mut s, FILM)
+    assert !s.want_due() && s.link.state.title == "Film 1" && s.link.state.phase == .Playing
+    assert s.notice() is .Some(n) && n.along && n.text.contains("Film 1")
+    apply(mut s, .Along { mine: false })
+    assert s.want.is_none() && s.notice().is_none() && s.on_box() && s.nav.page() == .Remote
+    assert s.link.state.title == "Film 1" && plays_sent(mut s) == 0
+    apply(mut s, .Toggle)
+    assert sent(mut s)[0].contains("\"pause\"")
+}
+
+test "the_person_may_put_their_own_film_on" {
+    let s = joining_with_a_film()
+    told(mut s, FILM)
+    apply(mut s, .Along { mine: true })
+    assert s.want_due() && s.notice().is_none() && s.link.state.title == "Film 0"
+    let .Some(w) = s.want else { return }
+    assert w.rec == 0 && w.from == .Some(60000)
+    // The box still tells of the old film until it has the new one.
+    told(mut s, FILM)
+    assert s.want_due() && s.notice().is_none()
+}
+
+test "a_paused_film_on_the_tv_counts_too" {
+    let s = joining_with_a_film()
+    told(mut s, FILM.replace("playing", "paused"))
+    assert !s.want_due() && s.notice().is_some()
+}
+
+test "the_question_goes_when_the_tv_stops_or_is_left" {
+    let s = joining_with_a_film()
+    told(mut s, FILM)
+    told(mut s, IDLE_TV)
+    assert s.notice().is_none() && s.want_due()
+    let t = joining_with_a_film()
+    told(mut t, FILM)
+    apply(mut t, .LeaveBox)
+    assert t.notice().is_none() && t.want.is_none()
+}
+
+test "the_same_film_on_the_tv_goes_on" {
+    let s = joining_with_a_film()
+    let k = std.json.encode<str>(key_text(s.cat.key(0)))
+    told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$k,\"title\":\"Film 0\",\"pos\":90000,\"dur\":600000}")
+    assert s.notice().is_none() && s.want.is_none() && s.link.state.pos == 90000 && s.on_tv == .Some(0)
+}
+
+test "a_phone_paired_while_it_plays_asks_too" {
+    let s = playing_here(0)
+    s.linked(text_event(LINK_CODE, 0, "iptvbox://pair?h=192.168.0.9&p=27800&f=AbC&i=box7&k=K1\nTelefon"))
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"paired\",\"id\":\"p\",\"token\":\"t\"}")
+    told(mut s, FILM)
+    let _ = handed(mut s)
+    own_says(mut s, "{\"t\":\"closed\"}")
+    assert !s.want_due() && s.link.state.title == "Film 1" && s.notice() is .Some(n) && n.along
+}
+
+test "a_choice_before_the_connection_asks_too" {
+    let s = ready()
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    apply(mut s, .Play { rec: 0 })
+    s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
+    told(mut s, "{\"t\":\"welcome\"}")
+    assert !s.want_due()
+    told(mut s, FILM)
+    assert !s.want_due() && s.notice() is .Some(n) && n.along
+}
+
+test "a_choice_with_the_tv_in_sight_is_no_question" {
+    let s = watching(FILM)
+    apply(mut s, .Play { rec: 0 })
+    assert s.want_due() && s.notice().is_none()
+}

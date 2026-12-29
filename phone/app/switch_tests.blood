@@ -166,6 +166,8 @@ test "nothing_goes_to_the_tv_before_the_stream_here_is_closed" {
     told(mut s, "{\"t\":\"paired\",\"id\":\"p\",\"token\":\"t\"}")
     apply(mut s, .Play { rec: 1 })
     assert !s.want_due()
+    told(mut s, "{\"t\":\"state\",\"phase\":\"idle\"}")
+    assert !s.want_due()
     let _ = handed(mut s)
     own_says(mut s, "{\"t\":\"closed\"}")
     assert s.want_due() && s.on_tv == .Some(1)

@@ -19,6 +19,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - What is on now and next on a live channel, from the XMLTV guide that the list names (`url-tvg`) or from up to four addresses of your own. No guide comes with the app
 - Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
 - Casting to a Samsung TV the same way, over DLNA and without an app on the TV. Tried on one TV only, a UE40H5500 of 2014: films, channels, seeking, pause, volume, the sound track and subtitles work. Subtitles need a Matroska film with text (SRT) subtitles in it, H.264 and a sound the TV knows; such a film goes to the TV as it is
+- Several phones and one TV: a phone that chooses a TV sees what another one plays there, can pause or stop it, and asks before it puts its own film in its place. On a Chromecast or a Samsung TV, jumping, tracks and the next channel stay with the phone that feeds it
 - While nothing plays, a chosen Chromecast shows films from the home page, one picture after another. The app has to be open for this; a switch in the settings turns it off
 - A Mac app with the same screens: menu bar, full screen, and keys (space, arrows, F, Esc, ⌘F). It pairs with the Mi Box through a link from the phone ("Add a Mac")
 - One stream at a time: the old one closes before a new one opens elsewhere

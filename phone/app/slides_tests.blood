@@ -94,8 +94,9 @@ test "somebody_elses_film_is_left_alone" {
     let _ = slid_said(mut c, 1300, SLIDE_MEDIA, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":1,\"playerState\":\"PAUSED\",\"media\":{\"contentId\":\"http://h/s1.jpg\",\"contentType\":\"image/jpeg\"}}]}")
     assert c.phase == .Up
     let o = slid_said(mut c, 3000, SLIDE_MEDIA, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":2,\"playerState\":\"PLAYING\",\"media\":{\"contentId\":\"http://other/f.mp4\",\"contentType\":\"video/mp4\"}}]}")
-    assert slid_has(o, "hang") && !slid_has(o, "STOP")
-    assert slid_tick(mut c, 9000).is_empty()
+    assert c.guest && !slid_has(o, "hang") && !slid_has(o, "STOP")
+    assert !slid_has(slid_tick(mut c, 9000), "slide")
+    assert !slid_has(slid_out(c.leave(9100)), "STOP")
 }
 
 test "after_a_while_the_tv_gets_its_own_screen_back" {
@@ -249,8 +250,13 @@ test "the_app_opened_anew_does_not_take_the_tv" {
     let s = slide_app()
     s.house.cast = CastSpot { id: "c1", name: "Salon" }
     s.linked(text_event(LINK_WAKE, 0, "1000"))
+    // It looks whether another phone plays there, and no more than that.
+    assert slid_has(slide_orders(mut s), "dial c1")
+    s.linked(text_event(LINK_CAST_UP, s.cast.gen, ""))
+    slide_said(mut s, "receiver", SLIDE_IDLE)
     s.linked(text_event(LINK_TICK, 0, ""))
-    assert slide_orders(mut s).is_empty()
+    let o = slide_orders(mut s)
+    assert !slid_has(o, "LAUNCH") && !slid_has(o, "slide") && !slid_has(o, "STOP") && slid_has(o, "hang") && s.cast.phase == .Off
 }
 
 test "the_switch_is_remembered_and_on_for_older_files" {
