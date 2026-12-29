@@ -2,34 +2,49 @@
 
 Result of a read-only audit of the whole repository (branch `programme-guide`, commit `84db3b0`): bugs, missing features compared with other IPTV players, and unnecessary complexity. The texts below describe the state at that commit; what has been done since stands in the next section.
 
-## State on 2026-12-29, after the first round of fixes
+## State on 2026-12-30
 
-Part 1 is done except for what is listed as open. Parts 2 and 3 have not been begun. Nothing was tried on a device or against a provider.
+Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was tried on a device or against a provider; the commits are on `programme-guide`, not pushed.
+
+### Part 1: bugs
 
 | Item | State |
 |---|---|
 | B1, B6, B7, B14 | Fixed on the box. One ladder of tries (`Tries` in `play/Retry.kt`, `play/Patience.kt`), at most 10 in ten minutes, for films too |
 | B2 | Fixed everywhere: the name at once, the stream 500 ms after the last press. The phones have a new order for the shells, `.Later` (20) |
-| B3 | Fixed: a stopped download waits the usual hour, and none begins while a stream still closes |
+| B3 | Fixed on the phones: a stopped download waits the usual hour, and none begins while a stream still closes |
 | B4 | Fixed as far as can be known without asking the box: while the TV was playing when last heard, a scheduled download may be a day late |
-| B5 | Fixed: one rule in `phone/native/source.c`; a refusal ends it at once; channels at most 10 calls in ten minutes; `cast.blood` waits a second before it opens anew |
+| B5 | Fixed: one rule in `phone/native/source.c`; a refusal ends it at once; `cast.blood` waits a second before it opens anew |
+| B8 | Checked on the one real list there is: its pictures come from other hosts than its streams. No change. With a provider that serves both from one host, scrolling is still a burst there |
 | B9 | Fixed, also for a guide that was stopped before there was one |
-| B10 | Fixed, except `Own.m:504`, see C6 |
+| B10 | Fixed |
 | B11, B12 | Fixed. A lost `closed` or `dropped` is given up after 15 s |
 | B13 | Fixed, **to be tried on a locked iPhone** |
-| B16 | Fixed: at the roof fewer hours are kept (48, 24, 12, 6), for every channel the same |
+| B16 | Fixed: when the small guide is full, what is over goes first, then the texts, then hours (48, 24, 12, 6), for every channel the same |
 | B17 | Fixed: the number comes from the second tag of the same season; what stands between the two stays the name |
-| B18 to B22, B24, B25 | Fixed. B19 cuts the address; the headers behind it are still thrown away (F5). In B22 the entry is dropped both ways |
-| P3 | Fixed: the text for channels, the subtitle size, the finished film without a length, the Android timers, the ranges, `ListFile`, 2000 favourites on the Apple TV, the scan for each favourite |
+| B18 to B22, B24, B25 | Fixed. In B22 the entry is dropped both ways |
+| B23 | Fixed: a file of nothing but addresses is a list, in every app |
+| `targetSdk` | Stays 34: that is what Google Play asks of TV apps (its help page, read on 2026-12-30), and from 35 on the playback service may not be started after boot. Read it again before a release |
+| `Watching.swift:35` | Could not be made to happen in the simulator; no change |
+| The rest of P3 | Fixed |
 
-Open:
+### Part 2: features
 
-- **B23**: the box (`ListFile.kt`) and the Apple TV (`ListFile.swift`) count `#EXTINF` themselves, so a plain list of addresses has to wait for C2.
-- **B8, B15, `targetSdk`**: not looked at again.
-- **`Watching.swift:35`**: could not be made to happen in the simulator; no change.
-- **C6 is now the most useful next step.** `phone/ios/Own.m` begins its five tries anew after 10 s of steady play, so a line that is cut again and again is dialled without end, as in B6; it also tries again after 429. The Mac and the Apple TV use the same file, and it has no tests.
-- **Box and Apple TV**: a list download that was stopped for a stream begins again as soon as the stream is over (`insist` in both `Renewal`s). It is written there as intended, but it is what B3 was on the phone.
-- **On a device**: a film that goes on from its buffer while the line comes back (box); the lock screen; quick channel changes; STOP and a new fetch on Android; whether a cast channel now ends too early when the provider answers 403 for a moment after a cut.
+| Item | State |
+|---|---|
+| F1 | Sign in with a server, a user name and a password, in every app. It makes the addresses of `get.php` and `xmltv.php`: one request for the whole list, where the JSON interface needs one for every series. Panels without `get.php` are not covered; the subscription's expiry is not asked for |
+| F5 | Done: `User-Agent`, `Referer`, `Origin`, `Cookie`, `Authorization` from `\|...`, `#EXTHTTP` and `#EXTVLCOPT` reach every player, a Chromecast and a DLNA TV. `#KODIPROP` is not read |
+| F8 | Read from the list: `tvg-chno`, `tvg-shift`, `#EXTGRP`, `tvg-url`; the phones take a list packed with gzip. Groups like `A;B` stay one group |
+
+### Part 3: complexity
+
+| Item | State |
+|---|---|
+| C1 | Done: the household's rules are once, in `core/household.blood`. The rule for resuming is still one line each in `Positions.kt` and `House.swift` |
+| C2 | Done for judging a list. The guide's file and the times of renewal are still kept by each TV app |
+| C6 | Done: `phone/native/tries.c` for iPhone, Mac and Apple TV. A stream that never showed a picture gets no second call there; the box makes one |
+| C8 | Looked at and left: what the two shells share is about 45 straight lines each. In C it would need JSON and calls back through JNI, and be longer |
+| C3, C4, C5, C7 | The owner decides; not begun |
 
 This file is written for whoever does the work next, person or model. Each item says where, what is wrong, how it shows, and what a fix could look like. Line numbers are those of commit `84db3b0`; find the code by the function name if they have moved.
 
