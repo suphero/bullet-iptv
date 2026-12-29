@@ -1,15 +1,11 @@
 /// The list for the TV app: which groups there are, what is in them, and what the household's data means in it.
-/// The rules are those of the phones (phone/app/house.blood, remote.blood, detail.blood). Entries cross as their number;
+/// The rules are those of all apps, see core/household.blood. Entries cross as their number;
 /// a series is always meant by one of its episodes.
 namespace tvlist
 
 const ROW: u64 = 30
 const QUEUE: u64 = 200
 const SHOWN: u64 = 60
-/// A film left after a mere glance is not worth going on with.
-const GLANCE_MS: u64 = 60000
-const OFF: str = "-"
-
 @derive(std.Json)
 pub struct Wish { pub kind: u32, pub name: str, pub on: bool }
 @derive(std.Json)
@@ -18,19 +14,12 @@ pub struct Spot { pub key: str, pub pos: u64, pub dur: u64, pub at: u64 }
 @derive(std.Json)
 pub struct House { pub fav: Vec<str>, pub recent: Vec<str>, pub arrived: Vec<str>, pub hidden: Vec<Wish>, pub places: Vec<Spot> }
 
-@derive(Copy)
-pub struct Seen { pub pos: u64, pub dur: u64, pub at: u64, pub done: bool }
-@derive(Copy)
-struct Going { rec: u32, at: u64 }
-
 pub struct Tv {
     pub cat: liste.Catalog
     pub hidden: liste.Hidden
     building: liste.Builder
     house: House
-    seen: Map<u32, Seen>
-    off: Map<u32, u64>
-    off_all: u64
+    begun: liste.Begun
     mine: Vec<u32>
     recent: Vec<u32>
     arrived: Vec<u32>
@@ -45,7 +34,7 @@ pub fn Tv.new() -> Tv {
     Tv {
         cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
         house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
-        seen: Map.new(), off: Map.new(), off_all: 0, mine: [], recent: [], arrived: [], news: "",
+        begun: liste.Begun.nothing(), mine: [], recent: [], arrived: [], news: "",
         guide: liste.Guide.none(), now: "", next: "",
     }
 }
@@ -63,55 +52,7 @@ pub fn Tv.feed(mut t: Tv, d: [u8], last: bool) -> u64 {
 }
 
 fn kind_at(n: u32) -> liste.Kind { if n == 0 { .Live } else if n == 1 { .Film } else { .Episode } }
-fn kind_no(k: liste.Kind) -> u32 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
-
-pub fn key_text(k: liste.Key) -> str {
-    let only: u32 = if k.only { 1 } else { 0 }
-    "${kind_no(k.kind)}:${k.id}:$only:${k.group.len()}:${k.group}${k.name}"
-}
-
-pub fn read_key(text: str) -> Option<liste.Key> {
-    let n: Vec<u64> = []
-    let at: u64 = 0
-    while n.len() < 4 {
-        let end = text.find_from(":", at) catch { _ => return .None }
-        n.push(std.num.parse_u64(text[at..end]) catch { _ => return .None })
-        at = end + 1
-    }
-    if n[0] > 2 || n[1] > 4294967295 || n[3] > text.len() - at || !text.is_char_boundary(at + n[3]) { return .None }
-    let cut = at + n[3]
-    .Some(liste.Key { kind: kind_at(n[0].to_u32()), id: n[1].to_u32(), name: text[cut..text.len()].clone(), group: text[at..cut].clone(), only: n[2] == 1 })
-}
-
-/// A series is remembered by its title and year; "3" stands where entries have their kind.
-fn show_key(c: liste.Catalog, show: u32) -> str {
-    let x = c.show(show)
-    "3:${x.year}:0:0:${x.title}"
-}
-
-fn Tv.show_of_key(t: Tv, key: str) -> Option<u32> {
-    if !key.starts_with("3:") { return .None }
-    let f = key.split(":")
-    if f.len() < 5 { return .None }
-    let year = std.num.parse_u64(f[1]) catch { _ => return .None }
-    let at = 2 + f[1].len() + 1 + 4
-    if at > key.len() || !key.is_char_boundary(at) || year > 4294967295 { return .None }
-    t.cat.find_show(key[at..key.len()], year.to_u32())
-}
-
-/// The episode whose picture stands for a series: never one of a hidden group.
-fn Tv.stand_in(t: Tv, show: u32) -> u32 {
-    let p = t.cat.show(show).poster
-    if p != liste.NONE && !t.hidden.has(t.cat.rec(p).group) { return p }
-    let any = liste.NONE
-    for season in t.cat.seasons(show, t.hidden) {
-        for e in t.cat.episodes(show, season, t.hidden) {
-            if t.cat.rec(e).logo_len > 0 { return e }
-            if any == liste.NONE { any = e }
-        }
-    }
-    any
-}
+fn kind_no(k: liste.Kind) -> u32 { liste.kind_number(k).to_u32() }
 
 pub fn Tv.set_house(mut t: Tv, text: str) -> bool {
     t.house = std.json.decode<House>(text) catch { _ => return false }
@@ -126,130 +67,23 @@ fn Tv.resolve(mut t: Tv) {
         if w.kind > 2 { continue }
         if t.cat.find_group(kind_at(w.kind), w.name) is .Some(g) { t.hidden.set(g, w.on) }
     }
-    let mine = t.stand(t.house.fav)
-    let arrived = t.stand(t.house.arrived)
-    let recent = t.stand(t.house.recent)
-    t.mine = move mine
-    t.arrived = move arrived
-    t.recent = move recent
-    let keys: Vec<liste.Key> = []
-    let from: Vec<u64> = []
-    let gone: Vec<liste.Key> = []
-    let gone_at: Vec<u64> = []
-    let off_all: u64 = 0
-    for i in 0..t.house.places.len() {
-        let name = t.house.places[i].key.clone()
-        if name == OFF { off_all = t.house.places[i].at } else if name.starts_with(OFF) {
-            if read_key(name[1..name.len()]) is .Some(k) {
-                gone.push(k.clone())
-                gone_at.push(t.house.places[i].at)
-            }
-        } else if read_key(name) is .Some(k) {
-            keys.push(k.clone())
-            from.push(i)
-        }
-    }
-    t.off_all = off_all
-    let seen: Map<u32, Seen> = Map.new()
-    let all = t.cat.find_all(keys)
-    for i in 0..all.len() {
-        let .Some(r) = all[i] else { continue }
-        let p = t.house.places[from[i]].clone()
-        let pos = std.num.min<u64>(p.pos, 4294967295)
-        let dur = std.num.min<u64>(p.dur, 4294967295)
-        seen.insert(r, Seen { pos, dur, at: p.at, done: dur > 0 && pos * 100 >= dur * 95 })
-    }
-    t.seen = move seen
-    let off: Map<u32, u64> = Map.new()
-    let which = t.cat.find_all(gone)
-    for i in 0..which.len() { if which[i] is .Some(r) { off.insert(r, gone_at[i]) } }
-    t.off = move off
+    let texts = t.house.fav.clone()
+    for x in t.house.arrived { texts.push(x.clone()) }
+    for x in t.house.recent { texts.push(x.clone()) }
+    let places: Vec<liste.Left> = []
+    for p in t.house.places { places.push(liste.Left { key: p.key.clone(), pos: p.pos, dur: p.dur, at: p.at }) }
+    let (all, begun) = t.cat.recall(texts, places, t.hidden)
+    let favs = t.house.fav.len()
+    let new = favs + t.house.arrived.len()
+    t.mine = liste.found_of(all[0..favs])
+    t.arrived = liste.found_of(all[favs..new])
+    t.recent = liste.found_of(all[new..all.len()])
+    t.begun = move begun
 }
 
-/// The entries some keys mean, in their order: films and channels themselves, series by the episode that stands for them.
-fn Tv.stand(t: Tv, texts: [str]) -> Vec<u32> { t.stand_each(texts).filter { r => r != liste.NONE } }
+pub fn Tv.going_on(t: Tv) -> Vec<u32> { t.begun.going_on(t.cat, t.hidden, ROW) }
 
-// The same with NONE where a key means nothing here, so that each stands where its key does.
-fn Tv.stand_each(t: Tv, texts: [str]) -> Vec<u32> {
-    let keys: Vec<liste.Key> = []
-    let of: Vec<u64> = []
-    for i in 0..texts.len() {
-        if read_key(texts[i]) is .Some(k) {
-            keys.push(k.clone())
-            of.push(i)
-        }
-    }
-    let all = t.cat.find_all(keys)
-    let out: Vec<u32> = []
-    let n: u64 = 0
-    for i in 0..texts.len() {
-        let r = liste.NONE
-        if n < of.len() && of[n] == i {
-            if all[n] is .Some(x) { if !t.hidden.has(t.cat.rec(x).group) { r = x } }
-            n += 1
-        } else if t.show_of_key(texts[i]) is .Some(w) { r = t.stand_in(w) }
-        out.push(r)
-    }
-    out
-}
-
-/// Films and series that were begun and not finished, the last one first. A series goes on with its next episode.
-pub fn Tv.going_on(t: Tv) -> Vec<u32> {
-    let all: Vec<Going> = []
-    let shows: Map<u32, Going> = Map.new()
-    let off: Map<u32, u64> = Map.new()
-    for i in 0..t.off.keys_view().len() {
-        let at = t.off.values_view()[i]
-        if t.cat.show_of(t.off.keys_view()[i]) is .Some(show) { if at > (off.lookup(show) ?? 0) { off.insert(show, at) } }
-    }
-    let recs = t.seen.keys_view()
-    for i in 0..recs.len() {
-        let r = recs[i]
-        let w = t.seen.values_view()[i]
-        if t.hidden.has(t.cat.rec(r).group) || w.pos < GLANCE_MS || w.at <= t.off_all { continue }
-        if t.cat.show_of(r) is .Some(show) {
-            if off.lookup(show) is .Some(x) { if w.at <= x { continue } }
-            let newer = if shows.lookup(show) is .Some(g) { w.at > g.at } else { true }
-            if newer { shows.insert(show, Going { rec: r, at: w.at }) }
-        } else if !w.done && w.at > (t.off.lookup(r) ?? 0) { all.push(Going { rec: r, at: w.at }) }
-    }
-    for g in shows.values_view() {
-        let done = if t.seen.lookup(g.rec) is .Some(w) { w.done } else { false }
-        if !done { all.push(g.clone()) }
-        else if t.cat.after(g.rec, t.hidden) is .Some(next) { all.push(Going { rec: next, at: g.at }) }
-    }
-    all.sort_by { a, b => if a.at > b.at { Ordering.Less } else if a.at < b.at { Ordering.Greater } else { Ordering.Equal } }
-    let out: Vec<u32> = []
-    for g in all { if out.len() < ROW { out.push(g.rec) } }
-    out
-}
-
-/// The episode to go on with: the last one watched if it was left in the middle, else the one after it;
-/// the first one when nothing was watched yet, or everything.
-pub fn Tv.next_up(t: Tv, show: u32) -> u32 {
-    let first = liste.NONE
-    let last = liste.NONE
-    let half = liste.NONE
-    let last_at: u64 = 0
-    let half_at: u64 = 0
-    for season in t.cat.seasons(show, t.hidden) {
-        for e in t.cat.episodes(show, season, t.hidden) {
-            if first == liste.NONE { first = e }
-            let .Some(w) = t.seen.lookup(e) else { continue }
-            if !w.done && w.at >= half_at {
-                half = e
-                half_at = w.at
-            }
-            if w.at >= last_at {
-                last = e
-                last_at = w.at
-            }
-        }
-    }
-    if half != liste.NONE { return half }
-    if last == liste.NONE { return first }
-    if t.cat.after(last, t.hidden) is .Some(e) { e } else { first }
-}
+pub fn Tv.next_up(t: Tv, show: u32) -> u32 { liste.next_up(t.cat, show, t.hidden, t.begun.seen) ?? liste.NONE }
 
 /// What plays with an entry, after the place of the entry in it: a film alone, an episode with those after it, a channel with its group.
 fn Tv.queue(t: Tv, rec: u32) -> Vec<u32> {
@@ -283,7 +117,7 @@ fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
     let r = t.cat.rec(rec)
     let show = t.cat.show_of(rec)
     let parts = liste.split(t.cat.name(rec))
-    let w = t.seen.lookup(rec) ?? Seen { pos: 0, dur: 0, at: 0, done: false }
+    let w = t.begun.seen.lookup(rec) ?? liste.Seen.of(0, 0, 0)
     let mine = if show is .Some(x) {
         let any = false
         for m in t.mine { if t.cat.show_of(m) == .Some(x) { any = true } }
@@ -292,7 +126,7 @@ fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
     let episodes: u32 = if show is .Some(x) { t.cat.show(x).episodes } else { 0 }
     let year: u32 = if show is .Some(x) { t.cat.show(x).year } else { 0 }
     [kind_no(r.kind), r.group, r.url_at, r.url_len, r.logo_at, r.logo_len, parts.season, parts.number ?? liste.NONE, episodes, year,
-        (w.pos / 1000).to_u32(), (w.dur / 1000).to_u32(), if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }]
+        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }]
 }
 
 pub const GROUPS: u32 = 0
@@ -346,7 +180,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
         if g.kind != .Episode { return t.cat.items(a).to_vec() }
         let out: Vec<u32> = []
         for w in t.cat.items(a) {
-            let r = t.stand_in(w)
+            let r = t.cat.stand_in(w, t.hidden)
             if r != liste.NONE { out.push(r) }
         }
         return out
@@ -364,7 +198,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
         if a == 1 { return f.films.clone() }
         let out: Vec<u32> = []
         for w in f.shows {
-            let r = t.stand_in(w)
+            let r = t.cat.stand_in(w, t.hidden)
             if r != liste.NONE { out.push(r) }
         }
         return out
@@ -415,7 +249,7 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
         let q = t.queue(id)
         let out = ""
         for k in t.cat.keys(q[1..q.len()]) {
-            out.push(key_text(k))
+            out.push(liste.key_text(k))
             out.push("\n")
         }
         return out
@@ -425,12 +259,12 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
         return "$title\n$more"
     }
     let show = t.cat.show_of(id)
-    if what == KEY { return key_text(t.cat.key(id)) }
+    if what == KEY { return liste.key_text(t.cat.key(id)) }
     if what == TITLE { return if show is .Some(w) { t.cat.show(w).title.clone() } else { t.cat.name(id).to_owned() } }
-    if what == LIST_KEY { return if show is .Some(w) { show_key(t.cat, w) } else { key_text(t.cat.key(id)) } }
+    if what == LIST_KEY { return if show is .Some(w) { t.cat.show_key(w) } else { liste.key_text(t.cat.key(id)) } }
     if what == EPISODE { return liste.split(t.cat.name(id)).rest.trim().clone() }
     let out = ""
-    let stand = t.stand_each(t.house.fav)
+    let (stand, _) = t.cat.recall(t.house.fav, [], t.hidden)
     for i in 0..stand.len() {
         let r = stand[i]
         if r != liste.NONE && (r == id || (show.is_some() && t.cat.show_of(r) == show)) {
@@ -446,11 +280,11 @@ fn Tv.arrivals(t: Tv, old: liste.Catalog) -> str {
     let a = t.cat.arrivals(old)
     let out = ""
     for i in 0..std.num.min<u64>(a.films.len(), ROW) {
-        out.push(key_text(t.cat.key(a.films[i])))
+        out.push(liste.key_text(t.cat.key(a.films[i])))
         out.push("\n")
     }
     for i in 0..std.num.min<u64>(a.shows.len(), ROW) {
-        out.push(show_key(t.cat, a.shows[i]))
+        out.push(t.cat.show_key(a.shows[i]))
         out.push("\n")
     }
     out
@@ -458,7 +292,7 @@ fn Tv.arrivals(t: Tv, old: liste.Catalog) -> str {
 
 /// The entry that a key means, also in a hidden group; NONE without one.
 pub fn Tv.rec_of(t: Tv, key: str) -> u32 {
-    let .Some(k) = read_key(key) else { return liste.NONE }
+    let .Some(k) = liste.read_key(key) else { return liste.NONE }
     let keys: Vec<liste.Key> = [k]
     t.cat.find_all(keys)[0] ?? liste.NONE
 }

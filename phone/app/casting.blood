@@ -131,7 +131,7 @@ fn State.cast_fresh(mut s: State) {
 
 fn State.cast_film(s: State, address: str, from: u64) -> CastFilm {
     let x = s.link.state.clone()
-    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" }, key: if s.on_tv is .Some(rec) { key_text(s.cat.key(rec)) } else { "" } }
+    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" }, key: if s.on_tv is .Some(rec) { liste.key_text(s.cat.key(rec)) } else { "" } }
 }
 
 fn State.cast_open(mut s: State, address: str, from: u64) {

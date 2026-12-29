@@ -155,8 +155,6 @@ pub struct State {
     editing: Option<RowOf>
     off_sure: bool
     /// Up to when each entry was taken off that row, and all of them.
-    off: Map<u32, u64>
-    off_all: u64
     /// When the box was lost while something played.
     lost_at: Option<u64>
     /// A code that a link or the camera app brought: nobody chose it here yet.
@@ -172,7 +170,7 @@ pub struct State {
     seasons: Strip
     alike: Row
     /// How far entries were watched.
-    seen: Map<u32, Seen>
+    begun: liste.Begun
     house: House
     /// The TV had a stream open when it was last heard of.
     tv_on: bool = false
@@ -213,8 +211,8 @@ pub fn State.new() -> State {
     let cat = liste.finish(liste.Builder.new())
     State {
         hidden: liste.Hidden.nothing(), cat: move cat, guide: liste.Guide.none(), nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
-        land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, off: Map.new(), off_all: 0, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
-        seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, seen: Map.new(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
+        land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
+        seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, begun: liste.Begun.nothing(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
     }
 }
 

@@ -57,8 +57,8 @@ test "offline_changes_are_sent_later_once" {
     told(mut s, "{\"t\":\"shared\",\"rev\":1,\"fav\":[],\"hidden\":[],\"recent\":[]}")
     s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
     let _ = sent(mut s)
-    s.set_fav(key_text(s.cat.key(0)), true)
-    s.set_fav(key_text(s.cat.key(1)), true)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
+    s.set_fav(liste.key_text(s.cat.key(1)), true)
     assert sent(mut s).is_empty()
     greet(mut s)
     let first = commands(sent(mut s), "fav")
@@ -73,7 +73,7 @@ test "offline_changes_are_sent_later_once" {
 
 test "a_change_whose_answer_was_lost_goes_again" {
     let s = paired()
-    s.set_fav(key_text(s.cat.key(0)), true)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
     assert commands(sent(mut s), "fav").len() == 1
     s.linked(text_event(LINK_CLOSED, s.link.gen, ""))
     greet(mut s)
@@ -82,7 +82,7 @@ test "a_change_whose_answer_was_lost_goes_again" {
 
 test "a_box_of_before_does_not_hold_the_changes_up" {
     let s = paired()
-    s.set_fav(key_text(s.cat.key(0)), true)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
     let c = commands(sent(mut s), "fav")
     told(mut s, "{\"t\":\"error\",\"n\":${number_in(c[0])},\"why\":\"unknown\"}")
     // Kept here, and said once that the box needs its update.
@@ -92,8 +92,8 @@ test "a_box_of_before_does_not_hold_the_changes_up" {
 
 test "the_first_pairing_brings_everything_together" {
     let s = ready()
-    s.set_fav(key_text(s.cat.key(0)), true)
-    s.house.place(key_text(s.cat.key(1)), 700000, 3600000, 5000)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
+    s.house.place(liste.key_text(s.cat.key(1)), 700000, 3600000, 5000)
     s.linked(text_event(LINK_CODE, 0, "$QR\niPhone"))
     s.linked(text_event(LINK_CONNECTED, s.link.gen, ""))
     told(mut s, "{\"t\":\"paired\",\"id\":\"p\",\"token\":\"t\"}")
@@ -112,20 +112,20 @@ test "a_lost_favourite_is_hidden_not_deleted" {
     let s = ready()
     let gone = "1:99:0:3:YokOlmayan"
     s.set_fav(gone, true)
-    s.set_fav(key_text(s.cat.key(0)), true)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
     assert s.mine() == [0] && s.house.favs.len() == 2
 }
 
 test "a_favourite_in_a_hidden_group_is_not_seen" {
     let s = ready()
-    s.set_fav(key_text(s.cat.key(8)), true)
+    s.set_fav(liste.key_text(s.cat.key(8)), true)
     assert s.cat.name(8) == "Gizli" && s.mine().is_empty()
 }
 
 test "a_series_is_a_favourite_by_its_title" {
     let s = ready()
     let _ = s.attach(series(), 2)
-    s.set_fav(show_key(s.cat, 0), true)
+    s.set_fav(s.cat.show_key(0), true)
     // An episode stands for it in the row.
     assert s.mine().len() == 1 && s.cat.show_of(s.mine()[0]) == .Some(0)
     let _ = s.attach(series(), 3)
@@ -134,16 +134,16 @@ test "a_series_is_a_favourite_by_its_title" {
 
 test "continue_row_is_newest_first" {
     let s = ready()
-    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, 5000)
-    s.house.place(key_text(s.cat.key(2)), 700000, 3600000, 9000)
-    s.house.place(key_text(s.cat.key(3)), 20000, 3600000, 9500)
+    s.house.place(liste.key_text(s.cat.key(0)), 700000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(2)), 700000, 3600000, 9000)
+    s.house.place(liste.key_text(s.cat.key(3)), 20000, 3600000, 9500)
     s.resolve()
     assert s.going_on() == [2, 0]
 }
 
 test "watched_leaves_the_continue_row" {
     let s = ready()
-    s.house.place(key_text(s.cat.key(0)), 3500000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(0)), 3500000, 3600000, 5000)
     s.resolve()
     assert s.going_on().is_empty()
 }
@@ -151,12 +151,12 @@ test "watched_leaves_the_continue_row" {
 test "a_series_goes_on_with_the_next_episode" {
     let s = ready()
     let _ = s.attach(series(), 2)
-    s.house.place(key_text(s.cat.key(0)), 3500000, 3600000, 5000)
-    s.house.place(key_text(s.cat.key(1)), 3550000, 3600000, 6000)
+    s.house.place(liste.key_text(s.cat.key(0)), 3500000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(1)), 3550000, 3600000, 6000)
     s.resolve()
     assert s.going_on() == [2]
     // The last episode watched: nothing is left to go on with.
-    s.house.place(key_text(s.cat.key(4)), 3550000, 3600000, 7000)
+    s.house.place(liste.key_text(s.cat.key(4)), 3550000, 3600000, 7000)
     s.resolve()
     assert s.going_on().is_empty()
 }
@@ -183,7 +183,7 @@ test "what_was_watched_here_is_kept" {
 
 test "the_kept_house_is_read_at_the_start" {
     let h = House.new()
-    h.fav(key_text(sample().key(1)), true)
+    h.fav(liste.key_text(sample().key(1)), true)
     let s = ready()
     s.linked(text_event(LINK_HOUSE, 0, "1700000000000\n${h.write()}"))
     assert s.mine() == [1] && s.wall_now() >= 1700000000000
@@ -242,10 +242,10 @@ fn greet(mut s: State) {
 /// Films 1 and 3 begun, film 2 on the list, the channel watched.
 fn lived_in() -> State {
     let s = ready()
-    s.house.place(key_text(s.cat.key(1)), 700000, 3600000, 5000)
-    s.house.place(key_text(s.cat.key(3)), 1800000, 3600000, 9000)
-    s.house.fav(key_text(s.cat.key(2)), true)
-    s.house.seen(key_text(s.cat.key(7)))
+    s.house.place(liste.key_text(s.cat.key(1)), 700000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(3)), 1800000, 3600000, 9000)
+    s.house.fav(liste.key_text(s.cat.key(2)), true)
+    s.house.seen(liste.key_text(s.cat.key(7)))
     s.resolve()
     s.refresh_rows()
     s
@@ -305,7 +305,7 @@ test "a_new_row_does_not_push_the_page_away" {
     let i = s.row_at(s.home_top() + 60.0) ?? 99
     let name = s.rows[i.to_u64()].title.clone()
     let top = s.row_top(i.to_u64())
-    s.set_fav(key_text(s.cat.key(0)), true)
+    s.set_fav(liste.key_text(s.cat.key(0)), true)
     s.refresh_rows()
     let j = s.row_at(s.home_top() + 60.0) ?? 99
     assert s.rows[j.to_u64()].title == name
@@ -315,13 +315,13 @@ test "a_new_row_does_not_push_the_page_away" {
 
 test "a_row_pushed_sideways_stays_there" {
     let s = lived_in()
-    for i in 0..6u64 { s.house.place(key_text(s.cat.key(i.to_u32())), 700000, 3600000, 10000 + i) }
+    for i in 0..6u64 { s.house.place(liste.key_text(s.cat.key(i.to_u32())), 700000, 3600000, 10000 + i) }
     s.resolve()
     s.refresh_rows()
     let _ = s.rows[0].strip.shift(0.0 - 80.0, 390.0)
     let x = s.rows[0].strip.x
     assert x > 0.0
-    s.house.fav(key_text(s.cat.key(5)), true)
+    s.house.fav(liste.key_text(s.cat.key(5)), true)
     s.resolve()
     s.refresh_rows()
     assert s.rows[0].strip.x == x
@@ -357,7 +357,7 @@ test "many_groups_go_to_the_box_in_one_command" {
 }
 
 test "minutes_left_are_minutes" {
-    assert left_text(Seen { pos: 600000, dur: 3000000, at: 0, done: false }, TR) == "40 dk kaldı"
+    assert left_text(liste.Seen { pos: 600000, dur: 3000000, at: 0, done: false }, TR) == "40 dk kaldı"
 }
 
 test "ones_own_rows_are_drawn" {

@@ -393,8 +393,8 @@ fn State.note_arrivals(mut s: State, new: liste.Catalog) {
     let keys: Vec<str> = []
     let i: u64 = 0
     while keys.len() < ARRIVED && (i < a.films.len() || i < a.shows.len()) {
-        if i < a.films.len() { keys.push(key_text(new.key(a.films[i]))) }
-        if i < a.shows.len() { keys.push(show_key(new, a.shows[i])) }
+        if i < a.films.len() { keys.push(liste.key_text(new.key(a.films[i]))) }
+        if i < a.shows.len() { keys.push(new.show_key(a.shows[i])) }
         i += 1
     }
     s.house.list.arrived = move keys

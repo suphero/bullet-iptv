@@ -177,7 +177,7 @@ fn short(name: str, most: u64) -> str {
 
 /// What plays from the big picture: the film, or of a series the episode that is next.
 fn State.first_play(s: State, rec: u32) -> Option<u32> {
-    if s.cat.show_of(rec) is .Some(show) { next_up(s.cat, show, s.hidden, s.seen) } else { .Some(rec) }
+    if s.cat.show_of(rec) is .Some(show) { liste.next_up(s.cat, show, s.hidden, s.begun.seen) } else { .Some(rec) }
 }
 
 /// Left in the middle: playing goes on from there.
@@ -251,7 +251,7 @@ priv fn films(s: State, mut v: ui.View<Msg>, i: u64) {
                     return
                 }
                 if row.what != .Going { return }
-                let .Some(x) = s.seen.lookup(rec) else { return }
+                let .Some(x) = s.begun.seen.lookup(rec) else { return }
                 if x.done || x.dur == 0 { return }
                 v.col("at", ui.Box { h: .Fixed(h), justify: .End, pad: ui.Insets.xy(7.0, 5.0) }) { mut v => progress(mut v, w - 14.0, x.pos.to_f32() / x.dur.to_f32()) }
             }

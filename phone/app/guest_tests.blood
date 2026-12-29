@@ -29,7 +29,7 @@ priv fn g_said(mut s: State, body: str) { s.linked(text_event(LINK_CAST_SAID, s.
 
 /// The other phone's film, as the TV tells of it.
 priv fn g_theirs(s: State, rec: u32, phase: str, at: u32) -> str {
-    let k = std.json.encode<str>(key_text(s.cat.key(rec)))
+    let k = std.json.encode<str>(liste.key_text(s.cat.key(rec)))
     "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":3,\"playerState\":\"$phase\",\"currentTime\":$at,\"media\":{\"contentId\":\"http://other:5/x/1/60000.mkv\",\"contentType\":\"video/x-matroska\",\"customData\":{\"key\":$k,\"live\":false,\"dur\":600000,\"base\":60000},\"metadata\":{\"title\":\"Film $rec\",\"subtitle\":\"TR\"}}}]}"
 }
 priv fn g_app() -> State {

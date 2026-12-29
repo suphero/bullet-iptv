@@ -67,8 +67,8 @@ fn State.watching_here(s: State) -> bool { !s.far() && s.nav.page() == .Watch }
 /// Where to start: the place it was left, or the beginning when it was hardly begun or almost over.
 fn State.left_at(s: State, rec: u32) -> u64 {
     if s.cat.rec(rec).kind == .Live { return 0 }
-    let .Some(x) = s.seen.lookup(rec) else { return 0 }
-    if x.done || x.pos < GLANCE_MS { 0 } else { x.pos.to_u64() }
+    let .Some(x) = s.begun.seen.lookup(rec) else { return 0 }
+    if x.done || x.pos < liste.GLANCE_MS { 0 } else { x.pos.to_u64() }
 }
 
 fn State.own_play(mut s: State, rec: u32, from: Option<u64>) {

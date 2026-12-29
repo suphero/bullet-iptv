@@ -30,18 +30,7 @@ fn State.items_of(s: State, kind: liste.Kind) -> [u32] {
 pub fn State.items(s: State) -> [u32] { s.items_of(s.kind()) }
 
 /// The episode whose picture stands for a show: never one of a hidden group.
-pub fn State.show_picture(s: State, show: u32) -> u32 {
-    let p = s.cat.show(show).poster
-    if p != liste.NONE && !s.hidden.has(s.cat.rec(p).group) { return p }
-    let any = liste.NONE
-    for season in s.cat.seasons(show, s.hidden) {
-        for e in s.cat.episodes(show, season, s.hidden) {
-            if s.cat.rec(e).logo_len > 0 { return e }
-            if any == liste.NONE { any = e }
-        }
-    }
-    any
-}
+pub fn State.show_picture(s: State, show: u32) -> u32 { s.cat.stand_in(show, s.hidden) }
 
 /// The entry whose picture an item of the open tab has.
 fn State.picture_of(s: State, item: u32) -> u32 { if s.kind() == .Episode { s.show_picture(item) } else { item } }

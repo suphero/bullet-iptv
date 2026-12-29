@@ -5,23 +5,23 @@ fn begun() -> State {
     let s = ready()
     let _ = s.attach(series(), 2)
     // Two episodes of one series and nothing else.
-    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, 5000)
-    s.house.place(key_text(s.cat.key(1)), 700000, 3600000, 6000)
+    s.house.place(liste.key_text(s.cat.key(0)), 700000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(1)), 700000, 3600000, 6000)
     s.resolve()
     s
 }
 
 test "a_film_taken_off_the_row_keeps_its_place" {
     let s = ready()
-    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, 5000)
-    s.house.place(key_text(s.cat.key(2)), 700000, 3600000, 9000)
+    s.house.place(liste.key_text(s.cat.key(0)), 700000, 3600000, 5000)
+    s.house.place(liste.key_text(s.cat.key(2)), 700000, 3600000, 9000)
     s.resolve()
     s.take_off(2)
     assert s.going_on() == [0]
     s.resolve()
-    assert s.going_on() == [0] && s.seen.lookup(2).is_some()
+    assert s.going_on() == [0] && s.begun.seen.lookup(2).is_some()
     // Watched again, it is back.
-    s.house.place(key_text(s.cat.key(2)), 800000, 3600000, s.wall_now() + 10000)
+    s.house.place(liste.key_text(s.cat.key(2)), 800000, 3600000, s.wall_now() + 10000)
     s.resolve()
     assert s.going_on() == [2, 0]
 }
@@ -32,15 +32,15 @@ test "a_series_leaves_with_all_its_episodes" {
     s.take_off(1)
     s.resolve()
     assert s.going_on().is_empty()
-    s.house.place(key_text(s.cat.key(0)), 900000, 3600000, s.wall_now() + 10000)
+    s.house.place(liste.key_text(s.cat.key(0)), 900000, 3600000, s.wall_now() + 10000)
     s.resolve()
     assert s.going_on() == [0]
 }
 
 test "all_of_the_row_goes_at_once_also_with_a_box_whose_clock_is_ahead" {
     let s = ready()
-    s.house.place(key_text(s.cat.key(0)), 700000, 3600000, s.wall_now() + 90000)
-    s.house.place(key_text(s.cat.key(2)), 700000, 3600000, 9000)
+    s.house.place(liste.key_text(s.cat.key(0)), 700000, 3600000, s.wall_now() + 90000)
+    s.house.place(liste.key_text(s.cat.key(2)), 700000, 3600000, 9000)
     s.resolve()
     assert s.going_on().len() == 2
     s.take_all_off()
@@ -83,7 +83,7 @@ test "leaving_the_page_ends_the_editing" {
 
 test "recent_channels_are_cleared_the_same_way" {
     let s = lived_in()
-    let key = key_text(s.cat.key(7))
+    let key = liste.key_text(s.cat.key(7))
     assert s.recent_ == [7]
     apply(mut s, .RowEdit { what: .Channels })
     // Only that row, not the one above.

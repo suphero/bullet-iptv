@@ -54,30 +54,7 @@ fn titles(c: liste.Catalog, rec: u32, k: Tongue) -> (str, str) {
     (c.show(show).title.clone(), if t.season > 0 { k.say_with("season_and", ["${t.season}", e]) } else { e })
 }
 
-/// Kind, number, whether the name was the only one, the length of the group's name, then group and name.
-fn key_text(k: liste.Key) -> str {
-    let kind: u32 = match k.kind { .Live => 0, .Film => 1, .Episode => 2 }
-    let only: u32 = if k.only { 1 } else { 0 }
-    "$kind:${k.id}:$only:${k.group.len()}:${k.group}${k.name}"
-}
-
-fn read_key(text: str) -> Option<liste.Key> {
-    let n: Vec<u64> = []
-    let at: u64 = 0
-    while n.len() < 4 {
-        let end = text.find_from(":", at) catch { _ => return .None }
-        n.push(std.num.parse_u64(text[at..end]) catch { _ => return .None })
-        at = end + 1
-    }
-    if n[0] > 2 || n[3] > text.len() - at || !text.is_char_boundary(at + n[3]) { return .None }
-    let cut = at + n[3]
-    .Some(liste.Key {
-        kind: if n[0] == 0 { liste.Kind.Live } else if n[0] == 1 { liste.Kind.Film } else { liste.Kind.Episode },
-        id: n[1].to_u32(), name: text[cut..text.len()].clone(), group: text[at..cut].clone(), only: n[2] == 1,
-    })
-}
-
-fn entry_of(c: liste.Catalog, text: str) -> Option<u32> { if read_key(text) is .Some(k) { c.find(k) } else { .None } }
+fn entry_of(c: liste.Catalog, text: str) -> Option<u32> { if liste.read_key(text) is .Some(k) { c.find(k) } else { .None } }
 
 /// The fields of `play`.
 fn play_fields(c: liste.Catalog, items: [u32], index: u64, from: Option<u64>, k: Tongue, address: |u32| -> str) -> str {
@@ -89,7 +66,7 @@ fn play_fields(c: liste.Catalog, items: [u32], index: u64, from: Option<u64>, k:
         let (title, sub) = titles(c, items[i], k)
         if i > 0 { out.push(",") }
         let live = c.rec(items[i]).kind == .Live
-        out.push("{\"key\":${std.json.encode<str>(key_text(keys[i]))},\"title\":${std.json.encode<str>(title)},\"sub\":${std.json.encode<str>(sub)},\"url\":${std.json.encode<str>(address(items[i]))},\"live\":$live}")
+        out.push("{\"key\":${std.json.encode<str>(liste.key_text(keys[i]))},\"title\":${std.json.encode<str>(title)},\"sub\":${std.json.encode<str>(sub)},\"url\":${std.json.encode<str>(address(items[i]))},\"live\":$live}")
     }
     out.push("]")
     out
@@ -119,7 +96,7 @@ fn State.want_asks(s: State) -> bool { s.want.is_some() && s.want_blind && s.on_
 fn State.want_met(mut s: State) {
     if !s.want_asks() { return }
     let .Some(w) = s.want else { return }
-    if s.status == .Ready && s.link.state.key == key_text(s.cat.key(w.rec)) { s.want = .None }
+    if s.status == .Ready && s.link.state.key == liste.key_text(s.cat.key(w.rec)) { s.want = .None }
 }
 
 fn State.along(mut s: State, mine: bool) {
@@ -164,7 +141,7 @@ fn State.send_want(mut s: State) needs { Shell } {
 
 /// The box looks the place up by the key of today. One kept under an older key it has to be told.
 fn State.place_for_box(s: State, rec: u32) -> Option<u64> {
-    if s.house.places.contains(key_text(s.cat.key(rec))) { return .None }
+    if s.house.places.contains(liste.key_text(s.cat.key(rec))) { return .None }
     let at = s.left_at(rec)
     if at == 0 { .None } else { .Some(at) }
 }
@@ -229,10 +206,10 @@ fn State.hear_replies(mut s: State) {
 /// What plays or was chosen, by its key: a new list has other row numbers.
 struct Played { want: str, items: Vec<liste.Key>, index: u64, taken: str, bring: str, then: str, day: str }
 
-priv fn State.mark(s: State, w: Option<Want>) -> str { if w is .Some(x) { key_text(s.cat.key(x.rec)) } else { "" } }
+priv fn State.mark(s: State, w: Option<Want>) -> str { if w is .Some(x) { liste.key_text(s.cat.key(x.rec)) } else { "" } }
 
 fn State.remember_played(s: State) -> Played {
-    Played { want: s.mark(s.want), items: s.cat.keys(s.own.items), index: s.own.index, taken: s.mark(s.own.taken), bring: s.mark(s.own.bring), then: s.mark(s.own.then), day: if s.own.day is .Some(rec) { key_text(s.cat.key(rec)) } else { "" } }
+    Played { want: s.mark(s.want), items: s.cat.keys(s.own.items), index: s.own.index, taken: s.mark(s.own.taken), bring: s.mark(s.own.bring), then: s.mark(s.own.then), day: if s.own.day is .Some(rec) { liste.key_text(s.cat.key(rec)) } else { "" } }
 }
 
 priv fn State.found_again(s: State, w: Option<Want>, key: str) -> Option<Want> {
