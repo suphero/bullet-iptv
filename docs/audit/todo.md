@@ -49,7 +49,7 @@ Rules of the product that decide what counts as a bug:
 
 How sure each item is:
 
-- **Reproduced**: a test or a sanitizer run showed it. The test is in `docs/audit/repro/`.
+- **Reproduced**: a test or a sanitizer run showed it. See the last section.
 - **Read**: the code path was read end to end and is unambiguous, but nothing was run.
 - **Likely**: the code reads that way, but it depends on something not checked (a device, a provider's behaviour, a library's internals).
 - **Unsure**: worth a look before spending time on it.
@@ -377,10 +377,4 @@ They look complex and are worth it: the WebAssembly-to-C route for the 32-bit bo
 
 ## Reproductions
 
-All three files are covered by tests in the suites now and can be deleted: B11 by `a_tv_that_looks_ahead_is_let_go` in `phone/native/serve_test.c`, the phone's three in `casting_tests`, `renew_tests` and `guide_tests`, the core's in `title_tests`, `parse_tests`, `guide_tests` and `search_tests`. Only the inputs for B23 have no test yet.
-
-In `docs/audit/repro/`:
-
-- `serve_uaf.c` — B11. Build it together with the sources of `phone/native` and FFmpeg, as `phone/native/test.sh` builds `serve_test.c`, with `-fsanitize=address`. Its one argument is a local Matroska film (any clip of a few MB; none is included). It asks for `film.ts` at 90 %, drops the show while the answer waits, and AddressSanitizer reports `heap-use-after-free … repack_start repack.c:644 ← serve_flow serve.c:156 ← serve_film serve.c:245`, freed by `work serve.c:74`.
-- `phone_audit_tests.blood.txt` — B12, B3, B24: three tests with assertions, to paste at the end of `phone/app/casting_tests.blood`, which has the helpers they use (`film_on_cast`, `text_event`). They assert the right behaviour, so they fail today and should pass after the fix.
-- `core_audit_tests.blood.txt` — B16 to B23 and B25. Put the file into `core/` as `audit_tests.blood` to run it with `blood test liste`. These tests assert nothing: they print with `dbg` what the core makes of each input. Use the inputs to write real tests.
+They have become tests: B11 `a_tv_that_looks_ahead_is_let_go` in `phone/native/serve_test.c`, the phone's in `casting_tests`, `renew_tests` and `guide_tests`, the core's in `title_tests`, `parse_tests`, `guide_tests` and `search_tests`. The files themselves are in the commit that added this document.
