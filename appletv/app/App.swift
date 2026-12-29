@@ -24,8 +24,8 @@ final class Home {
         let guides = GuideFetch(guideFile)
         guide = Renewal(Defaults(), vault: Vault(), name: "guide-", now: clock, playing: { [unowned self] in session.status.item != nil },
             missing: { [unowned self] in guideFile.current == nil && guide.last > 0 && guide.why.isEmpty }, // tvOS throws files away
-            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }) { [unowned self] a, done in
-                guides.start(a) { [unowned self] why in if why == nil { showGuide() }; done(why) } }
+            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }, insist: false) { [unowned self] a, done in
+                guides.start(a) { [unowned self] why in if why == nil { showGuide() }; done(why); renewal.beat() } }
         arrived = { [unowned self] o in if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } }
         player.news = session.heard
         house.onChange = { [unowned self] in stir() }

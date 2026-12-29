@@ -80,7 +80,7 @@ class BoxService : Service() {
     val guide: GuideDesk by lazy {
         val fetch = GuideFetch(guideFile)
         GuideDesk(guideFile, kept("guide.json"), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { renewal.busy },
-            fetch = { urls, done -> fetch.start(urls) { why -> main.post { if (why == null) showGuide(); done(why) } } }) { server?.broadcast(it); MainActivity.shown?.settled() }
+            fetch = { urls, done -> fetch.start(urls) { why -> main.post { if (why == null) showGuide(); done(why); renewal.beat() } } }) { server?.broadcast(it); MainActivity.shown?.settled() }
     }
     private var shownGuide = -1
     private fun showGuide() { val f = guideFile.current ?: return; if (guideFile.meta.version != shownGuide) { shownGuide = guideFile.meta.version; book.guide(f) } }

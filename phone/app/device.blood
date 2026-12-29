@@ -115,7 +115,13 @@ fn State.linked(mut s: State, data: [u8]) {
     else if kind == LINK_CAST_DOWN { s.cast_on(.Closed { gen }) }
     else if kind == LINK_CAST_FOUND && f.len() == 3 { s.cast_found(f[0], f[1], f[2]) }
     else if kind == LINK_FOUND && f.len() == 3 { s.happen(.Found { id: f[0].clone(), host: f[1].clone(), port: port_of(f[2]) }) }
-    else if kind == LINK_OPEN && f.len() == 5 { s.happen(.Open { to: KnownBox { host: f[0].clone(), port: port_of(f[1]), print: f[2].clone(), id: f[3].clone(), token: f[4].clone() } }) }
+    else if kind == LINK_OPEN && f.len() != 5 {
+        s.vault_read = true
+        s.renew_guide()
+    } else if kind == LINK_OPEN {
+        s.vault_read = true
+        s.happen(.Open { to: KnownBox { host: f[0].clone(), port: port_of(f[1]), print: f[2].clone(), id: f[3].clone(), token: f[4].clone() } })
+    }
     else if kind == LINK_ASK && f.len() == 2 { s.offered = .Some(Offer { code: f[0].clone(), name: f[1].clone() }) }
     else if kind == LINK_CODE && f.len() == 2 { s.happen(.Pair { code: f[0].clone(), name: f[1].clone() }) }
     else if kind == LINK_SLEEP {

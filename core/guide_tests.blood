@@ -128,6 +128,32 @@ test "guide_endless_element_does_not_stop_it" {
     assert m.feed(d, false) > 0
 }
 
+test "guide_of_endless_elements_is_given_up" {
+    // Each one would have the reader look through all that follows: hours for a small hostile file.
+    let bad = "<tv>"
+    for i in 0..110000 { bad.push("<programme ") }
+    let m = GuideMaker.new(NOW)
+    let d = std.bytes.of_str(bad)
+    assert m.feed(d, false) == d.len()
+    assert m.lost > 0 && m.lost < 10
+    assert m.feed(d, true) == d.len() && m.lost < 10
+}
+
+test "guide_too_big_is_read_no_further" {
+    let m = GuideMaker.new(NOW)
+    m.full = true
+    let d = std.bytes.of_str("<channel id=\"x\"></channel>")
+    assert m.feed(d, true) == d.len() && m.channels.is_empty()
+}
+
+test "guide_keeps_a_few_names_of_a_channel" {
+    let names = ""
+    for i in 0..100 { names.push("<display-name>N$i</display-name>") }
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed(std.bytes.of_str("<channel id=\"x\">$names</channel>"), true)
+    assert m.channels[0].names.len() == 16
+}
+
 test "guide_damaged" {
     let d = make_in(mixed(), 1000000)
     for n in 0..d.len() { assert guide_stale(d.view_of()[0..n]) }

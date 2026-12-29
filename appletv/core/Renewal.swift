@@ -8,15 +8,18 @@ final class Renewal {
     private let kept: Kept, vault: Kept, now: () -> Int64, playing: () -> Bool, missing: () -> Bool
     /// `good`: whether an address can be used. `own`: addresses that go before the kept one. `wait`: something else has to be fetched first.
     private let name: String, good: (String) -> Bool, own: () -> String, wait: () -> Bool
+    /// What was stopped for a stream is fetched as soon as that is over; otherwise after the usual hour.
+    private let insist: Bool
+    private var halted = false
     /// Fetches, then says why it did not work, or nil. Returns what stops it.
     private let fetch: (String, @escaping (String?) -> Void) -> () -> Void
     private var s = State(), url: String, stop: (() -> Void)?, wanted = false
     var onChange: () -> Void = {}
 
     init(_ kept: Kept, vault: Kept, name: String = "", now: @escaping () -> Int64, playing: @escaping () -> Bool, missing: @escaping () -> Bool,
-         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
+         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, insist: Bool = true, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
         self.kept = kept; self.vault = vault; self.now = now; self.playing = playing; self.missing = missing; self.fetch = fetch
-        self.name = name; self.good = good; self.own = own; self.wait = wait
+        self.name = name; self.good = good; self.own = own; self.wait = wait; self.insist = insist
         url = vault.read(name + "address")
         if let o = try? JSONDecoder().decode(State.self, from: Data(kept.read(name + "renewal").utf8)) { s = o }
     }
@@ -38,7 +41,7 @@ final class Renewal {
     func each(_ hours: Int) { s.every = hours; save(); beat() }
     func forget() { url = ""; vault.write(name + "address", ""); s.why = ""; wanted = false; stop?(); save() }
     /// False while something plays: the subscription may have one connection only.
-    func refresh() -> Bool { if playing() { return false }; wanted = true; beat(); return true }
+    func refresh() -> Bool { if playing() { return false }; if busy && !insist { return true }; wanted = true; beat(); return true }
 
     /// Every few minutes, and whenever playing began or ended.
     func beat() {
@@ -47,11 +50,11 @@ final class Renewal {
         let hour: Int64 = 3_600_000, t = now()
         func since(_ then: Int64) -> Int64 { then == 0 || then > t ? .max : t - then } // a clock that jumped back must not put it off for years
         let gone = missing() // without a list there is nothing to look at
-        let due = gone || s.every > 0 && since(s.last) >= Int64(s.every) * hour
+        let due = gone || halted || s.every > 0 && since(s.last) >= Int64(s.every) * hour
         // Which of `own` was fetched last; the address cannot be told from it.
         let o = own(), of = o.isEmpty ? s.of : o.utf8.reduce(5381) { ($0 &* 33 &+ Int($1)) & 0xFFFF_FFFF }
         guard wanted || of != s.of || due && since(s.tried) >= (!gone ? hour : s.why.isEmpty ? 0 : 60_000) else { return }
-        wanted = false; s.tried = t; s.of = of; let asked = target
+        wanted = false; halted = false; s.tried = t; s.of = of; let asked = target
         stop = {}
         let cancel = fetch(asked) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }
         if stop != nil { stop = cancel }
@@ -60,7 +63,8 @@ final class Renewal {
     private func ended(_ why: String?, _ asked: String) {
         if asked != target { wanted = hasUrl } // another address was given meanwhile
         else if why == nil { s.last = now(); s.why = "" }
-        else if why == "stopped" || playing() { wanted = true } // for the picture's sake
+        else if why == "stopped" && !insist { halted = true }
+        else if insist && (why == "stopped" || playing()) { wanted = true } // for the picture's sake
         else { s.why = why! }
         save(); if wanted { beat() }
     }

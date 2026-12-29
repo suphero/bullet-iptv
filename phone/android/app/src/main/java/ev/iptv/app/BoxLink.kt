@@ -102,7 +102,8 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     fun open() {
         val kept = try { house.readFully() } catch (_: IOException) { ByteArray(0) }
         post(HOUSE, 0, "${clock()}\n".toByteArray() + kept)
-        out.execute { vault.get()?.let { post(OPEN, 0, it) } }
+        out.execute { post(OPEN, 0, vault.get() ?: ByteArray(0)) } // empty: there is no box
+        minute()
     }
     fun code(text: String) = post(CODE, 0, ((if ('\n' in text) "" else text) + "\n" + name()).toByteArray())
     /** The same for a code that a link brought: Blood asks the person first. */
@@ -158,6 +159,8 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     /** The time of day, and how many minutes east of UTC it is here. */
     private fun clock(): String { val now = System.currentTimeMillis(); return "$now ${java.util.TimeZone.getDefault().getOffset(now) / 60_000}" }
     private fun tick() { post(TICK); main.postDelayed(::tick, 1000) }
+    /** Without a box or a stream nothing ticks; the programmes on the screen still have to move on. */
+    private fun minute() { main.postDelayed({ if (!ticking) post(TICK); minute() }, 60_050 - System.currentTimeMillis() % 60_000) }
 
     /** Looks for a box whose address changed, for a few seconds. */
     private fun look() {

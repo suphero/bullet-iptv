@@ -10,7 +10,7 @@ class GuideDesk(
 ) {
     private var own = ""
     private val renewal: Renewal by lazy {
-        Renewal(kept, vault, clock, playing, { url, done -> fetch(url.split('\n'), done) }, good = { a -> a.split('\n').let { it.size <= MOST && it.all(Renewal::address) } }, own = { own }, wait = wait) { cast(info()) }
+        Renewal(kept, vault, clock, playing, { url, done -> fetch(url.split('\n'), done) }, good = { a -> a.split('\n').let { it.size <= MOST && it.all(Renewal::address) } }, own = { own }, wait = wait, insist = false) { cast(info()) }
     }
     val busy get() = renewal.busy
     val hasUrl get() = renewal.hasUrl

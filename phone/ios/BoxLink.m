@@ -221,6 +221,15 @@ static void send_code(uint8_t kind, NSString *code) {
     post_text(kind, [NSString stringWithFormat:@"%@\n%@", code, stage_name()]);
 }
 
+/// Without a box or a stream nothing ticks; the programmes on the screen still have to move on.
+static void each_minute(void) {
+    const NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    dispatch_after(dispatch_walltime(NULL, (int64_t)((60.05 - fmod(now, 60)) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!ticker) post(APP_LINK_TICK, 0, nil);
+        each_minute();
+    });
+}
+
 void link_code(NSString *code) { send_code(APP_LINK_CODE, code); }
 void link_ask(NSString *code) { send_code(APP_LINK_ASK, code); }
 
@@ -234,6 +243,7 @@ void start_link(void (^to)(int code, NSData *data)) {
     [house appendData:[NSData dataWithContentsOfURL:house_file()] ?: NSData.data];
     post(APP_LINK_HOUSE, 0, house);
     NSData *box = vault_get();
-    if (box) post(APP_LINK_OPEN, 0, box);
+    post(APP_LINK_OPEN, 0, box); // empty: there is no box
+    each_minute();
     stage_sleeps(^{ post(APP_LINK_SLEEP, 0, nil); }, ^{ post(APP_LINK_WAKE, 0, time_of_day()); });
 }

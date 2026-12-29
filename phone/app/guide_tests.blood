@@ -8,6 +8,7 @@ fn lone(own: str) -> State {
     let _ = s.attach(list("#EXTM3U$own\n#EXTINF:-1 tvg-id=\"a.tr\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",B\nhttp://h/live/u/p/2.ts\n#EXTINF:-1 group-title=\"F\",A\nhttp://h/movie/u/p/3.mkv\n"), 2)
     s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
     s.orders.clear()
+    s.linked(text_event(LINK_OPEN, 0, ""))
     s
 }
 
@@ -60,8 +61,32 @@ test "guide_alone" {
     assert jobs(s)[4] == GUIDE_STOP && jobs(s).len() == 5
     listed(mut s, "done\n9\nstopped")
     assert jobs(s).len() == 5
+    // Zapping all evening must not ask the provider after every channel.
     played(mut s, .Idle)
+    assert jobs(s).len() == 5
+    at_ms(mut s, 86400000 + 2 * 3600000 - 1000)
+    assert jobs(s).len() == 5
+    at_ms(mut s, 86400000 + 2 * 3600000)
     assert jobs(s).len() == 6 && jobs(s)[5] == GUIDE_FETCH
+}
+
+test "guide_asked_for_twice_is_fetched_once" {
+    let s = lone("")
+    s.house.guide.has_url = true
+    apply(mut s, .GuideNow)
+    apply(mut s, .GuideNow)
+    listed(mut s, "done\n9\n")
+    assert jobs(s) == [GUIDE_FETCH]
+}
+
+test "guide_lets_the_stream_have_the_connection" {
+    let s = lone("")
+    s.house.guide.has_url = true
+    apply(mut s, .GuideNow)
+    apply(mut s, .Play { rec: 0 })
+    assert s.own_opening().is_none()
+    listed(mut s, "done\n9\nstopped")
+    assert s.own_opening().is_some()
 }
 
 test "guide_of_two_addresses_one_may_fail" {
@@ -331,5 +356,8 @@ test "guide_is_asked_for_as_soon_as_the_list_is_open" {
     s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
     assert s.house.guide.job == 0
     let _ = s.attach(list("#EXTM3U url-tvg=\"http://g/a.xml\"\n#EXTINF:-1 tvg-id=\"a.tr\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n"), 1)
+    // A phone with a box takes the guide from there; whether there is one comes from the vault, which may be slow.
+    assert s.house.guide.job == 0
+    s.linked(text_event(LINK_OPEN, 0, ""))
     assert s.house.guide.job == GUIDE_FETCH
 }

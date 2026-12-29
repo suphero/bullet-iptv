@@ -131,7 +131,7 @@ fn State.own_say(mut s: State, what: str, more: str) {
 }
 
 /// What may be opened now.
-fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.house.list.job != LIST_FETCH { s.own.then } else { .None } }
+fn State.own_opening(s: State) -> Option<Want> { if s.own.stage == .Shut && s.house.list.job != LIST_FETCH && s.house.guide.job != GUIDE_FETCH { s.own.then } else { .None } }
 
 /// The order to open it. Empty when it goes to a Chromecast.
 fn State.own_open(mut s: State, w: Want, address: str) -> str {

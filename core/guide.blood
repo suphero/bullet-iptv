@@ -11,6 +11,9 @@ const GUIDE_ROOF: u64 = 8388608
 /// An element longer than this is broken: its end is not waited for.
 const MAX_ELEMENT: u64 = 1048576
 const MAX_TITLE: u64 = 300
+/// After so many broken elements the rest is not read: looking for each end costs a whole megabyte.
+const MOST_LOST: u32 = 4
+const MOST_NAMES: u64 = 16
 
 /// One programme, in seconds since 1970.
 @derive(Copy, Eq)
@@ -25,6 +28,8 @@ struct Told { channel: u32, from: u32, to: u32, title_at: u32, title_len: u32, t
 pub struct GuideMaker {
     /// The guide is larger than any device should keep.
     pub full: bool
+    // Elements without an end.
+    lost: u32
     now: u64
     source: u32
     channels: Vec<GuideChannel>
@@ -36,12 +41,13 @@ pub struct GuideMaker {
 }
 
 pub fn GuideMaker.new(now_s: u64) -> GuideMaker {
-    GuideMaker { full: false, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
+    GuideMaker { full: false, lost: 0, now: now_s, source: 0, channels: [], by_id: Map.new(), told: [], titles: "", weight: 0 }
 }
 
 /// What follows is another guide. For a channel that both know, the one before counts.
 pub fn GuideMaker.next_source(mut m: GuideMaker) {
     m.source += 1
+    m.lost = 0
     m.by_id = Map.new()
 }
 
@@ -49,6 +55,7 @@ pub fn GuideMaker.next_source(mut m: GuideMaker) {
 pub fn GuideMaker.feed(mut m: GuideMaker, d: [u8], last: bool) -> u64 {
     let at: u64 = 0
     while at < d.len() {
+        if m.full || m.lost >= MOST_LOST { return d.len() }
         let open = std.bytes.find_byte(d, at, d.len(), '<')
         if open == d.len() { return open }
         // Long enough to tell the elements apart.
@@ -60,6 +67,7 @@ pub fn GuideMaker.feed(mut m: GuideMaker, d: [u8], last: bool) -> u64 {
         if end == 0 {
             if last { return d.len() }
             if d.len() - open < MAX_ELEMENT { return open }
+            m.lost += 1
             at = open + 1
             continue
         }
@@ -143,6 +151,7 @@ fn GuideMaker.channel(mut m: GuideMaker, d: [u8]) {
         let (name, next) = inner(d, at, b"<display-name", b"</display-name>")
         if next == 0 { return }
         let text = plain_text(d[name.from..name.to])
+        if m.channels[c].names.len() >= MOST_NAMES { return }
         if !text.is_empty() && !m.channels[c].names.contains(text) && m.fits(text.len()) { m.channels[c].names.push(text) }
         at = next
     }

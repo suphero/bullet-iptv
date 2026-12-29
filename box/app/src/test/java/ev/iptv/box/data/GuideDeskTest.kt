@@ -33,8 +33,13 @@ class GuideDeskTest {
         playing = true; urls("http://h/a"); assertEquals(0, asked.size); assertEquals("playing", say("""{"t":"guide_refresh"}""").getString("why"))
         playing = false; desk.beat(); assertEquals(1, asked.size)
         playing = true; desk.beat(); assertEquals(1, stopped); end("stopped"); assertEquals("", info().getString("why"))
-        playing = false; desk.beat(); assertEquals(2, asked.size)
+        playing = false; desk.beat(); assertEquals(1, asked.size)
+        t += hour - 1; desk.beat(); assertEquals(1, asked.size); t += 1; desk.beat(); assertEquals(2, asked.size)
     }
+    @Test fun aFailureWhileSomethingPlaysIsAFailure() {
+        urls("http://h/a"); playing = true; end("io"); playing = false; desk.beat(); assertEquals(1, asked.size); assertEquals("io", info().getString("why"))
+    }
+    @Test fun askedForTwiceIsFetchedOnce() { urls("http://h/a"); say("""{"t":"guide_refresh"}"""); end(null); desk.beat(); assertEquals(1, asked.size) }
     @Test fun theListIsFetchedFirst() { waits = true; urls("http://h/a"); assertEquals(0, asked.size); waits = false; desk.beat(); assertEquals(1, asked.size) }
     @Test fun theListsOwnAddressesComeFirst() {
         urls("http://h/a"); end(null); assertFalse(info().getBoolean("from_list")); assertTrue(info().getBoolean("has_url"))

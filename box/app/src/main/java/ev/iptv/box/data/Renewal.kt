@@ -18,6 +18,8 @@ class Renewal(
     private val own: () -> String = { "" },
     /** Something else has to be fetched first. */
     private val wait: () -> Boolean = { false },
+    /** What was stopped for a stream is fetched as soon as that is over; otherwise after the usual hour. */
+    private val insist: Boolean = true,
     private val changed: () -> Unit,
 ) {
     var every = 24; private set
@@ -28,6 +30,7 @@ class Renewal(
     private var of = 0 // which of the addresses in [own] were fetched last, not to be told from it
     private var stop: (() -> Unit)? = null
     private var now = false // wanted at once, as soon as nothing plays
+    private var halted = false
     val busy get() = stop != null
     private var url = ""
     /** Asked again while it is empty: right after boot the safe may not open yet. */
@@ -54,6 +57,7 @@ class Renewal(
     fun refresh(): String? {
         if (!hasUrl) return "no_url"
         if (playing()) return "playing"
+        if (busy && !insist) return null
         now = true; beat()
         return null
     }
@@ -64,15 +68,16 @@ class Renewal(
         if (!hasUrl || busy || wait()) return
         val a = own(); val new = a.isNotEmpty() && a.hashCode() != of
         val t = clock()
-        if (!now && !new && (every == 0 || since(last, t) < every * HOUR || since(tried, t) < HOUR)) return
-        now = false; tried = t; if (a.isNotEmpty()) of = a.hashCode()
+        if (!now && !new && (!halted && (every == 0 || since(last, t) < every * HOUR) || since(tried, t) < HOUR)) return
+        now = false; halted = false; tried = t; if (a.isNotEmpty()) of = a.hashCode()
         stop = fetch(a.ifEmpty { url }) { reason -> stop = null; end(reason) }
         save()
     }
 
     private fun end(reason: String?) {
         if (reason == null) { last = clock(); why = "" }
-        else if (playing()) now = true // it was stopped for the picture's sake
+        else if (!insist && reason == "stopped") halted = true
+        else if (insist && playing()) now = true // it was stopped for the picture's sake
         else why = reason
         save()
         if (now) beat() // another address was given meanwhile

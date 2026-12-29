@@ -46,6 +46,8 @@ pub struct Guiding {
     job: u32 = 0
     stopping: bool = false
     wanted: bool = false
+    /// The last download was stopped for a stream.
+    halted: bool = false
     hand: bool = false
     /// Not before this, in the time of `State.now`.
     not_before: u64 = 0
@@ -111,14 +113,15 @@ fn State.renew_guide(mut s: State) {
         s.list_order(GUIDE_GET, "${k.host}\n${k.port}\n${k.print}\n${k.token}")
         return
     }
-    // Before the list is there nobody knows whether it names a guide.
-    if phase == .Paused || s.status != .Ready || s.wall == 0 { return }
+    // Before the list is there nobody knows whether it names a guide, and a phone with a box takes the box's.
+    if phase == .Paused || s.status != .Ready || s.wall == 0 || !s.vault_read { return }
     let own = s.cat.guide_urls()
     if own.is_empty() && !g.has_url { return }
     let of = if own.is_empty() { g.of } else { mark_of(own) }
-    if !g.wanted && of == g.of && !(s.long_since(g.last, GUIDE_EVERY_MS) && s.long_since(g.tried, HOUR_MS)) { return }
+    if !g.wanted && of == g.of && !((g.halted || s.long_since(g.last, GUIDE_EVERY_MS)) && s.long_since(g.tried, HOUR_MS)) { return }
     s.house.guide.job = GUIDE_FETCH
     s.house.guide.wanted = false
+    s.house.guide.halted = false
     s.house.guide.tried = s.day_ms()
     s.house.guide.of = of
     s.house.dirty = true
@@ -184,7 +187,7 @@ fn State.guide_done(mut s: State, job: u32, why: str, partly: str) {
     if s.house.guide.job != 0 && s.house.guide.job != job { return }
     s.house.guide.job = 0
     s.house.guide.stopping = false
-    if job == GUIDE_FETCH && why == "stopped" { s.house.guide.wanted = true }
+    if job == GUIDE_FETCH && why == "stopped" { s.house.guide.halted = true } // again after the usual hour, not after every stream
     else if job == GUIDE_FETCH {
         if why.is_empty() { s.house.guide.last = s.day_ms() }
         s.house.guide.why = if why.is_empty() { partly.clone() } else { why.clone() }
@@ -229,7 +232,7 @@ fn State.guide_act(mut s: State, msg: Msg) {
             let phase = s.link.state.phase
             if up { let _ = s.ask_guide("guide_refresh", "") }
             else if phase != .Idle && phase != .Ended && phase != .Failed { s.toast("close_the_stream_first_your_subscription_plays") }
-            else {
+            else if s.house.guide.job != GUIDE_FETCH {
                 s.house.guide.wanted = true
                 s.renew()
             }

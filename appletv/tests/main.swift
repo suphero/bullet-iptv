@@ -206,7 +206,7 @@ test("of two addresses one may fail, and it is told") { let g = guideFile(), s =
 test("a stopped guide asks for nothing more") { let g = guideFile(), s = Shelf(); s.hold = true; var why: String?; let stop = fetching(g, s).start("a\nb") { why = $0 }; stop(); same(why, "stopped"); same(s.asked, ["a"]); same(g.current == nil, true) }
 
 func guiding(_ m: Memory = Memory(), _ v: Memory = Memory(), own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }) -> (Renewal, Net, Clock, Box) { let n = Net(), c = Clock(), b = Box()
-    return (Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: own, wait: wait, fetch: n.fetch), n, c, b) }
+    return (Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: own, wait: wait, insist: false, fetch: n.fetch), n, c, b) }
 test("the guide is fetched once a day, not within an hour of a failure, and not while something plays") { let (r, n, c, b) = guiding()
     same(r.set("http://a\nhttp://b", every: 24), true); same(n.asked, ["http://a\nhttp://b"]); n.done!(nil); c.pass(24 * 3_600_000 - 1); r.beat(); same(n.asked.count, 1); c.pass(1); r.beat(); same(n.asked.count, 2)
     n.done!("io"); r.beat(); same(n.asked.count, 2); c.pass(3_600_000); b.playing = true; r.beat(); same(n.asked.count, 2); b.playing = false; r.beat(); same(n.asked.count, 3) }
@@ -214,6 +214,9 @@ test("addresses as they are typed") { same(GuideFile.addresses(" http://a  https
 test("the list's own guide goes before entered ones and is fetched when it is new") { var own = ""; let m = Memory(), v = Memory(); let (r, n, _, _) = guiding(m, v, own: { own }); _ = r.set("http://a", every: 24); n.done!(nil)
     own = "http://l/secret"; r.beat(); same(n.asked.last, own); n.done!(nil); r.beat(); same(n.asked.count, 2); let (r2, n2, _, _) = guiding(m, v, own: { own }); r2.beat(); same(n2.asked.count, 0)
     same(m.all.values.contains { $0.contains("secret") }, false); own = ""; _ = r.refresh(); same(n.asked.last, "http://a") }
+test("a guide stopped for the picture waits an hour, and is asked for once") { let (r, n, c, b) = guiding(Memory(), Memory()); _ = r.set("http://a", every: 24); _ = r.refresh(); same(n.asked.count, 1)
+    b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); same(r.why, "")
+    c.pass(3_600_000); r.beat(); same(n.asked.count, 2); b.playing = true; n.done!("io"); b.playing = false; r.beat(); same(n.asked.count, 2); same(r.why, "io") }
 test("the guide waits for the list, and does not touch its address") { var busy = true; let m = Memory(), v = Memory(); let (l, _, _, _) = renewal(m, v); _ = l.set("http://list", every: 24); let (r, n, _, _) = guiding(m, v, wait: { busy })
     same(r.hasUrl, false); _ = r.set("http://a", every: 24); same(n.asked.count, 0); busy = false; r.beat(); same(n.asked.count, 1); r.forget(); let (l2, _, _, _) = renewal(m, v); same(l2.hasUrl, true) }
 
