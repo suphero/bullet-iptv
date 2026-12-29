@@ -65,6 +65,7 @@ class Player(private val context: Context) : Machine {
     private var asked = 0L
     @Volatile private var heard = 0L // when data last came
     private var steadySince = 0L
+    private val index = Index(::now)
     private var choices = listOf<Pair<Tracks.Group, Int>>()
 
     /** Before the first picture a server's "no" is final; later the film goes on from its buffer while Media3 asks again. */
@@ -77,11 +78,11 @@ class Player(private val context: Context) : Machine {
         androidx.media3.common.util.Log.setLogLevel(androidx.media3.common.util.Log.LOG_LEVEL_OFF) // its log would hold addresses
         val http = OkHttpDataSource.Factory(connection).setUserAgent(System.getProperty("http.agent")).setTransferListener(object : TransferListener {
             override fun onTransferInitializing(s: DataSource, d: DataSpec, net: Boolean) {}
-            override fun onTransferStart(s: DataSource, d: DataSpec, net: Boolean) { heard = now() }
-            override fun onBytesTransferred(s: DataSource, d: DataSpec, net: Boolean, n: Int) { heard = now() }
+            override fun onTransferStart(s: DataSource, d: DataSpec, net: Boolean) { heard = now(); index.from(d.position) }
+            override fun onBytesTransferred(s: DataSource, d: DataSpec, net: Boolean, n: Int) { heard = now(); index.came(n) }
             override fun onTransferEnd(s: DataSource, d: DataSpec, net: Boolean) {}
         })
-        exo = ExoPlayer.Builder(context, sound).setMediaSourceFactory(DefaultMediaSourceFactory(http, AviMp2.Factory()).setLoadErrorHandlingPolicy(patience))
+        exo = ExoPlayer.Builder(context, sound).setMediaSourceFactory(DefaultMediaSourceFactory(http, AviMp2.Factory(index::begin)).setLoadErrorHandlingPolicy(patience))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
             .setHandleAudioBecomingNoisy(true)
             // The usual 144 MB would not fit into the 160 MB that the box gives an app.
@@ -177,6 +178,9 @@ class Player(private val context: Context) : Machine {
 
     override fun status() = Status(item, phase, why, position(), length(), tracks(C.TRACK_TYPE_AUDIO), tracks(C.TRACK_TYPE_TEXT), radio)
 
+    /** How much of the index is here, in percent, while a film cannot begin without it. */
+    fun prepared(): Int? = if (shown) null else index.percent()
+
     /** Numbers for measuring: pictures shown and lost, and the loudness since the last call. */
     fun numbers(): Triple<Int, Int, Double?> {
         val v = exo.videoDecoderCounters?.apply { ensureUpdated() }
@@ -197,6 +201,7 @@ class Player(private val context: Context) : Machine {
         exo.stop()
         exo.clearMediaItems()
         connection.cut()
+        index.clear()
         subtitles?.setCues(emptyList())
     }
 

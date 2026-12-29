@@ -26,6 +26,12 @@ class WordsTest {
     @Test fun aRefusedStreamNamesTheLikelyReason() = assertTrue(Words.trouble(Status(film, Phase.FAILED, Why.REFUSED))!!.contains("Başka bir cihazda"))
     @Test fun everyReasonHasItsOwnWords() = assertEquals(Why.entries.size, Why.entries.map { Words.trouble(Status(film, Phase.FAILED, it)) }.toSet().size)
     @Test fun aBreakSaysThatItTriesAgain() = assertTrue(Words.trouble(Status(film, Phase.WAITING, Why.NO_NETWORK))!!.contains("yeniden"))
+    @Test fun aLongOpeningSaysHowFarItIs() {
+        assertEquals("Hazırlanıyor… %40", Words.trouble(Status(film, Phase.OPENING), 40)); assertEquals("Hazırlanıyor… %40", Words.trouble(Status(film, Phase.WAITING), 40))
+        Said.speak("en"); assertEquals("Preparing… 40%", Words.trouble(Status(film, Phase.OPENING), 40))
+    }
+    @Test fun aFailureIsNotAPreparation() = assertEquals(Words.trouble(Status(film, Phase.FAILED, Why.REFUSED)), Words.trouble(Status(film, Phase.FAILED, Why.REFUSED), 40))
+    @Test fun aBreakIsNotAPreparation() = assertEquals(Words.trouble(Status(film, Phase.WAITING, Why.UNAVAILABLE)), Words.trouble(Status(film, Phase.WAITING, Why.UNAVAILABLE), null))
     @Test fun playingNeedsNoWords() = assertNull(Words.trouble(Status(film, Phase.PLAYING)))
     @Test fun tracksAreCalledAsOnThePhones() {
         assertEquals("Türkçe", Words.track(Track(1, "tur", "", true))); assertEquals("İngilizce, Yorumlu", Words.track(Track(1, "en-US", "Yorumlu", false)))

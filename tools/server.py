@@ -2,6 +2,7 @@
 """A bad-tempered stream server for tests. usage: server.py <folder> [port]
 /f/<file>  the file, with ranges      /slow/<s>/<file>  answers after s seconds     /code/<n>  only that status
 /live/<file>  a channel: the .ts at its own pace, without end     /cut/<s>/<file>  hangs up after s seconds, every time
+/pace/<n>/<file>  sends n KB a second, with ranges
 /down?s=<n>  refuses everything for n seconds     /open  {"now": answered streams, "most": .., "asked": ..}, then starts counting anew"""
 import json, os, re, select, socket, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,7 +27,7 @@ class H(BaseHTTPRequestHandler):
         with lock: C['asked'] += 1
         if time.time() < down[0]: self.close_connection = True; return
         if p[0] == 'code': return self.text(int(p[1]))
-        wait = float(p.pop(1)) if p[0] in ('slow', 'cut') else 0
+        wait = float(p.pop(1)) if p[0] in ('slow', 'cut', 'pace') else 0
         if p[0] == 'slow':
             time.sleep(wait)
             if self.left(): self.close_connection = True; return
@@ -34,7 +35,7 @@ class H(BaseHTTPRequestHandler):
         if not os.path.exists(path): return self.text(404)
         with lock: C['now'] += 1; C['most'] = max(C['most'], C['now'])
         say('+')
-        try: self.live(path) if p[0] == 'live' else self.file(path, wait if p[0] == 'cut' else 0)
+        try: self.live(path) if p[0] == 'live' else self.file(path, wait if p[0] == 'cut' else 0, wait if p[0] == 'pace' else 0)
         except OSError: pass
         finally:
             self.close_connection = True
@@ -44,18 +45,19 @@ class H(BaseHTTPRequestHandler):
         """The other side has hung up."""
         try: return bool(select.select([self.connection], [], [], 0)[0]) and self.connection.recv(1, socket.MSG_PEEK) == b''
         except OSError: return True
-    def file(self, path, cut):
+    def file(self, path, cut, pace=0):
         n = os.path.getsize(path); m = re.match(r'bytes=(\d+)-(\d*)', self.headers.get('Range', '')); a = int(m[1]) if m else 0
         self.send_response(206 if m else 200); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Connection', 'close')
         if m: self.send_header('Content-Range', 'bytes %d-%d/%d' % (a, n - 1, n))
         self.send_header('Content-Length', str(n - a)); self.end_headers(); t = time.time()
         with open(path, 'rb') as f:
             f.seek(a)
-            while b := f.read(65536):
+            while b := f.read(8192 if pace else 65536):
                 if self.left(): return
                 if time.time() < down[0] or (cut and time.time() - t > cut): return
                 self.wfile.write(b)
                 if cut: time.sleep(.05)
+                if pace: time.sleep(max(0, t + (f.tell() - a) / pace / 1000 - time.time()))
     def live(self, path):
         n = os.path.getsize(path); rate = n / 60
         self.send_response(200); self.send_header('Content-Type', 'video/mp2t'); self.send_header('Connection', 'close'); self.end_headers()

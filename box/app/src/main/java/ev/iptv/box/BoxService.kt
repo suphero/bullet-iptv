@@ -127,7 +127,7 @@ class BoxService : Service() {
 
     /** The screen came to the front or was made anew. */
     fun attach(a: MainActivity) {
-        a.view().let { player.show(it.frame, it.surface, it.subtitles); it.size(remote.size) }
+        a.view().let { player.show(it.frame, it.surface, it.subtitles); it.size(remote.size); it.bar.prepared = player::prepared }
         remote.uncovered()
         a.serve(this)
         readList()

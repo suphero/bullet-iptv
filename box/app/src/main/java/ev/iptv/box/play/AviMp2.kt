@@ -13,6 +13,8 @@ import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.TrackOutput
 import androidx.media3.extractor.avi.AviExtractor
+import androidx.media3.extractor.mp4.FragmentedMp4Extractor
+import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 
 /**
@@ -39,12 +41,12 @@ class AviMp2(private val avi: Extractor) : Extractor {
     override fun seek(position: Long, timeUs: Long) = avi.seek(position, timeUs)
     override fun release() = avi.release()
 
-    /** The usual readers, with this one around the AVI reader. */
-    class Factory(private val usual: DefaultExtractorsFactory = DefaultExtractorsFactory()) : ExtractorsFactory {
+    /** The usual readers, with this one around the AVI reader. [onIndex] hears the place and the size of a large index before it is read. */
+    class Factory(private val onIndex: (Long, Long) -> Unit, private val usual: DefaultExtractorsFactory = DefaultExtractorsFactory()) : ExtractorsFactory {
         override fun createExtractors() = wrap(usual.createExtractors())
         override fun createExtractors(uri: Uri, headers: Map<String, List<String>>) = wrap(usual.createExtractors(uri, headers))
         override fun setSubtitleParserFactory(f: SubtitleParser.Factory) = apply { usual.setSubtitleParserFactory(f) }
-        private fun wrap(all: Array<Extractor>) = Array(all.size) { if (all[it] is AviExtractor) AviMp2(all[it]) else all[it] }
+        private fun wrap(all: Array<Extractor>) = Array(all.size) { when (val x = all[it]) { is AviExtractor -> Index.Watched(AviMp2(x), onIndex); is Mp4Extractor, is FragmentedMp4Extractor -> Index.Watched(x, onIndex); else -> x } }
     }
 
     companion object {
