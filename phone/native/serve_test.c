@@ -235,8 +235,9 @@ static void a_reader_who_waits_sees_the_end(void) { // no piece has come yet whe
     if (serve_now(w, &l, &h) != SERVE_READY || h) { printf("waiting: state %d '%s', %zu bytes\n", serve_now(w, &l, &h), w, h); abort(); }
     int s[4]; for (int i = 0; i < 4; i++) s[i] = knock(q, "", 5000); usleep(300000); strict.no = true; has_failed("refused", 5); for (int i = 0; i < 4; i++) { const ssize_t n = recv(s[i], b, 12, 0); assert(n == 12 && !memcmp(b + 9, "503", 3)); close(s[i]); } close_strict();
 }
-int main(int c, char **v) {
-    (void)c; dir = v[1]; port = serve_start("127.0.0.1"); assert(port);
-    words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); what_is_there_already_goes_to_the_tv(); a_channel_waits_for_its_seconds_in_hand(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_tv_gets_words_without_commands(); a_new_flow_ends_the_old(); a_tv_that_looks_ahead_is_let_go(); a_tv_that_pauses_holds_no_line(); a_refusal_on_the_way_ends_it_at_once(); a_reader_who_waits_sees_the_end(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing();
-    puts("serve: 26 ok");
+int main(int c, char **v) { // DIR [PART]: 2 is the one that mostly waits, 1 the others
+    dir = v[1]; const int part = c > 2 ? atoi(v[2]) : 0; port = serve_start("127.0.0.1"); assert(port); int n = 0;
+    if (!part || part == 2) { a_channel_waits_for_its_seconds_in_hand(); n++; }
+    if (!part || part == 1) { words_come_beside_the_picture(); a_film_without_a_table_waits_for_its_reader(); a_film_is_one_whole_list(); a_slow_reader_slows_the_source(); a_channel_moves_on(); one_stream_from_any_point(); a_channel_flows_too(); what_is_there_already_goes_to_the_tv(); a_question_before_the_stream_starts_none(); a_tv_gets_it_as_a_broadcast(); a_tv_gets_a_film_as_one_file(); a_film_with_empty_units_is_still_a_picture(); a_tv_gets_a_film_with_its_words_as_it_is(); a_tv_gets_words_without_commands(); a_new_flow_ends_the_old(); a_tv_that_looks_ahead_is_let_go(); a_tv_that_pauses_holds_no_line(); a_refusal_on_the_way_ends_it_at_once(); a_reader_who_waits_sees_the_end(); a_wrong_path_gets_404(); an_old_stream_is_gone(); a_refusal_has_its_reason(); quick_changes_end_well(); dropped_means_closed(); another_address_gets_nothing(); n += 25; }
+    printf("serve: %d ok\n", n); return !n;
 }

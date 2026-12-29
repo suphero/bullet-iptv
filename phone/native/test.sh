@@ -1,8 +1,9 @@
 #!/bin/bash
 # The phones' own C, checked on the Mac with the address and undefined-behaviour sanitizers. Needs Homebrew's ffmpeg. usage: test.sh [name...]
+# All run side by side but `source`. It fails when any of them does, and says which.
 set -euo pipefail
-cd "$(dirname "$0")"; out=$(mktemp -d); trap 'rm -rf "$out"' EXIT; B=/opt/homebrew
-clips() { cd "$out"; F="ffmpeg -loglevel error -y"
+cd "$(dirname "$0")"; out=$(mktemp -d); trap 'kill $(jobs -p) 2>/dev/null || :; rm -rf "$out"' EXIT; B=/opt/homebrew
+clips() { mkdir "$out/clips"; cd "$out/clips"; F="ffmpeg -loglevel error -y"
     $F -f lavfi -i testsrc2=s=1280x720:r=25:d=20 -f lavfi -i "sine=440:d=20:r=48000" -c:v libx264 -preset veryfast -b:v 2M -g 50 -bf 3 -c:a aac -ac 2 aac.mkv
     for a in ac3 eac3 mp2; do $F -i aac.mkv -c:v copy -c:a $a $a.mkv & done; wait
     $F -i aac.mkv -c:v copy -c:a ac3 -ac 6 ac351.mkv & $F -i aac.mkv -c:v copy -c:a ac3 -f mpegts live.ts & $F -i aac.mkv -c:v copy -c:a ac3 -output_ts_offset 3000 -f mpegts later.ts & $F -i aac.mkv -c:v copy -c:a ac3 ac3.mp4 & $F -i aac.mkv -vn -c copy sound.mkv &
@@ -20,12 +21,25 @@ clips() { cd "$out"; F="ffmpeg -loglevel error -y"
     $F -i aac.mkv -i e.srt -i t.srt -map 0:v -map 0:a -map 0:a -map 1 -map 2 -c copy -metadata:s:a:0 language=eng -metadata:s:a:1 language=fre -metadata:s:s:0 language=eng -metadata:s:s:1 language=tur -disposition:s:0 default -disposition:s:1 0 many.mkv &
     $F -i aac.mkv -i t.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur one.mkv &
     for x in '1:alt' '2:{\an8}üst' '3:{\an5}orta' '4:{\an7}sol üst' '5:{\an3}sağ alt'; do printf '%s\n00:00:0%s,000 --> 00:00:0%s,500\n%s\n\n' "${x%%:*}" "${x%%:*}" "${x%%:*}" "${x#*:}"; done > p.srt; $F -i aac.mkv -i p.srt -map 0 -map 1 -c copy -metadata:s:a:0 language=eng -metadata:s:s:0 language=tur places.mkv & wait; cd - >/dev/null; }
-L="-I$B/include -L$B/lib -lavformat -lavcodec -lavutil -lswresample -lswscale"; [ "$*" = castwire ] || [ "$*" = source ] || clips
-one() { cc -std=gnu23 -Wall -Wextra -Wno-unused-parameter -g -O1 -fsanitize=$1 ${@:3} -o "$out/$2" && "$out/$2" "$out" 2>&1 | head -40; }
-for t in ${@:-castwire source repack serve desk}; do case $t in
-    castwire) one address,undefined castwire castwire.c castwire_test.c;;
-    source) one address,undefined source source.c source_test.c $L; one thread source-threads source.c source_test.c $L;;
-    repack) one address,undefined repack repack.c source.c repack_test.c $L;;
-    serve) one address,undefined serve serve.c flow.c repack.c source.c serve_test.c $L; one thread serve-threads serve.c flow.c repack.c source.c serve_test.c $L;;
-    desk) one address,undefined desk desk.c serve.c flow.c repack.c source.c desk_test.c $L; one thread desk-threads desk.c serve.c flow.c repack.c source.c desk_test.c $L;;
-esac; done
+L="-I$B/include -L$B/lib -lavformat -lavcodec -lavutil -lswresample -lswscale"; T="serve.c flow.c repack.c source.c"; bad=0; pids=(); names=()
+# one SANITIZER NAME FILES...: builds a suite and runs it, or part 2 of it for NAME.2, in a folder of its own, for the suites write there too.
+one() { mkdir "$out/$2.d"; [ ! -d "$out/clips" ] || ln -s "$out"/clips/* "$out/$2.d"; case $2 in *.*) part=${2##*.};; *) part=;; esac
+    cc -std=gnu23 -Wall -Wextra -Wno-unused-parameter -g -O1 -fsanitize=$1 ${@:3} -o "$out/$2" && exec "$out/$2" "$out/$2.d" $part; }
+start() { one "$@" > "$out/$2.log" 2>&1 & pids+=($!); names+=($2); }
+# Waits for all that was started and shows what each said.
+ends() { local i code; for ((i = 0; i < ${#pids[@]}; i++)); do code=0; wait ${pids[i]} || code=$?; head -40 "$out/${names[i]}.log" | sed "s/^/${names[i]}: /"; [ $code = 0 ] || { echo "FAILED: ${names[i]} ($code)"; bad=1; }; done; pids=(); names=(); }
+all=" ${*:-tries address castwire source repack serve desk} "
+case $all in *" repack "*|*" serve "*|*" desk "*) clips;; esac
+for t in $all; do case $t in
+    tries) start address,undefined tries tries.c tries_test.c;;
+    address) start address,undefined address address_test.c;;
+    castwire) start address,undefined castwire castwire.c castwire_test.c;;
+    repack) for p in 1 2 3; do start address,undefined repack.$p repack.c source.c repack_test.c $L; done;;
+    serve) for p in 1 2; do start address,undefined serve.$p $T serve_test.c $L; start thread serve-threads.$p $T serve_test.c $L; done;;
+    desk) start address,undefined desk desk.c $T desk_test.c $L; start thread desk-threads desk.c $T desk_test.c $L;;
+    source) ;;
+    *) echo "no suite: $t"; bad=1;;
+esac; done; ends
+# This one counts connections and seconds, so nothing else runs beside it.
+case $all in *" source "*) start address,undefined source source.c source_test.c $L; ends; start thread source-threads source.c source_test.c $L; ends;; esac
+exit $bad

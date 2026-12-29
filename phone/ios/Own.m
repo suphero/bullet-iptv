@@ -1,12 +1,15 @@
 #import "Own.h"
 #import "Stage.h"
 #include <Libmpv/mpv/client.h>
+#include <Network/Network.h>
 #include <stdatomic.h>
+#include "address.h"
 #include "shell.h"
+#include "tries.h"
 
 static const CFTimeInterval OPEN_LIMIT = 20, SLOW_LIMIT = 60, STALL = 1.0;
-/// How long to wait before each new try of a stream that played.
-static const double WAITS[] = { 1, 2, 4, 8, 15 };
+/// What Blood calls the reasons.
+static NSString *const WHY[] = { [TRIES_UNAVAILABLE] = @"unavailable", [TRIES_NO_NETWORK] = @"no_network", [TRIES_REFUSED] = @"refused", [TRIES_TOO_MANY] = @"refused", [TRIES_NOT_FOUND] = @"not_found", [TRIES_UNSUPPORTED] = @"unsupported" };
 
 static void note(NSString *line);
 
@@ -55,18 +58,22 @@ typedef struct {
     CGSize _wide;              // what the layer measures, in pixels
     uint32_t _settling;
     int _size, _httpCode;      // _queue only
+    char *_agent;              // mpv's own name; _queue only
     Said _said;
     // Main thread:
     uint32_t _turn;            // Blood's number of the stream
     uint32_t _load;            // counts loads: a new try is a new one
     NSString *_url;
+    NSDictionary<NSString *, NSString *> *_says; // what its server wants to be told: never noted
     BOOL _live, _open, _seen, _resting, _chosen, _wantPause;
     /// The question for the status is a connection too: nothing opens before it is gone.
     NSURLSessionTask *_asking;
     NSMutableArray<void (^)(void)> *_afterAsking;
-    int _try;
+    struct tries _tries;       // the rule is in tries.c; this file only carries it out
+    nw_path_monitor_t _net;
+    BOOL _offline;
     double _keep, _lastTime;
-    CFTimeInterval _began, _moved, _told, _steady, _made, _here;
+    CFTimeInterval _began, _moved, _told, _heard, _made, _here;
     NSString *_phase, *_why;
     NSArray *_audio, *_subs;
     NSTimer *_timer;
@@ -104,6 +111,10 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     int64_t layer = (int64_t)(__bridge void *)_view.metal;
     dispatch_async(_queue, ^{ [self start:layer]; });
     _made = CACurrentMediaTime();
+    _net = nw_path_monitor_create();
+    nw_path_monitor_set_queue(_net, dispatch_get_main_queue());
+    nw_path_monitor_set_update_handler(_net, ^(nw_path_t path) { Own *p = me; if (p) p->_offline = nw_path_get_status(path) == nw_path_status_unsatisfied; });
+    nw_path_monitor_start(_net);
     stage_watch(^(void (^done)(void)) { [me leftThen:done]; }, ^{ [me set:"vid" to:@"auto"]; }, ^{ [me pause]; });
     return self;
 }
@@ -135,6 +146,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     mpv_observe_property(_mpv, 0, "demuxer-cache-duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(_mpv, 0, "cache-speed", MPV_FORMAT_INT64);
     mpv_set_wakeup_callback(_mpv, woken, (__bridge void *)self);
+    _agent = mpv_get_property_string(_mpv, "user-agent");
     [self resize];
 }
 
@@ -191,7 +203,20 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     note([NSString stringWithFormat:@"OWN free at=%.3f", [NSDate date].timeIntervalSince1970]);
 }
 
-- (void)load:(const char *)url from:(double)from as:(uint32_t)load quiet:(BOOL)quiet {
+/// What the next stream's server wants to be told. Said anew for every stream, so that nothing of the last one goes along.
+- (void)tell:(NSDictionary<NSString *, NSString *> *)says {
+    mpv_node all[ADDRESS_MOST]; int n = 0; // as a list and not as a text, in which a comma would part it
+    // Referer is among them: mpv's own "referrer" cannot be taken back, it would go out empty from then on.
+    for (NSString *name in says) {
+        if ([name isEqual:@"User-Agent"] || n == ADDRESS_MOST) continue;
+        all[n++] = (mpv_node){ .format = MPV_FORMAT_STRING, .u.string = (char *)[NSString stringWithFormat:@"%@: %@", name, says[name]].UTF8String };
+    }
+    mpv_node fields = { .format = MPV_FORMAT_NODE_ARRAY, .u.list = &(mpv_node_list){ .num = n, .values = all } };
+    if (mpv_set_property(_mpv, "http-header-fields", MPV_FORMAT_NODE, &fields) < 0) note(@"OWN headers not taken");
+    mpv_set_property_string(_mpv, "user-agent", says[@"User-Agent"].UTF8String ?: _agent ?: "");
+}
+
+- (void)load:(const char *)url telling:(NSDictionary *)says from:(double)from as:(uint32_t)load quiet:(BOOL)quiet {
     _httpCode = 0;
     _said.shown = 0; _said.sound = false; _said.time = -1; _said.length = 0; _said.waiting = false; _said.paused = false; _said.ahead = 0; _said.speed = 0;
     _said.load = load;
@@ -203,6 +228,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     mpv_set_property_string(_mpv, "aid", "auto");
     mpv_set_property_string(_mpv, "video-aspect-override", "no"); _nudge = 0;
     mpv_set_property_string(_mpv, "start", from > 0 ? [NSString stringWithFormat:@"%.3f", from].UTF8String : "none");
+    [self tell:says];
     _loaded = load;
     int e = mpv_command(_mpv, (const char *[]){ "loadfile", url, "replace", NULL });
     if (e < 0) [self ended:YES load:load code:0];
@@ -261,7 +287,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
 }
 
 - (void)blind:(uint32_t)load {
-    dispatch_async(dispatch_get_main_queue(), ^{ if (load == self->_load && self->_open && !self->_resting) [self broke:@"unsupported"]; });
+    dispatch_async(dispatch_get_main_queue(), ^{ if (load == self->_load && self->_open && !self->_resting) [self broke:TRIES_UNSUPPORTED]; });
 }
 
 - (void)property:(mpv_event_property *)p load:(uint32_t)load {
@@ -319,8 +345,8 @@ static NSString *text(const mpv_node *map, const char *key) {
             [self say:@"ended"];
             return;
         }
-        if (code) [self broke:[Own why:code]];
-        else if (self->_seen) [self broke:@"unavailable"];
+        if (code) [self broke:tries_status(code)];
+        else if (self->_seen) [self broke:TRIES_UNAVAILABLE];
         else [self ask];
     });
 }
@@ -370,15 +396,25 @@ static BOOL turkish(NSDictionary *t) {
     _began = _moved = CACurrentMediaTime(); _here = 0;
     uint32_t load = _load;
     double from = _live ? 0 : _keep;
+    NSDictionary *says = _says;
     // Only for measuring, and only for ten minutes: the app may stay open long after, in somebody's hand.
     BOOL quiet = [NSProcessInfo.processInfo.arguments containsObject:@"quiet"] && CACurrentMediaTime() - _made < 600;
     stage_sound(YES);
-    dispatch_async(_queue, ^{ if (self->_mpv) [self load:url.absoluteString.UTF8String from:from as:load quiet:quiet]; });
+    dispatch_async(_queue, ^{ if (self->_mpv) [self load:url.absoluteString.UTF8String telling:says from:from as:load quiet:quiet]; });
     if (_wantPause) [self set:"pause" to:@"yes"];
     [_timer invalidate];
     __weak Own *me = self;
     _timer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) { (void)t; [me look]; }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+}
+
+/// The address, and what stands behind it for its server.
+- (void)take:(NSString *)text {
+    struct address *a = address_of(text.UTF8String ?: "");
+    NSMutableDictionary *says = [NSMutableDictionary dictionary];
+    for (int i = 0; a && i < a->n; i++) says[@(a->said[i].name)] = @(a->said[i].value);
+    _url = a ? @(a->url) : text; _says = says;
+    free(a);
 }
 
 - (void)count {
@@ -403,9 +439,9 @@ static BOOL turkish(NSDictionary *t) {
         return;
     }
     if ([t isEqual:@"open"]) {
-        _turn = turn; _url = o[@"url"]; _live = [o[@"live"] boolValue]; _keep = [o[@"from"] doubleValue] / 1000;
+        _turn = turn; [self take:o[@"url"]]; _live = [o[@"live"] boolValue]; _keep = [o[@"from"] doubleValue] / 1000;
         [_view show:NO]; // the last picture of another film would stay behind this one until it opens
-        _open = YES; _seen = _chosen = _wantPause = NO; _try = 0; _why = nil; _phase = @"opening"; _audio = _subs = @[];
+        _open = YES; _seen = _chosen = _wantPause = NO; _tries = (struct tries){ 0 }; _why = nil; _phase = @"opening"; _audio = _subs = @[];
         int size = [o[@"size"] intValue];
         NSString *level = [o[@"level"] stringValue] ?: @"100"; // the Mac's keys change it; a phone has its own buttons
         dispatch_async(_queue, ^{
@@ -428,7 +464,7 @@ static BOOL turkish(NSDictionary *t) {
     else if ([t isEqual:@"park"]) [self rest];
     else if ([t isEqual:@"resume"]) {
         _wantPause = NO;
-        if (_resting) { _try = 0; [self say:@"opening"]; [self begin]; return; }
+        if (_resting) { _tries = (struct tries){ 0 }; [self say:@"opening"]; [self begin]; return; }
         stage_sound(YES);
         [self set:"pause" to:@"no"];
     } else if ([t isEqual:@"seek"]) {
@@ -487,29 +523,26 @@ static BOOL turkish(NSDictionary *t) {
         // A film that is here and shows nothing cannot be decoded. One that still comes in is only slow.
         if (_said.ahead <= 2) _here = 0; else if (!_here) _here = now;
         const BOOL here = _here && now - _here > 3;
-        if (here || (!_here && (_said.speed <= 0 || now - _began > SLOW_LIMIT))) { [self broke:here ? @"unsupported" : @"unavailable"]; return; }
+        if (here || (!_here && (_said.speed <= 0 || now - _began > SLOW_LIMIT))) { [self broke:here ? TRIES_UNSUPPORTED : TRIES_UNAVAILABLE]; return; }
     }
     BOOL still = _said.waiting || now - _moved > STALL;
     NSString *phase = !_seen ? @"opening" : _said.paused ? @"paused" : !_said.shown || still ? @"waiting" : @"playing";
-    if (![phase isEqual:@"playing"]) _steady = now; else if (now - _steady > 10) _try = 0;
+    if (_said.speed > 0) _heard = now;
+    tries_plays(&_tries, now, [phase isEqual:@"playing"], _heard);
     if (![phase isEqual:_phase] || now - _told > 1) [self say:phase];
 }
 
-+ (NSString *)why:(NSInteger)code {
-    return code == 401 || code == 403 ? @"refused" : code == 404 || code == 410 ? @"not_found" : code >= 400 ? @"unavailable" : @"unsupported";
-}
-
 /// Lets go of the stream and takes it up again where that may help.
-- (void)broke:(NSString *)why {
-    BOOL refused = [why isEqual:@"refused"], again = refused ? _try < 2 : _seen && _try < 5 && ([why isEqual:@"unavailable"] || [why isEqual:@"no_network"]);
-    note([NSString stringWithFormat:@"OWN broke why=%@ try=%d again=%d", why, _try, again]);
-    if (!again) {
+- (void)broke:(enum tries_why)why {
+    if (why == TRIES_UNAVAILABLE && _offline) why = TRIES_NO_NETWORK;
+    const double wait = tries_next(&_tries, CACurrentMediaTime(), _seen, &why);
+    note([NSString stringWithFormat:@"OWN broke why=%@ try=%d calls=%d wait=%.0f", WHY[why], _tries.n, _tries.made, wait]);
+    if (wait < 0) {
         [self unloadThen:^{}];
         _resting = YES;
-        [self say:@"failed" why:why];
+        [self say:@"failed" why:WHY[why]];
         return;
     }
-    double wait = WAITS[_try++];
     _resting = YES;
     uint32_t turn = _turn;
     [self unloadThen:^{
@@ -518,7 +551,7 @@ static BOOL turkish(NSDictionary *t) {
             if (self->_open && turn == self->_turn && load == self->_load && self->_resting && !self->_wantPause) [self begin];
         });
     }];
-    [self say:_seen ? @"waiting" : @"opening" why:why];
+    [self say:_seen ? @"waiting" : @"opening" why:WHY[why]];
 }
 
 - (void)say:(NSString *)phase { [self say:phase why:nil]; }
@@ -540,6 +573,8 @@ static BOOL turkish(NSDictionary *t) {
         NSURL *url = [NSURL URLWithString:self->_url];
         if (!url || !self->_open) return;
         NSMutableURLRequest *ask = [NSMutableURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:8];
+        for (NSString *name in self->_says) [ask setValue:self->_says[name] forHTTPHeaderField:name];
+        if (self->_says[@"Cookie"]) ask.HTTPShouldHandleCookies = NO; // else the system puts its own in that place
         [ask setValue:@"bytes=0-0" forHTTPHeaderField:@"Range"];
         NSURLSession *session = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:self delegateQueue:NSOperationQueue.mainQueue];
         NSURLSessionDataTask *task = [session dataTaskWithRequest:ask];
@@ -554,7 +589,7 @@ static BOOL turkish(NSDictionary *t) {
     (void)s;
     answer(NSURLSessionResponseCancel); // a live stream would never end
     NSInteger code = [r isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)r).statusCode : 0;
-    [self answered:task why:[Own why:code]];
+    [self answered:task why:tries_status((int)code)];
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     (void)s;
@@ -566,9 +601,9 @@ static BOOL turkish(NSDictionary *t) {
     }
     if (!error || error.code == NSURLErrorCancelled) return;
     BOOL offline = error.code == NSURLErrorNotConnectedToInternet || error.code == NSURLErrorNetworkConnectionLost;
-    [self answered:task why:offline ? @"no_network" : @"unavailable"];
+    [self answered:task why:offline ? TRIES_NO_NETWORK : TRIES_UNAVAILABLE];
 }
-- (void)answered:(NSURLSessionTask *)task why:(NSString *)why {
+- (void)answered:(NSURLSessionTask *)task why:(enum tries_why)why {
     if (!_open || task.taskDescription.integerValue != _load) return;
     task.taskDescription = @"";
     [self broke:why];

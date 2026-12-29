@@ -1,4 +1,4 @@
-// usage: repack_test DIR     DIR holds the clips test.sh makes
+// usage: repack_test DIR [PART]     DIR holds the clips test.sh makes. Part 1, 2 or 3 of the tests, or all: they need nothing of one another, so test.sh runs them side by side
 #include "repack.h"
 #include <assert.h>
 #include <libavcodec/avcodec.h>
@@ -164,6 +164,29 @@ static void a_channel_made_anew_goes_on_too(void) {
     if (!(channel.calls == 2 && is.video_codec == AV_CODEC_ID_H264 && is.ordered && is.worst_gap < .1 && fabs(is.v1 - is.v0 - is.video * (is.v1 - is.v0) / (is.video - 1)) < .1 && is.v1 - is.v0 > 10)) { printf("woven channel: %d calls, pictures %d in %.2f, gap %.3f ordered %d\n", channel.calls, is.video, is.v1 - is.v0, is.worst_gap, is.ordered); abort(); }
     close_channel(r);
 }
+// A provider with a list of pieces: whether each of its files was asked for with what the list says, and our own name only where that gives none.
+static struct { int door; atomic_int lists, pieces, told, usual; } pieces_line;
+static void *list_provider(void *arg) {
+    for (int c; (c = accept(pieces_line.door, NULL, NULL)) >= 0; close(c)) {
+        char q[2048]; const ssize_t k = recv(c, q, sizeof q - 1, 0); if (k <= 0) continue; q[k] = 0; const bool list = strstr(q, ".m3u8 ") != NULL; if (list) pieces_line.lists++; else pieces_line.pieces++;
+        if (strcasestr(q, "User-Agent: Mine/1\r\n") && strcasestr(q, "Referer: http://r/\r\n") && strcasestr(q, "Origin: http://o\r\n") && !strcasestr(q, "User-Agent: t\r\n")) pieces_line.told++;
+        if (strcasestr(q, "User-Agent: t\r\n") && !strcasestr(q, "Referer: ") && !strcasestr(q, "Origin: ")) pieces_line.usual++;
+        static const char L[] = "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:20\n#EXTINF:20,\n0.ts\n#EXT-X-ENDLIST\n"; FILE *f = list ? NULL : fopen(at("live.ts"), "rb"); long all = sizeof L - 1; if (f) { fseek(f, 0, SEEK_END); all = ftell(f); rewind(f); }
+        dprintf(c, "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nContent-Length: %ld\r\nConnection: close\r\n\r\n", list ? "application/vnd.apple.mpegurl" : "video/mp2t", all);
+        if (list) send(c, L, sizeof L - 1, 0); else { char b[16384]; size_t m; while ((m = fread(b, 1, sizeof b, f)) && send(c, b, m, 0) == (ssize_t)m) {} fclose(f); }
+    }
+    return NULL;
+}
+static void each_piece_of_a_list_is_asked_for_as_the_list_says(void) {
+    signal(SIGPIPE, SIG_IGN); struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)}; socklen_t l = sizeof a; pieces_line.door = socket(AF_INET, SOCK_STREAM, 0);
+    assert(!bind(pieces_line.door, (void *)&a, l) && !listen(pieces_line.door, 8) && !getsockname(pieces_line.door, (void *)&a, &l)); pthread_t t; pthread_create(&t, NULL, list_provider, NULL);
+    for (int i = 0; i < 4; i++) { // a film and a channel, with and without
+        char u[200], why[24] = ""; snprintf(u, sizeof u, "http://127.0.0.1:%d/x.m3u8%s", ntohs(a.sin_port), i & 1 ? "" : "|User-Agent=Mine/1&Referer=http://r/&Origin=http://o"); pieces_line.lists = pieces_line.pieces = pieces_line.told = pieces_line.usual = 0;
+        struct repack *r = repack_open(u, "t", (struct repack_want){"tur", REPACK_BEST, REPACK_BEST, i > 1, false, 0}, &no, why); assert(r); repack_close(r);
+        const int all = pieces_line.lists + pieces_line.pieces; assert(pieces_line.lists && pieces_line.pieces && pieces_line.told == (i & 1 ? 0 : all) && pieces_line.usual == (i & 1 ? all : 0));
+    }
+    shutdown(pieces_line.door, SHUT_RDWR); close(pieces_line.door); pthread_join(t, NULL);
+}
 static void a_channel_that_is_gone_is_given_up(void) { // and its provider is not called again and again
     char f[512]; snprintf(f, sizeof f, "%s", at("live.ts")); const struct stretch s[] = {{f, 0, 45, false}}; struct repack *r = open_channel(s, 1); const double t = clock_now();
     int k = 1; for (int i = 0; k == 1; i++) { struct repack_buf b = {0}; double l; k = repack_piece(r, i, &b, &l); free(b.p); assert(i < 9); }
@@ -206,10 +229,9 @@ static void words_are_cleaned_in_any_portions(void) {
     free(first); free(all); free(out); free(b); repack_close(r);
 }
 int main(int c, char **v) {
-    dir = v[1]; av_log_set_level(c > 2 ? AV_LOG_WARNING : AV_LOG_QUIET);
-    mkv_h264_aac_copies_the_picture(); sound_becomes_aac("ac3.mkv"); sound_becomes_aac("eac3.mkv"); sound_becomes_aac("mp2.mkv"); sound_becomes_aac("ac351.mkv"); sound_becomes_aac("ac3.mp4");
-    words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); ten_seconds_without_a_line_are_survived(); a_refused_film_ends_at_once(); a_refused_channel_ends_at_once(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_stand_where_they_should(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found");
-    a_channel_comes_piece_by_piece(); stop_ends_a_wait();
-    a_broken_channel_goes_on_where_it_was(false); a_broken_channel_goes_on_where_it_was(true); a_channel_leaves_no_hole("live.ts", 60); a_channel_leaves_no_hole("later.ts", 45); a_channel_made_anew_goes_on_too(); a_channel_that_is_gone_is_given_up();
-    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: 37 ok, at most %ld MB\n", u.ru_maxrss >> 20);
+    dir = v[1]; const int part = c > 2 ? atoi(v[2]) : 0; av_log_set_level(c > 3 ? AV_LOG_WARNING : AV_LOG_QUIET); int n = 0;
+    if (!part || part == 1) { mkv_h264_aac_copies_the_picture(); sound_becomes_aac("ac3.mkv"); sound_becomes_aac("eac3.mkv"); sound_becomes_aac("mp2.mkv"); sound_becomes_aac("ac351.mkv"); sound_becomes_aac("ac3.mp4"); words_are_cleaned_in_any_portions(); a_jump_lands_on_its_own_time(); pieces_join_after_a_jump(); turkish_sound_is_chosen(); made_anew("hevc.mkv"); sound_that_outlasts_the_picture_is_no_fault(); a_channel_may_change_its_clock(); a_film_without_a_table_is_no_channel(); pictures_in_avi_keep_their_order(); late_words_go_into_the_next_piece(); old_letters_become_new_ones(); foreign_sound_brings_turkish_words(); words_can_be_changed_and_refused(); words_stand_where_they_should(); words_come_after_a_jump(); turkish_sound_needs_no_words(); the_codecs_have_a_name(); made_anew("old.avi"); made_anew("woven.mkv"); a_woven_channel_is_made_anew(); refused("huge.mkv", "video_format"); refused("sound.mkv", "no_video"); refused("none.mkv", "not_found"); n += 29; }
+    if (!part || part == 2) { ten_seconds_without_a_line_are_survived(); a_refused_film_ends_at_once(); a_refused_channel_ends_at_once(); a_channel_comes_piece_by_piece(); stop_ends_a_wait(); a_channel_leaves_no_hole("live.ts", 60); a_channel_leaves_no_hole("later.ts", 45); a_channel_made_anew_goes_on_too(); each_piece_of_a_list_is_asked_for_as_the_list_says(); n += 9; } // lines that break
+    if (!part || part == 3) { a_broken_channel_goes_on_where_it_was(false); a_broken_channel_goes_on_where_it_was(true); a_channel_that_is_gone_is_given_up(); n += 3; }
+    struct rusage u; getrusage(RUSAGE_SELF, &u); printf("repack: %d ok, at most %ld MB\n", n, u.ru_maxrss >> 20); return !n;
 }

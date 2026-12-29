@@ -71,9 +71,8 @@ static int open_source(struct repack *r) {
     if (!(r->in = avformat_alloc_context())) return AVERROR(ENOMEM);
     if (r->src && !(r->in->pb = r->io = source_avio(r->src))) { avformat_close_input(&r->in); return AVERROR(ENOMEM); }
     r->in->interrupt_callback = (AVIOInterruptCB){asked_to_stop, r};
-    AVDictionary *o = NULL; av_dict_set(&o, "user_agent", r->agent, 0); av_dict_set(&o, "rw_timeout", "10000000", 0);
-    av_dict_set(&o, "tls_verify", "0", 0); // no list of trusted authorities is within reach here; the player on the phone does not check either
-    e = avformat_open_input(&r->in, r->url, NULL, &o); av_dict_free(&o); if (e < 0) { r->in = NULL; return e; }
+    AVDictionary *o = NULL; struct address *to = address_of(r->url); if (!to || !source_options(&o, to, r->agent)) { free(to); avformat_close_input(&r->in); return AVERROR(ENOMEM); }
+    e = avformat_open_input(&r->in, to->url, NULL, &o); av_dict_free(&o); free(to); if (e < 0) { r->in = NULL; return e; }
     r->in->max_analyze_duration = 3 * AV_TIME_BASE;
     if ((e = avformat_find_stream_info(r->in, NULL)) < 0) { avformat_close_input(&r->in); return e; }
     return 0;

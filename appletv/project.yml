@@ -9,7 +9,7 @@ targets:
   BulletTV:
     type: application
     platform: tvOS
-    sources: [core, app, ../core/native/guide_store.c, ../core/native/guide_store.h, Assets.xcassets, ../phone/ios/PrivacyInfo.xcprivacy, ../phone/ios/Own.m, ../phone/ios/Own.h, { path: ../phone/words, type: folder }]
+    sources: [core, app, ../core/native/guide_store.c, ../core/native/guide_store.h, Assets.xcassets, ../phone/ios/PrivacyInfo.xcprivacy, ../phone/ios/Own.m, ../phone/ios/Own.h, ../phone/native/tries.c, ../phone/native/tries.h, ../phone/native/address.h, { path: ../phone/words, type: folder }]
     info:
       path: Info.plist
       properties:
