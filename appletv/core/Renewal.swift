@@ -51,9 +51,10 @@ final class Renewal {
         func since(_ then: Int64) -> Int64 { then == 0 || then > t ? .max : t - then } // a clock that jumped back must not put it off for years
         let gone = missing() // without a list there is nothing to look at
         let due = gone || halted || s.every > 0 && since(s.last) >= Int64(s.every) * hour
+        // What was thrown away after it came is fetched at once; after a failure the provider has an hour of peace, list or not.
         // Which of `own` was fetched last; the address cannot be told from it.
         let o = own(), of = o.isEmpty ? s.of : o.utf8.reduce(5381) { ($0 &* 33 &+ Int($1)) & 0xFFFF_FFFF }
-        guard wanted || of != s.of || due && since(s.tried) >= (!gone ? hour : s.why.isEmpty ? 0 : 60_000) else { return }
+        guard wanted || of != s.of || due && since(s.tried) >= (gone && !halted && s.why.isEmpty ? 0 : hour) else { return }
         wanted = false; halted = false; s.tried = t; s.of = of; let asked = target
         stop = {}
         let cancel = fetch(asked) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }

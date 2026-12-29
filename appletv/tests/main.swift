@@ -76,8 +76,23 @@ test("a long pause gives the connection back, and a longer one leaves") { let r 
 }
 test("a channel that played is among the recent ones, a failed one is not") { let r = Rig()
     r.session.watch([ch1, ch2], 0); r.say(.failed, why: "refused"); same(r.house.recent, [])
-    r.session.surf(1); r.say(.playing); same(r.house.recent, ["c2"]); r.session.surf(1); same(r.session.index, 1)
+    r.session.surf(1); r.clock.pass(500); r.say(.playing); same(r.house.recent, ["c2"]); r.session.surf(1); same(r.session.index, 1)
 }
+test("swiping through channels names each at once and opens only the one where it stops") { let r = Rig(); let all = (1...6).map { Item(key: "c\($0)", title: "\($0)", sub: "", url: "http://x/\($0)", live: true) }
+    r.session.watch(all, 0); r.say(.playing); same(r.player.did, ["open c1 0"])
+    for i in 2...6 { r.session.surf(1); same(r.session.status.item?.key, "c\(i)"); same(r.session.status.phase, .opening); r.clock.pass(200) }
+    same(r.player.did, ["open c1 0", "park"]) // the old stream is over before the new one begins
+    r.clock.pass(299); same(r.player.did.count, 2); r.clock.pass(1); same(r.player.did, ["open c1 0", "park", "open c6 0"]); r.clock.pass(5_000); same(r.player.did.count, 3)
+}
+test("what the old channel still says is not said of the new one") { let r = Rig()
+    r.session.watch([ch1, ch2], 0); r.say(.playing); r.session.surf(1); r.say(.playing); r.say(.paused); same(r.session.status.phase, .opening); same(r.house.recent, ["c1"])
+    r.clock.pass(500); r.say(.playing); same(r.session.status.phase, .playing); same(r.house.recent, ["c2", "c1"])
+}
+test("leaving while swiping opens nothing afterwards, and a title chosen meanwhile opens once and at once") { let r = Rig()
+    r.session.watch([ch1, ch2], 0); r.session.surf(1); r.session.stop(); r.clock.pass(2_000); same(r.player.did, ["open c1 0", "park", "close"])
+    let q = Rig(); q.session.watch([ch1, ch2], 0); q.session.surf(1); q.session.watch([film], 0); same(q.player.did.last!, "open f 0"); q.clock.pass(2_000); same(q.player.did, ["open c1 0", "park", "open f 0"])
+}
+test("an episode opens without a wait") { let r = Rig(); r.session.watch([ep1, ep2], 0); r.session.jump(1); same(r.player.did, ["open e1 0", "open e2 0"]) }
 test("news of an entry that is no longer open changes nothing") { let r = Rig()
     r.say(.playing, 5); same(r.session.status.item == nil, true); same(r.session.status.phase, .idle)
 }
@@ -117,11 +132,13 @@ test("the house survives a new start") { let m = Memory(); var h = House(m, now:
 }
 test("the recent channels are the last fifty, each once") { let h = House(Memory(), now: { 1 }); for i in 0..<60 { h.seen("\(i)") }; h.seen("30"); same(h.recent.count, 50); same(h.recent[0], "30"); same(h.recent[1], "59")
     h.unseen(nil); same(h.recent, []) }
+test("two thousand things fit on the list of the household, as on the other devices") { let h = House(Memory(), now: { 1 }); h.mine((0..<2100).map { "1:\($0):0:4:FilmA title of the usual length" }, true); same(h.fav.count, 2000); same(h.fav[0].hasPrefix("1:2099:"), true) }
 test("off the row stays off until it is watched again") { let c = Clock(); let h = House(Memory(), now: { c.now }); h.save("f", 90_000, 1_000_000); h.off("f")
     let p = h.places; same(p.map(\.key).sorted(), ["-f", "f"]); same(p.first { $0.key == "-f" }!.at > p.first { $0.key == "f" }!.at, true); same(h.resume("f"), 90_000) }
 test("what is remembered never outgrows what tvOS lets an app keep") { let m = Memory(); let c = Clock(); let h = House(m, now: { c.now })
     for i in 0..<4000 { c.now += 1; h.save(String(repeating: "k", count: 200) + "\(i)", 90_000, 1_000_000) }
-    same(m.all.values.reduce(0) { $0 + $1.utf8.count } < 400_000, true); same(h.resume(String(repeating: "k", count: 200) + "3999"), 90_000) }
+    same(m.all.values.reduce(0) { $0 + $1.utf8.count } < 400_000, true); same(h.resume(String(repeating: "k", count: 200) + "3999"), 90_000)
+    h.mine((0..<2000).map { String(repeating: "k", count: 300) + "\($0)" }, true); same(m.all.values.reduce(0) { $0 + $1.utf8.count } < 400_000, true); same(h.fav[0].hasSuffix("k1999"), true) }
 
 // The list file
 
@@ -137,6 +154,10 @@ test("what is no list, is empty or was cut does not replace the list") { let (f,
 test("a much shorter list waits for a person's word") { let (f, _, _) = lists(); _ = f.take(give(m3u(100)), announced: -1); let s = m3u(40)
     same(f.take(give(s), announced: Int64(s.utf8.count)), .ask); same(f.count, 100); same(f.asked, 40); same(f.accept(), true); same(f.count, 40); same(f.asked, nil)
     same(f.take(give(m3u(38, "b")), announced: -1), .taken); same(f.take(give(m3u(30, "b")), announced: -1), .ask); f.discard(); same(f.count, 38) }
+test("a file is judged where it came, but the list changes only where its readers are") { let (f, _, _) = lists(); var seen: [Int?] = []
+    func home(_ change: () -> ListFile.Outcome) -> ListFile.Outcome { seen += [f.count, f.asked]; let o = change(); seen += [f.count, f.asked]; return o }
+    same(f.take(give(m3u(100)), announced: -1, home: home), .taken); same(f.take(give(m3u(9)), announced: -1, home: home), .ask); same(f.take(give("no"), announced: -1, home: home), .notAList)
+    same(seen, [0, nil, 100, nil, 100, nil, 100, 9, 100, 9, 100, nil]) }
 test("a list that tvOS threw away is missed") { let (f, m, d) = lists(); _ = f.take(give(m3u(5)), announced: -1); try FileManager.default.removeItem(at: f.current!); same(f.current == nil, true); same(ListFile(d, m).current == nil, true) }
 
 // Renewal
@@ -151,8 +172,13 @@ test("nothing is fetched while something plays; it is made up for") { let (r, n,
     b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 2) }
 test("a failure says why and is tried again after an hour") { let (r, n, c, _) = renewal(); _ = r.set("http://x", every: 24); n.done!("refused"); same(r.why, "refused"); r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
 test("a list that tvOS threw away is fetched again, also when it is refreshed only by hand") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 0); n.done!(nil); c.pass(100 * 3_600_000); r.beat(); same(n.asked.count, 1); b.missing = true; r.beat(); same(n.asked.count, 2) }
-test("a list that tvOS threw away right after it came is fetched at once; a failure is tried again after a minute") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 24); n.done!(nil)
-    c.pass(60_000); b.missing = true; r.beat(); same(n.asked.count, 2); n.done!("refused"); r.beat(); same(n.asked.count, 2); c.pass(61_000); r.beat(); same(n.asked.count, 3) }
+test("a list that tvOS threw away right after it came is fetched at once; after a failure it waits an hour like any other") { let (r, n, c, b) = renewal(); _ = r.set("http://x", every: 24); n.done!(nil)
+    c.pass(60_000); b.missing = true; r.beat(); same(n.asked.count, 2); n.done!("refused"); for _ in 0..<11 { c.pass(300_000); r.beat() }; same(n.asked.count, 2); c.pass(300_000); r.beat(); same(n.asked.count, 3) }
+test("without any list the first fetch and one from another address start at once, whatever failed before") { let m = Memory(), v = Memory(); let (r, n, c, b) = renewal(m, v); b.missing = true
+    _ = r.set("http://x", every: 24); same(n.asked, ["http://x"]); n.done!("not_found"); r.beat(); same(n.asked.count, 1)
+    let (q, k, _, o) = renewal(m, v); o.missing = true; q.beat(); same(k.asked, []) // a new start of the app is no reason either
+    _ = r.set("http://y", every: 24); same(n.asked, ["http://x", "http://y"]); _ = r.set("http://z", every: 24); n.done!("refused"); same(n.asked.last!, "http://z")
+    n.done!("refused"); c.pass(300_000); same(r.refresh(), true); same(n.asked.count, 4) } // a person asks
 test("the address is only in the vault") { let m = Memory(), v = Memory(); let (r, n, _, _) = renewal(m, v); _ = r.set("http://secret.example/x", every: 12); n.done!("io"); same(m.all.values.contains { $0.contains("secret") }, false); same(v.all.values.contains { $0.contains("secret") }, true)
     r.forget(); same(r.hasUrl, false); same(v.all.values.contains { $0.contains("secret") }, false) }
 
@@ -217,6 +243,9 @@ test("the list's own guide goes before entered ones and is fetched when it is ne
 test("a guide stopped for the picture waits an hour, and is asked for once") { let (r, n, c, b) = guiding(Memory(), Memory()); _ = r.set("http://a", every: 24); _ = r.refresh(); same(n.asked.count, 1)
     b.playing = true; r.beat(); same(n.stopped, 1); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); same(r.why, "")
     c.pass(3_600_000); r.beat(); same(n.asked.count, 2); b.playing = true; n.done!("io"); b.playing = false; r.beat(); same(n.asked.count, 2); same(r.why, "io") }
+test("a guide stopped for the picture waits an hour also when there is none yet") { let m = Memory(), v = Memory(); let c = Clock(), b = Box(); b.missing = true; let n = Net()
+    let r = Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { b.missing }, good: GuideFile.good, own: { "" }, wait: { false }, insist: false, fetch: n.fetch)
+    _ = r.set("http://a", every: 24); same(n.asked.count, 1); b.playing = true; r.beat(); n.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); c.pass(3_600_000); r.beat(); same(n.asked.count, 2) }
 test("the guide waits for the list, and does not touch its address") { var busy = true; let m = Memory(), v = Memory(); let (l, _, _, _) = renewal(m, v); _ = l.set("http://list", every: 24); let (r, n, _, _) = guiding(m, v, wait: { busy })
     same(r.hasUrl, false); _ = r.set("http://a", every: 24); same(n.asked.count, 0); busy = false; r.beat(); same(n.asked.count, 1); r.forget(); let (l2, _, _, _) = renewal(m, v); same(l2.hasUrl, true) }
 

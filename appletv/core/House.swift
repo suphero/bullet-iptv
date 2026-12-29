@@ -15,6 +15,8 @@ final class House {
     var onChange: () -> Void = {}
     /// tvOS ends an app whose defaults grow past a megabyte.
     private static let room = 380_000
+    /// As many as the phones and the Mi Box keep.
+    private static let favs = 2000
 
     init(_ kept: Kept, now: @escaping () -> Int64) {
         self.kept = kept; self.now = now
@@ -27,7 +29,7 @@ final class House {
     var places: [Place] { all.places }
     var json: String { String(decoding: (try? JSONEncoder().encode(all)) ?? Data("{}".utf8), as: UTF8.self) }
 
-    func mine(_ keys: [String], _ on: Bool) { for k in keys where !k.isEmpty { all.fav.removeAll { $0 == k }; if on { all.fav.insert(k, at: 0) } }; all.fav = Array(all.fav.prefix(500)); save() }
+    func mine(_ keys: [String], _ on: Bool) { for k in keys where !k.isEmpty { all.fav.removeAll { $0 == k }; if on { all.fav.insert(k, at: 0) } }; all.fav = Array(all.fav.prefix(Self.favs)); save() }
     func hide(_ kind: Int, _ names: [String], _ on: Bool) { let s = Set(names); all.hidden.removeAll { $0.kind == kind && s.contains($0.name) }; all.hidden += names.map { Wish(kind: kind, name: $0, on: on) }; save() }
     func seen(_ key: String) { if all.recent.first == key { return }; all.recent.removeAll { $0 == key }; all.recent.insert(key, at: 0); all.recent = Array(all.recent.prefix(50)); save() }
     /// Without a key, all of them.
@@ -46,8 +48,9 @@ final class House {
     private func index() { at = Dictionary(all.places.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { $1 }) }
     private func save() {
         var text = json
-        while text.utf8.count > Self.room, !all.places.isEmpty { // the oldest go
-            all.places.sort { $0.at < $1.at }; all.places.removeFirst((all.places.count + 9) / 10); index(); text = json
+        while text.utf8.count > Self.room, !all.places.isEmpty || !all.fav.isEmpty { // the oldest go, places before favourites
+            if all.places.isEmpty { all.fav.removeLast((all.fav.count + 9) / 10) } else { all.places.sort { $0.at < $1.at }; all.places.removeFirst((all.places.count + 9) / 10); index() }
+            text = json
         }
         kept.write("house", text); onChange()
     }

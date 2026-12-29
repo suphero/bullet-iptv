@@ -39,7 +39,7 @@ extension ListFile {
     /// For `Fetch`: why a file was not taken, in a word.
     func fetched(_ changed: @escaping (Outcome) -> Void) -> (URL, Int64) -> String? {
         { [self] f, n in
-            let o = take(f, announced: n)
+            let o = take(f, announced: n) { change in DispatchQueue.main.sync(execute: change) } // the pages read it there
             if o == .taken || o == .ask { DispatchQueue.main.async { changed(o) } }
             return [.taken, .same, .ask].contains(o) ? nil : ["notAList": "not_a_list", "tooBig": "too_big"][o.rawValue] ?? o.rawValue
         }

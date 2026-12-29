@@ -23,23 +23,33 @@ final class ListFile {
     var asked: Int? { next?.count }
 
     /// Judges a file and uses it when it is good; the file is gone afterwards. `announced` is the length its sender gave, or -1.
-    func take(_ f: URL, announced: Int64) -> Outcome {
+    /// Reading a long list takes a while and may be done on any thread; `home` runs what looks at the list in use or changes it where its readers are.
+    func take(_ f: URL, announced: Int64, home: (() -> Outcome) -> Outcome = { $0() }) -> Outcome {
         defer { try? FileManager.default.removeItem(at: f) }
-        discard()
-        guard let size = Self.size(f) else { return .io }
-        if size > Self.roof || announced > Self.roof { return .tooBig }
-        guard let d = try? Data(contentsOf: f, options: .alwaysMapped) else { return .io }
-        let l = Self.lines(d)
-        if announced >= 0 && size != announced { return .cut }
-        if l.count == 0 { return size > 0 && !l.isList ? .notAList : .empty }
-        if l.open { return .cut }
-        let m = Meta(version: meta.version + 1, count: l.count, size: size, sha: SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
-        if m.sha == meta.sha && current != nil { return .same }
-        if current != nil && (m.count * 2 < meta.count || announced < 0 && m.count * 100 < meta.count * 95) {
-            guard move(f, waiting) else { return .io }
-            next = m; return .ask
+        let (bad, count, size, sha) = Self.judge(f, announced)
+        return home {
+            discard()
+            if let bad { return bad }
+            let m = Meta(version: meta.version + 1, count: count, size: size, sha: sha)
+            if m.sha == meta.sha && current != nil { return .same }
+            if current != nil && (m.count * 2 < meta.count || announced < 0 && m.count * 100 < meta.count * 95) {
+                guard move(f, waiting) else { return .io }
+                next = m; return .ask
+            }
+            return use(f, m) ? .taken : .io
         }
-        return use(f, m) ? .taken : .io
+    }
+    /// What the file is by itself, whatever list is in use: why it cannot be one, or its entries, length and sum.
+    private static func judge(_ f: URL, _ announced: Int64) -> (bad: Outcome?, count: Int, size: Int64, sha: String) {
+        func no(_ o: Outcome) -> (Outcome?, Int, Int64, String) { (o, 0, 0, "") }
+        guard let size = size(f) else { return no(.io) }
+        if size > roof || announced > roof { return no(.tooBig) }
+        guard let d = try? Data(contentsOf: f, options: .alwaysMapped) else { return no(.io) }
+        let l = lines(d)
+        if announced >= 0 && size != announced { return no(.cut) }
+        if l.count == 0 { return no(size > 0 && !l.isList ? .notAList : .empty) }
+        if l.open { return no(.cut) }
+        return (nil, l.count, size, SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
     }
     func accept() -> Bool { guard let m = next else { return false }; next = nil; return use(waiting, m) }
     func discard() { next = nil; try? FileManager.default.removeItem(at: waiting) }
