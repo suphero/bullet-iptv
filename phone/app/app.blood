@@ -33,6 +33,10 @@ pub enum Msg {
     GuideForget
     /// The rest of a channel's day.
     DayOf { rec: u32 }
+    /// Sets the guide's times an hour later, or back.
+    GuideShift
+    /// Plays the programme that began then and is over.
+    PlayPast { rec: u32, from: u32 }
     /// The guide by time for a group of channels; its hours earlier (-1), later (1) or from now on (0); what one programme is about.
     Hours { group: u32 }
     HoursBy { by: i64 }
@@ -712,6 +716,8 @@ fn State.act(mut s: State, msg: Msg) {
         .GuideNow => { s.guide_act(msg) }
         .GuideForget => { s.guide_act(msg) }
         .DayOf { rec } => { s.open_day(rec) }
+        .GuideShift => { s.shift_guide() }
+        .PlayPast { rec, from } => { s.play_past(rec, from) }
         .Hours { group } => { s.hours_open(group) }
         .HoursBy { by } => { s.hours_by(by) }
         .About { rec, from } => { s.about = .Some((rec, from)) }

@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 457] = [
+const WORD_KEYS: [str; 462] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -146,6 +146,9 @@ const WORD_KEYS: [str; 457] = [
     "guide_none",
     "guide_not_a_guide",
     "guide_old_box",
+    "guide_shift",
+    "guide_shift_by",
+    "guide_shift_none",
     "guide_short",
     "has_only",
     "hide_all",
@@ -267,6 +270,7 @@ const WORD_KEYS: [str; 457] = [
     "pairing_no_answer",
     "pairing_no_answer_mac",
     "password",
+    "past_is_gone",
     "paste",
     "paste_the_address_from_your_provider",
     "paste_the_link",
@@ -443,6 +447,7 @@ const WORD_KEYS: [str; 457] = [
     "tv.unavailable",
     "tv.unsupported",
     "tv.waiting",
+    "tv_app_is_behind",
     "tv_plays_something_else",
     "tv_remote",
     "type_the_name_of_a_film_show",
@@ -463,7 +468,7 @@ const WORD_KEYS: [str; 457] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 457] = [
+const WORDS: [[str; 2]; 462] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -606,6 +611,9 @@ const WORDS: [[str; 2]; 457] = [
     ["Shows what is on now and next", "Şimdiki ve sıradaki programı gösterir"],
     ["No programme guide came from an address.", "Bir adresten yayın akışı gelmedi."],
     ["Update the app on the Mi Box to use this", "Bunun için Mi Box'taki uygulamayı güncelle"],
+    ["Move the guide's times", "Kılavuz saatini kaydır"],
+    ["{0} h", "{0} saat"],
+    ["As in the guide", "Kılavuzdaki gibi"],
     ["Guide", "Akış"],
     ["It has only {0} entries", "İçinde yalnızca {0} kayıt var"],
     ["Hide all", "Tümünü gizle"],
@@ -727,6 +735,7 @@ const WORDS: [[str; 2]; 457] = [
     ["The Mi Box did not answer. Check that both are on the same Wi-Fi, then scan the code again.", "Mi Box yanıt vermedi. İkisinin aynı Wi-Fi'da olduğuna bak, sonra kodu yeniden okut."],
     ["The Mi Box did not answer. Check that both are on the same network, then tap Add a Mac on your phone again.", "Mi Box yanıt vermedi. İkisinin aynı ağda olduğuna bak, sonra telefonunda Mac'i ekle'ye yeniden bas."],
     ["Password", "Parola"],
+    ["The provider no longer has this programme.", "Sağlayıcıda bu program artık yok."],
     ["Paste", "Yapıştır"],
     ["Paste the address from your provider", "Sağlayıcının verdiği adresi yapıştır"],
     ["Paste the link", "Bağlantıyı yapıştır"],
@@ -903,6 +912,7 @@ const WORDS: [[str; 2]; 457] = [
     ["The stream does not answer right now", "Yayın şu an yanıt vermiyor"],
     ["The box cannot play this format", "Kutu bu yayının biçimini oynatamıyor"],
     ["Waiting…", "Bekleniyor…"],
+    ["Another app is open on the TV. Open Bullet IPTV there, then try again.", "TV'de başka bir uygulama açık. TV'de Bullet IPTV'yi aç, sonra yeniden dene."],
     ["\"{0}\" is on the TV. If you play \"{1}\", it stops.", "TV'de \"{0}\" oynuyor. \"{1}\" açılırsa o durur."],
     ["TV remote", "TV kumandası"],
     ["Type the name of a film, show or channel.", "Film, dizi ya da kanal adı yaz."],

@@ -441,6 +441,12 @@ pub fn c_count_close(h: u64) { std.hot.box_drop<liste.Counting>(h) }
 /// The guide a shell is making; see core/native/guide_store.c.
 @export("liste_guide_open")
 pub fn c_guide_open(now_s: u64) -> u64 { std.hot.box_new<liste.GuideJob>(liste.GuideJob.new(now_s)) }
+@export("liste_guide_past")
+pub fn c_guide_past(h: u64, seconds: u64) {
+    let j = std.hot.box_take<liste.GuideJob>(h)
+    j.keep_past(seconds)
+    std.hot.box_put<liste.GuideJob>(h, move j)
+}
 @export("liste_guide_feed")
 pub fn c_guide_feed(h: u64, d: [u8], last: bool) -> u64 {
     let j = std.hot.box_take<liste.GuideJob>(h)

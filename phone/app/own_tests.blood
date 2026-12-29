@@ -105,7 +105,7 @@ test "the_countdown_leads_to_the_next_episode_and_can_be_cancelled" {
 
 test "the_last_episode_ends_quietly" {
     let s = episodes_here(0)
-    while s.cat.after(s.on_tv ?? 0, s.hidden) is .Some(r) { s.own_play(r, .None) }
+    while s.cat.after(s.on_tv ?? 0, s.hidden) is .Some(r) { s.own_play(Want { rec: r, from: .None }) }
     let last = s.on_tv
     let _ = given(mut s)
     heard(mut s, "{\"t\":\"closed\"}")

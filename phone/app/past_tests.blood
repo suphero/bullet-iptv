@@ -1,0 +1,84 @@
+namespace phoneapp
+
+/// A keeps two days and shows news from 15:00 and a series from 16:00 UTC on, which is now; B keeps nothing.
+fn keeps() -> State {
+    let s = ready()
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 tvg-id=\"a.tr\" catchup=\"shift\" catchup-days=\"2\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 tvg-id=\"b.tr\" group-title=\"TR\",B\nhttp://h/live/u/p/2.ts\n"), 3)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    s.orders.clear()
+    s.linked(text_event(LINK_OPEN, 0, ""))
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    m.keep_past(86400)
+    let all = ""
+    for c in ["a.tr", "b.tr"] {
+        all.push("<programme start=\"20261229150000 +0000\" stop=\"20261229160000 +0000\" channel=\"$c\"><title>Eski</title></programme><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"$c\"><title>Haber</title></programme>")
+    }
+    let _ = m.feed(std.bytes.of_str(all), true)
+    s.take_guide(m.finish())
+    s
+}
+
+const OLD: u32 = 1798556400
+
+test "past_is_on_the_day_page_of_a_channel_that_keeps_it" {
+    let s = keeps()
+    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].title == "Eski" && s.day_lines(0)[0].over && !s.day_lines(0)[1].over
+    assert s.day_lines(1).len() == 1 && s.day_lines(1)[0].title == "Haber"
+    // It opens at what is on now.
+    apply(mut s, .DayOf { rec: 0 })
+    assert s.day_from(0) == TRACK_H
+}
+
+test "past_plays_here_like_a_film" {
+    let s = keeps()
+    apply(mut s, .PlayPast { rec: 0, from: OLD })
+    assert s.nav.page() == .Watch && s.link.state.title == "Eski" && s.link.state.sub == "A" && !s.link.state.live
+    let .Some(w) = s.own_opening() else { assert false; return }
+    assert s.address_of(w, "http://h/live/u/p/1.ts|User-Agent=x") == "http://h/live/u/p/1.ts?utc=$OLD&lutc=${DAY0 / 1000}|User-Agent=x"
+    assert s.own_open(w, "x").contains("\"live\":false")
+    // Its place is not the channel's.
+    let before = s.house.places.len()
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":90000,\"dur\":3600000}"))
+    assert s.house.places.len() == before && s.air_there().is_none()
+    // The channel itself is live again.
+    apply(mut s, .Play { rec: 0 })
+    assert s.link.state.live && s.link.state.title == "A"
+}
+
+test "past_too_old_is_told_and_nothing_is_opened" {
+    let s = keeps()
+    apply(mut s, .PlayPast { rec: 0, from: OLD - 7200 })
+    assert s.nav.page() != .Watch && s.own.then.is_none()
+    apply(mut s, .PlayPast { rec: 1, from: OLD })
+    assert s.nav.page() != .Watch && s.own.then.is_none()
+}
+
+test "past_has_a_name_that_older_apps_leave_alone" {
+    let p = Past { from: 5, to: 9 }
+    let t = p.text("0:1:0:0:A")
+    assert liste.read_key(t).is_none()
+    let (q, key) = read_past(t)
+    assert q == .Some(p) && key == "0:1:0:0:A"
+    let (none, same) = read_past("0:1:0:0:A")
+    assert none.is_none() && same == "0:1:0:0:A" && read_past("past:x-9:a").0.is_none()
+}
+
+test "past_goes_to_the_box_as_one_film" {
+    let s = keeps()
+    let text = s.past_fields(Want { rec: 0, from: .None, past: .Some(Past { from: OLD, to: OLD + 3600 }) }, "http://x")
+    assert text.contains("\"index\":0") && text.contains("\"title\":\"Eski\"") && text.contains("\"live\":false") && text.contains("\"key\":\"past:$OLD-") && text.contains("\"url\":\"http://x\"")
+}
+
+test "past_hours_are_only_asked_for_when_a_channel_keeps_them" {
+    let s = keeps()
+    s.house.guide.has_url = true
+    apply(mut s, .GuideNow)
+    let t = lone("")
+    t.house.guide.has_url = true
+    apply(mut t, .GuideNow)
+    assert bodies(s) == ["past 86400\n"] && bodies(t) == [""]
+}
+
+test "a_tv_app_that_cannot_come_to_the_front_says_so" {
+    assert failure_text("behind", false, EN) == "Another app is open on the TV. Open Bullet IPTV there, then try again."
+}

@@ -9,6 +9,7 @@
 #include <zlib.h>
 
 extern uint64_t liste_guide_open(uint64_t now_s);
+extern void liste_guide_past(uint64_t h, uint64_t seconds);
 extern uint64_t liste_guide_feed(uint64_t h, const uint8_t *d, size_t len, bool last);
 extern void liste_guide_next(uint64_t h);
 extern uint64_t liste_guide_take(uint64_t h, uint8_t *out, size_t cap);
@@ -101,12 +102,13 @@ static bool replace(const char *path, const uint8_t *d, size_t len) {
     return ok;
 }
 
-enum guide_verdict guide_make(const char *const *files, size_t n, uint64_t now_s, const char *out) {
+enum guide_verdict guide_make(const char *const *files, size_t n, uint64_t now_s, uint64_t past_s, const char *out) {
     size_t cap = PIECE;
     uint8_t *room = malloc(cap), *small = malloc(SMALL_MAX);
     enum guide_verdict first = GUIDE_NOT_A_GUIDE, v = GUIDE_IO;
     if (!room || !small || blood_thread_enter() != 0) { free(room); free(small); return GUIDE_IO; }
     uint64_t job = liste_guide_open(now_s);
+    if (past_s && blood_last_trap_code() == 0) liste_guide_past(job, past_s);
     bool any = false, ok = blood_last_trap_code() == 0;
     for (size_t i = 0; ok && i < n; i++) {
         enum guide_verdict one = look(files[i], room);

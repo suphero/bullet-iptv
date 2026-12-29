@@ -1,0 +1,65 @@
+/// A programme that is over, watched again from the provider's own recording. It plays like a film: it can be moved in,
+/// has an end, and does not touch the channel's place in the lists.
+namespace phoneapp
+
+/// How much of the past the guide keeps for a list whose channels can be watched again.
+const PAST_S: u64 = 86400
+
+/// Seconds since 1970, by the guide.
+@derive(Copy, Eq)
+pub struct Past { pub from: u32, pub to: u32 }
+
+/// What the box and the other phones know it by. An app that does not know this takes it for no entry of the list.
+fn Past.text(p: Past, key: str) -> str { "past:${p.from}-${p.to}:$key" }
+
+/// The programme in such a name, and the channel's key; any other key as it is.
+fn read_past(text: str) -> (Option<Past>, str) {
+    let none: Option<Past> = .None
+    if !text.starts_with("past:") { return (none, text.clone()) }
+    let dash = text.find_from("-", 5) catch { _ => return (none, text.clone()) }
+    let end = text.find_from(":", dash) catch { _ => return (none, text.clone()) }
+    let from = std.num.parse_u64(text[5..dash]) catch { _ => return (none, text.clone()) }
+    let to = std.num.parse_u64(text[dash + 1..end]) catch { _ => return (none, text.clone()) }
+    (.Some(Past { from: from.to_u32(), to: to.to_u32() }), text[end + 1..text.len()].clone())
+}
+
+/// From when on the day of a channel is told.
+fn State.past_from(s: State, rec: u32) -> u64 {
+    let now = s.day_ms() / 1000
+    let days = s.cat.catchup_days(rec).to_u64()
+    if days == 0 { now } else { now - std.num.min<u64>(now, std.num.min<u64>(days * 86400, PAST_S)) }
+}
+
+fn State.play_past(mut s: State, rec: u32, from: u32) {
+    if rec.to_u64() >= s.cat.count() || s.wall == 0 { return }
+    for x in s.guide.rest(s.cat, rec, from.to_u64(), from.to_u64() + 1) {
+        if x.from != from { continue }
+        let w = Want { rec, from: .Some(0), past: .Some(Past { from: x.from, to: x.to }) }
+        if s.address_of(w, "x://x/x/x/x").is_empty() { break }
+        s.play_this(w)
+        return
+    }
+    s.toast("past_is_gone")
+}
+
+/// `own` is the channel's address. Empty when its server does not have the programme any more.
+fn State.address_of(s: State, w: Want, own: str) -> str {
+    let .Some(p) = w.past else { return own.clone() }
+    s.cat.catchup_address(w.rec, own, p.from.to_u64(), p.to.to_u64(), s.day_ms() / 1000, s.east) ?? ""
+}
+
+/// The programme's title and the channel's name.
+fn State.past_titles(s: State, rec: u32, p: Past) -> (str, str) {
+    let title = ""
+    for x in s.guide.rest(s.cat, rec, p.from.to_u64(), p.from.to_u64() + 1) { title = s.guide.title(x) }
+    let name = s.cat.name(rec).to_owned()
+    if title.is_empty() { (name, s.hour(p.from)) } else { (title, name) }
+}
+
+/// The fields of `play` for it: one entry, and no next.
+fn State.past_fields(s: State, w: Want, url: str) -> str {
+    let .Some(p) = w.past else { return "" }
+    let (title, sub) = s.past_titles(w.rec, p)
+    let key = p.text(liste.key_text(s.cat.key(w.rec)))
+    ",\"index\":0,\"from\":${w.from ?? 0},\"items\":[{\"key\":${std.json.encode<str>(key)},\"title\":${std.json.encode<str>(title)},\"sub\":${std.json.encode<str>(sub)},\"url\":${std.json.encode<str>(url)},\"live\":false}]"
+}

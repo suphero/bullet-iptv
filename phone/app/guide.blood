@@ -5,7 +5,8 @@ namespace phoneapp
 
 /// `what` of an `Order.List`, after the list's own. GET carries where the box is and the token.
 pub const GUIDE_GET: u32 = 8
-/// The body has the addresses that the list names, one a line; empty: the kept ones.
+/// The body has the addresses that the list names, one a line; empty: the kept ones. A line "past N" before them: what ended
+/// in the last N seconds is kept too.
 pub const GUIDE_FETCH: u32 = 9
 /// Keeps the addresses in the body, one a line; an empty body forgets them.
 pub const GUIDE_ADDRESS: u32 = 10
@@ -37,6 +38,8 @@ pub struct Guiding {
     pub why: str = ""
     /// Which of the list's addresses were fetched last; they cannot be told from it.
     pub of: u64 = 0
+    /// Hours to add to its times, for a guide whose clock is wrong: -3 to 3.
+    pub shift: i64 = 0
     /// Of the guide in use; empty without one.
     pub sha: str = ""
     pub from_box: Option<BoxGuide> = .None
@@ -77,7 +80,7 @@ priv fn box_guide(text: str) -> BoxGuide fails { std.json.Bad } {
 }
 
 /// The part of this phone's file about the guide.
-fn Guiding.text(g: Guiding) -> str { "{\"has_url\":${g.has_url},\"last\":${g.last},\"tried\":${g.tried},\"why\":${std.json.encode<str>(g.why)},\"of\":${g.of}}" }
+fn Guiding.text(g: Guiding) -> str { "{\"has_url\":${g.has_url},\"last\":${g.last},\"tried\":${g.tried},\"why\":${std.json.encode<str>(g.why)},\"of\":${g.of},\"shift\":${g.shift + 3}}" }
 
 fn Guiding.read(c: std.json.Cursor) -> Guiding fails { std.json.Bad } {
     let g = Guiding {}
@@ -86,6 +89,7 @@ fn Guiding.read(c: std.json.Cursor) -> Guiding fails { std.json.Bad } {
     g.tried = c.u64_or("tried", 0)?
     g.why = c.str_or("why", "")?
     g.of = c.u64_or("of", 0)?
+    g.shift = std.num.min<u64>(c.u64_or("shift", 3)?, 6).to_i64() - 3
     g
 }
 
@@ -125,7 +129,7 @@ fn State.renew_guide(mut s: State) {
     s.house.guide.tried = s.day_ms()
     s.house.guide.of = of
     s.house.dirty = true
-    s.list_order(GUIDE_FETCH, std.text.join(own, "\n"))
+    s.list_order(GUIDE_FETCH, "${if s.cat.has_past() { "past $PAST_S\n" } else { "" }}${std.text.join(own, "\n")}")
 }
 
 priv fn State.ask_guide(mut s: State, what: str, more: str) -> u32 {
@@ -270,6 +274,12 @@ priv fn State.guide_text(s: State) -> str {
 }
 
 fn State.guide_lines(s: State) -> Vec<Setting> {
+    let out = s.guide_sources()
+    if s.guide_there { out.push(s.shift_line()) }
+    out
+}
+
+priv fn State.guide_sources(s: State) -> Vec<Setting> {
     let g = s.house.guide.clone()
     let name = s.say("guide_address")
     let own = !s.cat.guide_urls().is_empty()
@@ -294,6 +304,19 @@ fn State.guide_lines(s: State) -> Vec<Setting> {
 fn State.take_guide(mut s: State, d: [u8]) {
     s.guide = liste.Guide.read(d) catch { liste.Stale {} => return }
     s.guide_there = true
+    s.guide.shift = s.house.guide.shift * 60
+}
+
+/// The next hour: 0, 1, 2, 3, -3, -2, -1 and 0 again. Only on this device: what is wrong is the guide it uses.
+fn State.shift_guide(mut s: State) {
+    s.house.guide.shift = if s.house.guide.shift == 3 { -3 } else { s.house.guide.shift + 1 }
+    s.guide.shift = s.house.guide.shift * 60
+    s.house.dirty = true
+}
+
+priv fn State.shift_line(s: State) -> Setting {
+    let n = s.house.guide.shift
+    item(.On, s.say("guide_shift"), if n == 0 { s.say("guide_shift_none") } else { s.say_with("guide_shift_by", ["${if n > 0 { "+" } else { "" }}$n"]) }, .GuideShift)
 }
 
 /// What a channel shows now and next; none when the guide does not know.

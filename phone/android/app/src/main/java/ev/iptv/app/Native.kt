@@ -30,7 +30,7 @@ object Native {
     @JvmStatic external fun listDiscard(dir: String)
 
     /** Makes the small guide out of [files]; [out] stays as it is without a good one. A place in [Lists.GUIDE_WHY]. */
-    @JvmStatic external fun guideMake(files: Array<String>, nowS: Long, out: String): Int
+    @JvmStatic external fun guideMake(files: Array<String>, nowS: Long, pastS: Long, out: String): Int
     /** The same for a small guide that the box made. */
     @JvmStatic external fun guideTake(file: String, out: String): Int
 

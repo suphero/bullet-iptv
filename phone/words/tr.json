@@ -443,5 +443,10 @@
   "atv.remove_channel": "Son izlenenlerden çıkar",
   "atv.failed_help": "Yeniden denemek için ortadaki düğmeye bas",
   "atv.saved": "Kayıtlı ve gizli tutuluyor",
-  "atv.remove_continue": "Devam et sırasından kaldır"
+  "atv.remove_continue": "Devam et sırasından kaldır",
+  "past_is_gone": "Sağlayıcıda bu program artık yok.",
+  "guide_shift": "Kılavuz saatini kaydır",
+  "guide_shift_none": "Kılavuzdaki gibi",
+  "guide_shift_by": "{0} saat",
+  "tv_app_is_behind": "TV'de başka bir uygulama açık. TV'de Bullet IPTV'yi aç, sonra yeniden dene."
 }

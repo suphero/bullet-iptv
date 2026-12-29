@@ -20,7 +20,7 @@ final class GuideFile {
         defer { for f in files where f.deletingLastPathComponent().path == dir.path { try? FileManager.default.removeItem(at: f) } }
         guard !files.isEmpty else { return reasons.first ?? "io" }
         let paths = files.map { strdup($0.path) }; defer { paths.forEach { free($0) } }
-        let v = paths.map { UnsafePointer($0) }.withUnsafeBufferPointer { guide_make($0.baseAddress, $0.count, UInt64(now), file.path) }
+        let v = paths.map { UnsafePointer($0) }.withUnsafeBufferPointer { guide_make($0.baseAddress, $0.count, UInt64(now), 0, file.path) }
         switch v {
         case GUIDE_OK: partly = reasons.first ?? ""; return nil
         case GUIDE_NOT_A_GUIDE: return "not_a_guide"

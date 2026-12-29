@@ -299,6 +299,7 @@ fn State.house_opened(mut s: State, body: str) {
     s.house = House.read(body[end + 1..body.len()])
     s.house.list.sha = sha.clone()
     s.house.guide.sha = guide.clone()
+    s.guide.shift = s.house.guide.shift * 60
     s.spoken()
     if s.house.away {
         s.tv_on = s.house.tv_on

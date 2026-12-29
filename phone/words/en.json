@@ -479,5 +479,10 @@
   "atv.remove_channel": "Remove from recent channels",
   "atv.failed_help": "Press the middle button to try again",
   "atv.saved": "Saved and kept hidden",
-  "atv.remove_continue": "Remove from Continue"
+  "atv.remove_continue": "Remove from Continue",
+  "past_is_gone": "The provider no longer has this programme.",
+  "guide_shift": "Move the guide's times",
+  "guide_shift_none": "As in the guide",
+  "guide_shift_by": "{0} h",
+  "tv_app_is_behind": "Another app is open on the TV. Open Bullet IPTV there, then try again."
 }

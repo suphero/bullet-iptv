@@ -291,14 +291,14 @@ test "guide_rest_of_the_day" {
     assert s.nav.page() == .Day { rec: 0 }
     let on = names(s)
     assert on.contains("19:00") && on.contains("Haber") && on.contains("20:00") && on.contains("Dizi")
-    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].1 == "Haber"
+    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].title == "Haber"
     apply(mut s, .Back)
     assert s.nav.page() == .Remote
     // Seven hours east of UTC the day ends when the second one begins.
     s.east = 420
     assert s.day_lines(0).len() == 1 && s.day_lines(1).is_empty()
     s.now += 3600000
-    assert s.day_lines(0).len() == 1 && s.day_lines(0)[0].1 == "Dizi"
+    assert s.day_lines(0).len() == 1 && s.day_lines(0)[0].title == "Dizi"
 }
 
 test "guide_rest_of_the_day_beside_the_picture" {
@@ -420,4 +420,29 @@ test "guide_day_with_texts_shows_what_is_near_and_reaches_its_end" {
     s.put(TRACKS, 100000.0)
     let end = names(s)
     assert end.contains("No39.") && end.contains("Text39.") && !end.contains("No5.")
+}
+
+test "guide_with_a_wrong_clock_is_put_right" {
+    let s = lone("")
+    s.house.guide.has_url = true
+    s.take_guide(small_guide())
+    let from = (s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }).from
+    assert shift_said(s) == "As in the guide"
+    // An hour later: nothing is on yet, and what came first is next.
+    apply(mut s, .GuideShift)
+    let a = s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }
+    assert a.title.is_empty() && a.next_from == from + 3600 && shift_said(s) == "+1 h"
+    // It is kept on this phone and goes on with the next guide.
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n${s.house.write()}"))
+    s.take_guide(small_guide())
+    assert shift_said(s) == "+1 h" && (s.on_air(0) ?? a).next_from == from + 3600
+    for _ in 0..3u64 { apply(mut s, .GuideShift) }
+    assert shift_said(s) == "-3 h"
+    for _ in 0..3u64 { apply(mut s, .GuideShift) }
+    assert (s.on_air(0) ?? a).title == "Haber"
+}
+
+fn shift_said(s: State) -> str {
+    for l in s.guide_lines() { if l.name == s.say("guide_shift") { return l.about.clone() } }
+    ""
 }

@@ -246,8 +246,14 @@ static NSString *fetch(void) {
     NSString *path = arriving();
     return download(address_get(@"list"), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO); });
 }
-/// own: the addresses that the list names; empty: the kept ones.
+/// own: the addresses that the list names; empty: the kept ones. "past N" before them: that many seconds of what is over are kept too.
 static NSString *fetch_guide(NSString *own) {
+    uint64_t past = 0;
+    if ([own hasPrefix:@"past "]) {
+        NSRange end = [own rangeOfString:@"\n"];
+        past = (uint64_t)MAX(0, [own substringFromIndex:5].longLongValue);
+        own = end.length ? [own substringFromIndex:NSMaxRange(end)] : @"";
+    }
     NSArray<NSString *> *all = [own.length ? own : address_get(@"guide") ?: @"" componentsSeparatedByString:@"\n"];
     NSMutableArray<NSString *> *files = [NSMutableArray array];
     NSString *missing = @"", *why = @"";
@@ -262,7 +268,7 @@ static NSString *fetch_guide(NSString *own) {
     if (!why.length) {
         const char *f[4];
         for (NSUInteger i = 0; i < files.count; i++) f[i] = files[i].fileSystemRepresentation;
-        why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, guide_file().fileSystemRepresentation));
+        why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, past, guide_file().fileSystemRepresentation));
         if (!why.length) { tell_guide(); why = missing.length ? [@"\n" stringByAppendingString:missing] : @""; }
     }
     for (NSString *f in files) [NSFileManager.defaultManager removeItemAtPath:f error:nil];

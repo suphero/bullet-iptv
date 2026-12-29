@@ -52,7 +52,7 @@ static bool has(const char *w) {
     return n > 32 && memmem(d, n, w, strlen(w)) != NULL;
 }
 
-static enum guide_verdict one(const char *f) { return guide_make(&f, 1, NOW, out); }
+static enum guide_verdict one(const char *f) { return guide_make(&f, 1, NOW, 0, out); }
 
 static void packed_and_plain_are_the_same(void) {
     fresh();
@@ -87,7 +87,7 @@ static void bad_files_change_nothing(void) {
     z[nz / 2] ^= 0x55; put(b, z, nz, false); CHECK(one(b) == GUIDE_CUT);
     char none[320]; snprintf(none, sizeof none, "%s/none", dir); CHECK(one(none) == GUIDE_IO);
     /* A guide of last year. */
-    const char *old = b; put(b, g, n, true); CHECK(guide_make(&old, 1, NOW + 400 * 86400ull, out) == GUIDE_NOT_A_GUIDE);
+    const char *old = b; put(b, g, n, true); CHECK(guide_make(&old, 1, NOW + 400 * 86400ull, 0, out) == GUIDE_NOT_A_GUIDE);
     CHECK(get(out, y, sizeof y) == nx && memcmp(x, y, nx) == 0);
     free(g);
 }
@@ -101,20 +101,30 @@ static void too_big(void) {
     CHECK(access(out, F_OK) != 0);
 }
 
+/* What is over is only kept when it is asked for. */
+static void yesterday(void) {
+    fresh();
+    size_t n; char *g = guide("atv.tr", 50, &n); put(a, g, n, false);
+    const char *f = a;
+    CHECK(guide_make(&f, 1, NOW + 6 * 3600, 0, out) == GUIDE_NOT_A_GUIDE);
+    CHECK(guide_make(&f, 1, NOW + 6 * 3600, 86400, out) == GUIDE_OK && has("atv.tr 7"));
+    free(g);
+}
+
 static void several(void) {
     fresh();
     size_t n, m; char *g = guide("atv.tr", 50, &n), *h = guide("trt1.tr", 50, &m);
     put(a, g, n, false); put(b, h, m, true);
     const char *both[] = {a, b};
-    CHECK(guide_make(both, 2, NOW, out) == GUIDE_OK);
+    CHECK(guide_make(both, 2, NOW, 0, out) == GUIDE_OK);
     CHECK(has("atv.tr 7") && has("trt1.tr 7"));
     put(a, g, n / 2, false);
-    CHECK(guide_make(both, 2, NOW, out) == GUIDE_OK);
+    CHECK(guide_make(both, 2, NOW, 0, out) == GUIDE_OK);
     CHECK(!has("atv.tr 7") && has("trt1.tr 7"));
     put(b, h, m / 2, false);
-    CHECK(guide_make(both, 2, NOW, out) == GUIDE_CUT);
+    CHECK(guide_make(both, 2, NOW, 0, out) == GUIDE_CUT);
     CHECK(has("trt1.tr 7"));
-    CHECK(guide_make(both, 0, NOW, out) == GUIDE_NOT_A_GUIDE);
+    CHECK(guide_make(both, 0, NOW, 0, out) == GUIDE_NOT_A_GUIDE);
     free(g); free(h);
 }
 
@@ -134,7 +144,7 @@ static void from_another_device(void) {
 }
 
 int main(void) {
-    packed_and_plain_are_the_same(); bad_files_change_nothing(); too_big(); several(); from_another_device();
+    packed_and_plain_are_the_same(); bad_files_change_nothing(); too_big(); several(); yesterday(); from_another_device();
     printf("guide failed %d\n", failed);
     return failed != 0;
 }

@@ -123,7 +123,10 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     }
 
     /** The guide's files, on any network: from the addresses that the list names, or else the kept ones. */
-    private fun fetchGuide(own: String, mine: Int): String {
+    private fun fetchGuide(body: String, mine: Int): String {
+        // "past N" before the addresses: that many seconds of what is over are kept too.
+        val past = if (body.startsWith("past ")) body.substringBefore('\n').drop(5).toLongOrNull() ?: 0 else 0
+        val own = if (body.startsWith("past ")) body.substringAfter('\n', "") else body
         val urls = own.ifEmpty { guides.get()?.let { String(it) } ?: return "io" }.split("\n")
         val net = context.getSystemService(ConnectivityManager::class.java)
         if (net.activeNetwork == null) return "no_network"
@@ -137,7 +140,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 if (why.isEmpty()) files += f else { f.delete(); if (missing.isEmpty()) missing = why }
             }
             if (files.isEmpty()) return missing
-            val why = GUIDE_WHY[Native.guideMake(files.map { it.path }.toTypedArray(), System.currentTimeMillis() / 1000, guide.path)]
+            val why = GUIDE_WHY[Native.guideMake(files.map { it.path }.toTypedArray(), System.currentTimeMillis() / 1000, past, guide.path)]
             if (why.isNotEmpty()) return why
         } finally { files.forEach { it.delete() } }
         tellGuide()
