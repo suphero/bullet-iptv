@@ -170,4 +170,51 @@ test("Blood knows what was begun and what is on the list") { let u = URL(fileURL
     same(c.ask(.goingOn), [f]); same(c.ask(.mine), [f]); same(c.card(f)!.mine, true); same(c.card(f)!.pos, 120) }
 test("a list of a hundred thousand is read in pieces") { let u = give(m3u(100_000)); let c = Core(); same(c.read(u, house: "{}"), true); same(c.ask(.count)[0], 100_000) }
 
+// The programme guide
+
+/// Two programmes, the first of which is on at `at`.
+func xmltv(_ id: String, _ at: Int64) -> String {
+    let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = TimeZone(identifier: "UTC"); f.dateFormat = "yyyyMMddHHmmss"
+    func t(_ s: Int64) -> String { f.string(from: Date(timeIntervalSince1970: TimeInterval(s))) + " +0000" }
+    return "<?xml version=\"1.0\"?><tv><channel id=\"\(id)\"><display-name>\(id)</display-name></channel>\n<programme start=\"\(t(at - 600))\" stop=\"\(t(at + 600))\" channel=\"\(id)\"><title>Haber</title></programme>\n<programme start=\"\(t(at + 600))\" stop=\"\(t(at + 1200))\" channel=\"\(id)\"><title>Dizi</title></programme></tv>\n"
+}
+func packed(_ f: URL) -> URL { let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/gzip"); p.arguments = ["-k", f.path]; try! p.run(); p.waitUntilExit(); return f.appendingPathExtension("gz") }
+let onAt: Int64 = 1_798_560_000
+let channels = "#EXTM3U url-tvg=\"http://l/own.xml\"\n#EXTINF:-1 tvg-id=\"a.tr\" tvg-name=\"A\" group-title=\"TR\",A\nhttp://h/1\n#EXTINF:-1 tvg-name=\"B\" group-title=\"TR\",B\nhttp://h/2\n#EXTINF:-1 tvg-name=\"F (2020)\" group-title=\"FILM\",F (2020)\nhttp://h/movie/u/p/3.mkv\n"
+func guideFile() -> GuideFile { GuideFile(give("").deletingLastPathComponent().appendingPathComponent("guide-\(UUID().uuidString)")) }
+/// What a core says is on, with a guide and a list.
+func shows(_ g: GuideFile, _ rec: UInt32, _ at: Int64 = onAt) -> OnAir? { let c = Core(); _ = c.read(give(channels), house: "{}"); if let f = g.current { same(c.guide(f), true) }; return c.onAir(c.text(.key, rec), at) }
+
+test("a guide is taken plain and packed, and tells what is on") { let g = guideFile(), x = give(xmltv("a.tr", onAt))
+    same(g.take([x], now: onAt), nil); let a = shows(g, 0)
+    same(a?.title, "Haber"); same(a?.from, onAt - 600); same(a?.to, onAt + 600); same(a?.next, "Dizi"); same(a?.nextFrom, onAt + 600); same(a?.over(onAt + 599), false); same(a?.over(onAt + 600), true)
+    let p = guideFile(); same(p.take([packed(x)], now: onAt), nil); same(shows(p, 0)?.title, "Haber") }
+test("nothing is on for a film, for a channel without a programme and without a guide") { let g = guideFile(); same(shows(g, 0) == nil, true); _ = g.take([give(xmltv("a.tr", onAt))], now: onAt); same(shows(g, 1) == nil, true); same(shows(g, 2) == nil, true) }
+test("a page and a cut guide leave the old one in use") { let g = guideFile(), x = xmltv("a.tr", onAt); _ = g.take([give(x)], now: onAt)
+    same(g.take([give("<html></html>")], now: onAt), "not_a_guide"); same(g.take([give(String(x.prefix(200)))], now: onAt), "cut"); same(shows(g, 0)?.title, "Haber") }
+test("a list names its own guides") { let c = Core(); _ = c.read(give(channels), house: "{}"); same(c.text(.guideUrls), "http://l/own.xml\n") }
+
+/// Downloads that only copy files.
+final class Shelf { var files: [String: URL] = [:]; var asked: [String] = []; var held: (() -> Void)?; var hold = false
+    func one(_ a: String, _ to: URL, _ done: @escaping (String?) -> Void) -> () -> Void {
+        asked.append(a); let run = { if let f = self.files[a] { try! FileManager.default.copyItem(at: f, to: to); done(nil) } else { done("not_found") } }
+        if hold { held = run; return { self.held = nil; done("stopped") } }; run(); return {} } }
+func fetching(_ g: GuideFile, _ s: Shelf) -> GuideFetch { GuideFetch(g, now: { onAt }, one: s.one, work: { $1($0()) }) }
+test("of two addresses one may fail, and it is told") { let g = guideFile(), s = Shelf(); s.files = ["b": give(xmltv("a.tr", onAt))]; var why: String?? = nil
+    _ = fetching(g, s).start("a\nb") { why = $0 }; same(why == .some(nil), true); same(s.asked, ["a", "b"]); same(g.partly, "not_found"); same(shows(g, 0)?.title, "Haber")
+    _ = fetching(g, s).start("a\nc") { why = $0 }; same(why, "not_found"); same(shows(g, 0)?.title, "Haber") }
+test("a stopped guide asks for nothing more") { let g = guideFile(), s = Shelf(); s.hold = true; var why: String?; let stop = fetching(g, s).start("a\nb") { why = $0 }; stop(); same(why, "stopped"); same(s.asked, ["a"]); same(g.current == nil, true) }
+
+func guiding(_ m: Memory = Memory(), _ v: Memory = Memory(), own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }) -> (Renewal, Net, Clock, Box) { let n = Net(), c = Clock(), b = Box()
+    return (Renewal(m, vault: v, name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: own, wait: wait, fetch: n.fetch), n, c, b) }
+test("the guide is fetched once a day, not within an hour of a failure, and not while something plays") { let (r, n, c, b) = guiding()
+    same(r.set("http://a\nhttp://b", every: 24), true); same(n.asked, ["http://a\nhttp://b"]); n.done!(nil); c.pass(24 * 3_600_000 - 1); r.beat(); same(n.asked.count, 1); c.pass(1); r.beat(); same(n.asked.count, 2)
+    n.done!("io"); r.beat(); same(n.asked.count, 2); c.pass(3_600_000); b.playing = true; r.beat(); same(n.asked.count, 2); b.playing = false; r.beat(); same(n.asked.count, 3) }
+test("addresses as they are typed") { same(GuideFile.addresses(" http://a  https://b\n"), "http://a\nhttps://b"); for bad in ["", " ", "a", "http://a b", (1...5).map { "http://\($0)" }.joined(separator: " ")] { same(GuideFile.addresses(bad), nil) } }
+test("the list's own guide goes before entered ones and is fetched when it is new") { var own = ""; let m = Memory(), v = Memory(); let (r, n, _, _) = guiding(m, v, own: { own }); _ = r.set("http://a", every: 24); n.done!(nil)
+    own = "http://l/secret"; r.beat(); same(n.asked.last, own); n.done!(nil); r.beat(); same(n.asked.count, 2); let (r2, n2, _, _) = guiding(m, v, own: { own }); r2.beat(); same(n2.asked.count, 0)
+    same(m.all.values.contains { $0.contains("secret") }, false); own = ""; _ = r.refresh(); same(n.asked.last, "http://a") }
+test("the guide waits for the list, and does not touch its address") { var busy = true; let m = Memory(), v = Memory(); let (l, _, _, _) = renewal(m, v); _ = l.set("http://list", every: 24); let (r, n, _, _) = guiding(m, v, wait: { busy })
+    same(r.hasUrl, false); _ = r.set("http://a", every: 24); same(n.asked.count, 0); busy = false; r.beat(); same(n.asked.count, 1); r.forget(); let (l2, _, _, _) = renewal(m, v); same(l2.hasUrl, true) }
+
 print("\(ran) tests, \(failed) failures"); exit(failed == 0 ? 0 : 1)

@@ -2,5 +2,5 @@ Package {
     name: "tvlist"
     version: "0.1.0"
     deps: [Dep { name: "liste" }]
-    ffi: Ffi { symbols: ["tv_*"] }
+    ffi: Ffi { symbols: ["tv_*", "liste_guide_*"] }
 }

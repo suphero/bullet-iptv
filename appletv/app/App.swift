@@ -4,7 +4,10 @@ import UIKit
 final class Home {
     static let one = Home()
     let house = House(Defaults(), now: clock), book = Book(), player = Mpv(), list: ListFile, session: Session
-    private(set) var renewal: Renewal!
+    private(set) var renewal: Renewal!, guide: Renewal!
+    let guideFile: GuideFile
+    /// The addresses that the list names itself; entered ones are not used then.
+    private(set) var ofList = ""
     private let fetch: Fetch
     private(set) var size = UserDefaults.standard.object(forKey: "size") as? Int ?? 1
     /// Pages that show the list or what is remembered.
@@ -13,23 +16,34 @@ final class Home {
 
     private init() {
         list = ListFile(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("list"), Defaults())
+        guideFile = GuideFile(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("guide"))
         session = Session(player, house, later: after)
         var arrived: (ListFile.Outcome) -> Void = { _ in }
-        fetch = Fetch(list) { arrived($0) }
-        renewal = Renewal(Defaults(), vault: Vault(), now: clock, playing: { [unowned self] in session.status.item != nil }, missing: { [unowned self] in list.current == nil }, fetch: fetch.start)
+        fetch = Fetch(list.fetched { arrived($0) })
+        renewal = Renewal(Defaults(), vault: Vault(), now: clock, playing: { [unowned self] in session.status.item != nil }, missing: { [unowned self] in list.current == nil }, wait: { [unowned self] in guide.busy }, fetch: fetch.start)
+        let guides = GuideFetch(guideFile)
+        guide = Renewal(Defaults(), vault: Vault(), name: "guide-", now: clock, playing: { [unowned self] in session.status.item != nil },
+            missing: { [unowned self] in guideFile.current == nil && guide.last > 0 && guide.why.isEmpty }, // tvOS throws files away
+            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }) { [unowned self] a, done in
+                guides.start(a) { [unowned self] why in if why == nil { showGuide() }; done(why) } }
         arrived = { [unowned self] o in if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } }
         player.news = session.heard
         house.onChange = { [unowned self] in stir() }
         book.onNews = { [unowned self] in house.arrivedNow($0) }
         book.onChange = { [unowned self] in tell($0) }
-        renewal.onChange = { [unowned self] in tell(false, settingsOnly: true) }
+        book.onGuides = { [unowned self] in ofList = GuideFile.own($0); guide.beat() }
+        renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in guide.beat() } }
+        guide.onChange = { [unowned self] in tell(false, settingsOnly: true) }
     }
-    func start() { read(); renewal.beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in renewal.beat() } }
+    func start() { showGuide(); read(); beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in beat() } }
+    /// The list goes first when both are due.
+    func beat() { renewal.beat(); guide.beat() }
+    private func showGuide() { if let f = guideFile.current { book.guide(f) } }
     func read() { book.read(list.current, house: house.json) }
 
     /// What is remembered changes often while something plays; the pages behind it hear of it once, afterwards.
     private var stirred: (() -> Void)?, late = false
-    func rested() { if late { late = false; stir() }; renewal.beat() }
+    func rested() { if late { late = false; stir() }; beat() }
     private func stir() { if session.status.item != nil { late = true; return }; stirred?(); stirred = after(150) { [self] in stirred = nil; book.house(house.json) } }
     private func tell(_ newList: Bool, settingsOnly: Bool = false) { pages.removeAll { $0.page == nil }; for p in pages { if let p = p.page, !settingsOnly || p.isSettings { p.refresh(newList) } } }
 
@@ -54,9 +68,11 @@ final class Home {
     func resize(_ s: Int) { size = s; UserDefaults.standard.set(s, forKey: "size"); player.size(s) }
 
     var top: UIViewController { var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController ?? UIViewController(); while let p = v.presentedViewController { v = p }; return v }
-    func askAddress() {
-        let a = UIAlertController(title: Said.say("list_address"), message: Said.say("atv.type_help"), preferredStyle: .alert)
-        func save(_ t: String) { if !t.isEmpty, !renewal.set(t, every: renewal.every) { say(Said.say("the_address_must_begin_with_http_or")) } }
+    func askAddress() { ask("list_address", "atv.type_help") { [self] in renewal.set($0, every: renewal.every) } }
+    func askGuide() { ask("guide_address", "guide_help") { [self] in GuideFile.addresses($0).map { guide.set($0, every: 24) } ?? false } }
+    private func ask(_ title: String, _ help: String, _ take: @escaping (String) -> Bool) {
+        let a = UIAlertController(title: Said.say(title), message: Said.say(help), preferredStyle: .alert)
+        func save(_ t: String) { if !t.isEmpty, !take(t) { say(Said.say("the_address_must_begin_with_http_or")) } }
         a.addTextField { f in
             f.placeholder = "https://"; f.keyboardType = .URL; f.textContentType = .URL; f.autocorrectionType = .no; f.autocapitalizationType = .none
             // The keyboard's own key saves as well: with a remote, the way from it to the button is long.
@@ -99,7 +115,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         w.rootViewController = Tabs(); w.makeKeyAndVisible(); Home.one.start()
     }
     func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left() }
-    func sceneWillEnterForeground(_ s: UIScene) { Home.one.renewal.beat() }
+    func sceneWillEnterForeground(_ s: UIScene) { Home.one.beat() }
 }
 
 final class Tabs: UITabBarController {

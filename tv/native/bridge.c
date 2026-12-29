@@ -10,7 +10,7 @@ enum { PIECE = 512 * 1024, HOUSE = 4 << 20, TEXT = 256 * 1024, GUIDE = 10 << 20 
 
 typedef struct {
   w2c_tvlist core;
-  u64 tv;
+  u64 tv, guide; // guide: the one that is being made, 0 without one
   u32 in, in_len, out, out_len;
   int dead;
 } Tv;
@@ -108,30 +108,31 @@ JNIEXPORT jbyteArray JNICALL J(text)(JNIEnv *env, jobject self, jlong h, jint wh
 JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()
-  w2c_tvlist_tv_guide_open(&t->core, t->tv, now_s);
+  if (t->guide) w2c_tvlist_liste_guide_close(&t->core, t->guide);
+  t->guide = w2c_tvlist_liste_guide_open(&t->core, now_s);
 }
 
 JNIEXPORT jint JNICALL J(guideFeed)(JNIEnv *env, jobject self, jlong h, jbyteArray piece, jint len, jboolean last) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD(0)
   if (put(env, t, piece, len)) return 0;
-  return (jint)w2c_tvlist_tv_guide_feed(&t->core, t->tv, t->in, len, last);
+  return (jint)w2c_tvlist_liste_guide_feed(&t->core, t->guide, t->in, len, last);
 }
 
 JNIEXPORT void JNICALL J(guideNext)(JNIEnv *env, jobject self, jlong h) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()
-  w2c_tvlist_tv_guide_next(&t->core, t->tv);
+  w2c_tvlist_liste_guide_next(&t->core, t->guide);
 }
 
 // The small guide, empty when there is nothing to show; null when it would be too big.
 JNIEXPORT jbyteArray JNICALL J(guideTake)(JNIEnv *env, jobject self, jlong h) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD(0)
-  u32 n = 1 << 20;
+  u64 n = 1 << 20;
   for (int turn = 0; turn < 2; turn++) {
     if (!room(t, &t->out, &t->out_len, n)) { fail(env, "out of memory"); return 0; }
-    n = w2c_tvlist_tv_guide_take(&t->core, t->tv, t->out, t->out_len);
+    n = w2c_tvlist_liste_guide_take(&t->core, t->guide, t->out, t->out_len);
     if (n > GUIDE) return 0;
     if (n <= t->out_len) break;
   }

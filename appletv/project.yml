@@ -9,7 +9,7 @@ targets:
   BulletTV:
     type: application
     platform: tvOS
-    sources: [core, app, Assets.xcassets, ../phone/ios/PrivacyInfo.xcprivacy, ../phone/ios/Own.m, ../phone/ios/Own.h, { path: ../phone/words, type: folder }]
+    sources: [core, app, ../core/native/guide_store.c, ../core/native/guide_store.h, Assets.xcassets, ../phone/ios/PrivacyInfo.xcprivacy, ../phone/ios/Own.m, ../phone/ios/Own.h, { path: ../phone/words, type: folder }]
     info:
       path: Info.plist
       properties:
@@ -36,7 +36,7 @@ targets:
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/core", "$(SRCROOT)/app", "$(SRCROOT)/../phone/ios", "$(SRCROOT)/../phone/native"]
         "OTHER_LDFLAGS[sdk=appletvos*]": ["$(SRCROOT)/lib/device.a"]
         "OTHER_LDFLAGS[sdk=appletvsimulator*]": ["$(SRCROOT)/lib/sim.a"]
-    dependencies: [{ package: MPVKit, product: MPVKit }]
+    dependencies: [{ package: MPVKit, product: MPVKit }, { sdk: libz.tbd }]
   Remote: # presses the remote's buttons in the simulator, for trying the app: run.sh try
     type: bundle.ui-testing
     platform: tvOS

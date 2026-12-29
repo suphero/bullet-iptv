@@ -41,13 +41,19 @@ final class Watching: UIViewController, Keys.Hands {
     override func viewDidLoad() {
         super.viewDidLoad(); view.backgroundColor = .black; view.accessibilityIdentifier = "watching"
         let p = Home.one.player.view; p.frame = view.bounds; p.autoresizingMask = [.flexibleWidth, .flexibleHeight]; view.addSubview(p); view.fill(bar)
-        session.onState = { [weak self] in self?.changed() }; session.onAct = { [weak self] in self?.bar.poke() }
+        session.onState = { [weak self] in self?.changed() }; bar.onAsk = { [weak self] in self?.air() }; session.onAct = { [weak self] in self?.bar.poke() }
         for (d, k) in [(UISwipeGestureRecognizer.Direction.up, Keys.Key.up), (.down, .down)] { let g = Swipe(k) { [weak self] in if self?.presentedViewController == nil { self?.keys.press($0, 0) } }; g.direction = d; view.addGestureRecognizer(g) }
     }
     private func changed() {
         if session.status.item == nil { if presentingViewController != nil, !isBeingDismissed { presentingViewController?.dismiss(animated: true) }; aimed = nil; Home.one.rested(); return }
-        bar.show(session, aimed)
+        if session.status.item?.key != aired { aired = session.status.item?.key; bar.air = nil; told = false; air() }
+        bar.show(session, aimed); tellAir()
     }
+    /// The channel whose programme was asked for, and whether the bar has shown it once its picture was there.
+    private var aired: String?, told = false
+    private func air() { if let i = session.status.item, i.live { Home.one.book.onAir(i.key) { [weak self] a in guard let self, i.key == aired else { return }; bar.air = a; bar.show(session, aimed); tellAir() } } }
+    /// While a channel opens the bar has other things to say, and it may be gone before the picture comes.
+    private func tellAir() { if !told, bar.air != nil, session.status.phase == .playing { told = true; bar.poke() } }
     override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); if session.status.item == nil { presentingViewController?.dismiss(animated: false) } } // it ended before it was there
 
     private static let map: [UIPress.PressType: Keys.Key] = [.select: .ok, .leftArrow: .left, .rightArrow: .right, .upArrow: .up, .downArrow: .down, .menu: .back]
@@ -92,19 +98,28 @@ private final class Swipe: UISwipeGestureRecognizer {
 
 /// Title, time and trouble along the bottom of the picture. Goes away after four seconds while all is well.
 final class InfoBar: UIView {
-    private let title = Look.label(48, .bold), sub = Look.label(30, .regular, UIColor(white: 1, alpha: 0.75)), time = Look.label(28, .medium), left = Look.label(28, .medium), word = Look.label(32, .semibold, Look.amber), track = UIView(), done = UIView(), spin = UIActivityIndicatorView(style: .large), shade = CAGradientLayer(), low = UIView()
+    private let times = Look.label(30, .regular, UIColor(white: 1, alpha: 0.75)), title = Look.label(48, .bold), sub = Look.label(30, .regular, UIColor(white: 1, alpha: 0.75)), time = Look.label(28, .medium), left = Look.label(28, .medium), word = Look.label(32, .semibold, Look.amber), track = UIView(), done = UIView(), spin = UIActivityIndicatorView(style: .large), shade = CAGradientLayer(), low = UIView()
+    /// What the channel shows; `onAsk` is told when that may have changed.
+    var air: OnAir? { didSet { asked = false } }
+    var onAsk: () -> Void = {}
+    private var asked = false
+    private static let hours: DateFormatter = { let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "HH:mm"; return f }()
+    private static func hour(_ s: Int64) -> String { hours.string(from: Date(timeIntervalSince1970: TimeInterval(s))) }
     private var width: NSLayoutConstraint!, calm: (() -> Void)?, stays = false
     override init(frame: CGRect) {
         super.init(frame: frame); isUserInteractionEnabled = false; low.alpha = 0
         shade.colors = [UIColor.clear.cgColor, UIColor(white: 0, alpha: 0.85).cgColor]; low.layer.addSublayer(shade); track.backgroundColor = UIColor(white: 1, alpha: 0.3); track.layer.cornerRadius = 4; track.clipsToBounds = true; done.backgroundColor = Look.amber
         for l in [time, left] { l.font = .monospacedDigitSystemFont(ofSize: 28, weight: .medium) }; title.accessibilityIdentifier = "title"; word.accessibilityIdentifier = "word"; time.accessibilityIdentifier = "time"
         put(low, [low.leadingAnchor.constraint(equalTo: leadingAnchor), low.trailingAnchor.constraint(equalTo: trailingAnchor), low.bottomAnchor.constraint(equalTo: bottomAnchor), low.heightAnchor.constraint(equalToConstant: 420)])
-        let s = UIStackView(arrangedSubviews: [word, title, sub]); s.axis = .vertical; s.spacing = 6
+        let row = UIStackView(arrangedSubviews: [sub, times]); row.spacing = 20; row.alignment = .firstBaseline
+        // The times stay whole however long the title is.
+        times.setContentCompressionResistancePriority(.required, for: .horizontal); sub.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let s = UIStackView(arrangedSubviews: [word, title, row]); s.axis = .vertical; s.spacing = 6; s.alignment = .leading
         low.addSubview(s); low.addSubview(track) // each is laid out by the other
         low.put(s, [s.leadingAnchor.constraint(equalTo: low.leadingAnchor, constant: 90), s.trailingAnchor.constraint(equalTo: low.trailingAnchor, constant: -90), s.bottomAnchor.constraint(equalTo: track.topAnchor, constant: -28)])
         low.put(track, [track.leadingAnchor.constraint(equalTo: s.leadingAnchor), track.trailingAnchor.constraint(equalTo: s.trailingAnchor), track.heightAnchor.constraint(equalToConstant: 8), track.bottomAnchor.constraint(equalTo: low.bottomAnchor, constant: -116)])
         width = done.widthAnchor.constraint(equalToConstant: 0); track.put(done, [done.leadingAnchor.constraint(equalTo: track.leadingAnchor), done.topAnchor.constraint(equalTo: track.topAnchor), done.bottomAnchor.constraint(equalTo: track.bottomAnchor), width])
-        low.put(time, [time.leadingAnchor.constraint(equalTo: s.leadingAnchor), time.topAnchor.constraint(equalTo: track.bottomAnchor, constant: 14)]); low.put(left, [left.trailingAnchor.constraint(equalTo: s.trailingAnchor), left.topAnchor.constraint(equalTo: time.topAnchor)])
+        low.put(time, [time.leadingAnchor.constraint(equalTo: s.leadingAnchor), time.trailingAnchor.constraint(lessThanOrEqualTo: s.trailingAnchor), time.topAnchor.constraint(equalTo: track.bottomAnchor, constant: 14)]); low.put(left, [left.trailingAnchor.constraint(equalTo: s.trailingAnchor), left.topAnchor.constraint(equalTo: time.topAnchor)])
         put(spin, [spin.centerXAnchor.constraint(equalTo: centerXAnchor), spin.centerYAnchor.constraint(equalTo: centerYAnchor)])
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -113,10 +128,17 @@ final class InfoBar: UIView {
     private static func clock(_ ms: Int) -> String { let s = max(0, ms) / 1000; return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60) }
     func show(_ x: Session, _ aim: Int?) {
         let s = x.status; guard let i = s.item else { return }
-        title.text = i.title; sub.text = i.sub; sub.isHidden = i.sub.isEmpty
+        let now = Int64(Date().timeIntervalSince1970), a = i.live ? air.flatMap { $0.over(now) ? nil : $0 } : nil, on = a.flatMap { $0.title.isEmpty ? nil : $0 }
+        if air != nil, a == nil { again() }
+        title.text = i.title; sub.text = on?.title ?? i.sub; sub.isHidden = sub.text?.isEmpty != false
+        sub.textColor = on == nil ? UIColor(white: 1, alpha: 0.75) : .white; times.text = on.map { "\(Self.hour($0.from)) – \(Self.hour($0.to))" }; times.isHidden = on == nil
         let film = !i.live && s.dur > 0, at = aim ?? (s.phase == .ended ? s.dur : s.pos)
-        track.isHidden = !film; time.isHidden = !film; left.isHidden = !film
+        track.isHidden = !film && on == nil; time.isHidden = !film && a?.next.isEmpty != false; left.isHidden = !film
         if film { time.text = Self.clock(at); left.text = "-" + Self.clock(s.dur - at); layoutIfNeeded(); width.constant = track.bounds.width * min(1, CGFloat(at) / CGFloat(s.dur)) }
+        else if let a {
+            if !a.next.isEmpty { time.text = Said.say("tv.next_at", Self.hour(a.nextFrom), a.next) }
+            if let on { layoutIfNeeded(); width.constant = track.bounds.width * min(1, max(0, CGFloat(now - on.from) / CGFloat(max(1, on.to - on.from)))) }
+        }
         word.textColor = aim == nil ? Look.amber : .white
         word.text = trouble(x)
         word.isHidden = word.text == nil
@@ -137,7 +159,8 @@ final class InfoBar: UIView {
         default: return nil
         }
     }
-    func poke() { calm?(); fade(1); calm = after(4000) { [weak self] in guard let self else { return }; calm = nil; if !stays { fade(0) } } }
+    private func again() { if !asked { asked = true; onAsk() } }
+    func poke() { if low.alpha == 0 { again() }; calm?(); fade(1); calm = after(4000) { [weak self] in guard let self else { return }; calm = nil; if !stays { fade(0) } } }
     private func fade(_ a: CGFloat) { if low.alpha != a { UIView.animate(withDuration: 0.25, delay: 0, options: .beginFromCurrentState) { self.low.alpha = a } } }
 }
 

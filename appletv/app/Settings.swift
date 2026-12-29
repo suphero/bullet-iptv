@@ -3,10 +3,9 @@ import UIKit
 struct Row { let name: String; var value = ""; var on = false; var act: () -> Void = {} }
 
 /// How the last download went, in one line.
-func lately() -> String {
-    let r = Home.one.renewal!
-    if r.busy { return Said.say("getting_the_list") }
-    switch r.why {
+func lately() -> String { let r = Home.one.renewal!; return r.busy ? Said.say("getting_the_list") : lately(r.why, r.last) }
+func lately(_ why: String, _ last: Int64) -> String {
+    switch why {
     case "": break
     case "refused": return Said.say("the_provider_refused_check_the_address")
     case "not_found": return Said.say("there_is_no_list_at_this_address")
@@ -16,8 +15,8 @@ func lately() -> String {
     case "too_big": return Said.say("the_list_is_larger_than_100_mb")
     default: return Said.say("the_download_was_cut_off_it_will")
     }
-    if r.last == 0 { return Said.say("not_refreshed_yet") }
-    let m = Int((clock() - r.last) / 60_000)
+    if last == 0 { return Said.say("not_refreshed_yet") }
+    let m = Int((clock() - last) / 60_000)
     return Said.say("refreshed", m < 2 ? Said.say("just_now") : m < 60 ? Said.count("minutes_ago", m) : m < 48 * 60 ? Said.count("hours_ago", m / 60) : Said.count("days_ago", m / 1440))
 }
 
@@ -60,6 +59,9 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             all.append(Row(name: Said.say(k), value: Said.say("shown_hidden", "\(groups[kind].count - hidden)", "\(hidden)")) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
         }
         all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
+        if !h.ofList.isEmpty { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_from_list"))) }
+        else if !h.guide.hasUrl { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }) }
+        else { all.append(Row(name: Said.say("guide_address"), value: guideLately()) { [unowned self] in go(Said.say("guide_address")) { $0.guideRows() } }) }
         all.append(Row(name: Said.say("atv.continue_cleared")) { [unowned self] in sure { h.house.offAll() } })
         all.append(Row(name: Said.say("atv.recent_cleared")) { [unowned self] in sure { h.house.unseen(nil) } })
         all.append(Row(name: Said.say("privacy"), value: "github.com/suphero/bullet-iptv/PRIVACY.md")) // the Apple TV has no browser
@@ -74,6 +76,16 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         let g = groups[kind], any = g.contains { !$0.hidden }
         func set(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
         return g.isEmpty ? [] : [Row(name: Said.say(any ? "hide_all" : "show_all")) { set(Set(g.map(\.name)), any) }] + g.map { x in Row(name: x.name, on: !x.hidden) { set([x.name], !x.hidden) } }
+    }
+    private func guideRows() -> [Row] {
+        let h = Home.one; guard h.guide.hasUrl else { return [Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }] }
+        return [Row(name: Said.say("guide_address"), value: Said.say("atv.saved")) { h.askGuide() },
+                Row(name: Said.say("refresh_now"), value: guideLately()) { _ = h.guide.refresh() },
+                Row(name: Said.say("forget_the_address")) { h.guide.forget() }]
+    }
+    private func guideLately() -> String {
+        let r = Home.one.guide!, why = r.why.isEmpty ? Home.one.guideFile.partly : r.why
+        return r.busy ? Said.say("guide_getting") : ["not_a_guide", "not_found", "too_big"].contains(why) ? Said.say("guide_not_a_guide") : lately(why, r.last)
     }
     private func listRows() -> [Row] {
         let h = Home.one, r = h.renewal!; var all: [Row] = []

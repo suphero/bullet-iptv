@@ -9,11 +9,18 @@ struct Card {
     var begun: Bool { kind != .live && pos >= 60 && dur > 0 && !done }
 }
 
+/// What a channel shows, in Unix seconds. Without a programme at the moment `title` is empty; without a next one `next` is.
+struct OnAir {
+    let title: String, from, to: Int64, next: String, nextFrom: Int64
+    /// Whether something else is on by now.
+    func over(_ now: Int64) -> Bool { now >= (to > 0 ? to : nextFrom) }
+}
+
 /// The list part written in Blood. Entries cross as their number in the list; a series is meant by one of its episodes. On one thread only.
 final class Core {
     /// Numbered as in tv/lib.blood.
-    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase }
-    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing }
+    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on }
+    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls }
     private let h: UInt64
     private var file: FileHandle?
     private var numbers = [UInt32](repeating: 0, count: 4096), bytes = [UInt8](repeating: 0, count: 4096)
@@ -40,6 +47,14 @@ final class Core {
         return !broken
     }
     func house(_ json: String) -> Bool { var j = json; return j.withUTF8 { tv_house(h, $0.baseAddress, $0.count) } && !broken }
+
+    /// False, and nothing changes, when it is no guide.
+    func guide(_ from: URL) -> Bool { guard let d = try? Data(contentsOf: from) else { return false }; return d.withUnsafeBytes { tv_guide(h, $0.bindMemory(to: UInt8.self).baseAddress, d.count) } && !broken }
+    /// What the channel with this key shows; nil when the guide does not know.
+    func onAir(_ key: String, _ now: Int64) -> OnAir? {
+        let a = ask(.on, 0, UInt32(now), key).map(Int64.init); guard a.count >= 4, a[1] > 0 || a[2] > 0 else { return nil }
+        return OnAir(title: text(.on), from: a[0], to: a[1], next: text(.next), nextFrom: a[2])
+    }
 
     func ask(_ what: Ask, _ a: UInt32 = 0, _ b: UInt32 = 0, _ text: String = "") -> [UInt32] {
         var t = text
