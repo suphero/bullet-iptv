@@ -17,7 +17,7 @@ android {
         minSdk = 28
         targetSdk = 34
         versionCode = if (store) 2000 + providers.gradleProperty("store").get().toInt() else 1
-        versionName = "1.0"
+        versionName = System.getenv("BULLET_VERSION") ?: file("../../VERSION").readText().trim()
         ndk { abiFilters += "armeabi-v7a"; if (store || providers.gradleProperty("emulator").isPresent) abiFilters += "arm64-v8a" }
         // At home the box brings the app up by itself after a power cut. An app from the store must not do that.
         manifestPlaceholders["boot"] = !store

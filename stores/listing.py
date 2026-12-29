@@ -178,14 +178,28 @@ Why the sandbox rights are needed. Outgoing connections: the list, the posters a
 
 The app does not record, save or convert streams into files. Source code: {URL}'''
 
-# What is new in the iPhone's 1.0.1
-IOS_NEWS = dict(
-    en="""• A film that arrives slowly is no longer closed with the message that its format is unknown.
-• When this device cannot show a film's picture, the app says so at once instead of staying black.
-• The picture of the previous film disappears as soon as you open another one.""",
-    tr="""• Yavaş gelen bir film artık "biçim tanınmıyor" denerek kapatılmıyor.
-• Cihaz bir filmin görüntüsünü gösteremiyorsa ekran siyah kalmıyor, uygulama bunu hemen söylüyor.
-• Başka bir film açtığında öncekinin görüntüsü hemen kayboluyor.""")
+# What is new, line by line, each with the apps it is true for: ios, mac, tvos, android (phone and tablet), tv (Android TV).
+# An app without a line has nothing new and is left out of the release. The key is the version in the file VERSION.
+NEWS = {
+    '1.1.0': [
+        ('ios mac android',
+         'Send films and channels to Samsung TVs too, with sound and subtitles to choose. No app is needed on the TV.',
+         'Film ve kanalları artık Samsung TV\'lere de gönderebilirsin; ses ve altyazıyı seçersin. TV\'ye uygulama kurmak gerekmez.'),
+        ('ios mac android',
+         'On a Chromecast, subtitles stand where the film wants them, for example at the top.',
+         'Chromecast\'te altyazılar filmin istediği yerde durur, örneğin ekranın üstünde.'),
+        ('android',
+         'On an upright screen, subtitles stay on the picture and have the right size.',
+         'Dik ekranda altyazılar görüntünün üstünde ve doğru boyutta.'),
+        ('ios android tv',
+         'A film that arrives slowly is no longer closed with the message that its format is unknown.',
+         'Yavaş gelen bir film artık "biçim tanınmıyor" denerek kapatılmıyor.'),
+    ],
+}
+
+def news(version, apps, lang):
+    """The lines for any of these apps, as the stores show them; empty: nothing new."""
+    return '\n'.join('• ' + (en if lang == 'en' else tr) for who, en, tr in NEWS.get(version, []) if set(who.split()) & set(apps))
 
 if __name__ == '__main__':
     bad = 0
@@ -197,6 +211,8 @@ if __name__ == '__main__':
         for k, most in dict(keywords=100, promo=170, text=4000).items():
             n = len(d[k]); bad += n > most
             print(l, k, n, 'of', most, '' if n <= most else 'TOO LONG')
-    for l, t in IOS_NEWS.items(): print('ios news', l, len(t), 'of 4000'); bad += len(t) > 4000
+    for v in NEWS:
+        for l in 'en', 'tr': # Google Play allows 500, and phone and TV may share one text there
+            n = len(news(v, ['android', 'tv'], l)); bad += n > 500; print('news', v, l, n, 'of', 500, '' if n <= 500 else 'TOO LONG')
     for r in REVIEW, ATV_REVIEW, MAC_REVIEW: print('review', len(r), 'of 4000'); bad += len(r) > 4000
     raise SystemExit(bad)

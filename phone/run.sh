@@ -3,20 +3,22 @@
 set -euo pipefail
 cd "$(dirname "$0")"; . ./devices.env
 APP=ev.iptv.app; SDK=$HOME/Library/Android/sdk; ADB=$SDK/platform-tools/adb
+export BULLET_VERSION=${BULLET_VERSION:-$(cat ../VERSION)} # the version every app carries
 export ANDROID_NDK_HOME=$SDK/ndk/28.2.13676358
 LIST=${LIST:-$(ls ../*.m3u | head -1)}
 what=$1 on=$2
 case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos; APP=com.bulletiptv.app;; sim) D=$SIM; T=sim; SDKN=iphonesimulator; APP=com.bulletiptv.app;; esac
 MAC=macos/DerivedData/Build/Products/Release/BulletIPTV.app
 [ $on != macstore ] || MAC=macos/DerivedData-try/Build/Products/Release/BulletIPTV.app
-[ $what = build ] && python3 -I ../tools/words.py
+[ $what = build ] || [ $what = bundle ] && python3 -I ../tools/words.py
 case $what:$on in
-build:android|build:emu)
+build:android|build:emu|bundle:android)
     cp native/pictures.c native/shell.h ../core/native/list_store.[ch] droid/android/
     mkdir -p android/app/src/main/jniLibs/arm64-v8a
     android/ffmpeg.sh "$([ -d android/ffmpeg/lib ] && echo cast)" >/dev/null # the server that feeds a Chromecast
     blood build phonedroid --emit cdylib --target android-arm64 -o android/app/src/main/jniLibs/arm64-v8a/libapp.so
-    (cd android && ./gradlew -q assembleRelease ${MEASURE:+-Pmeasure=true});;
+    if [ $what = bundle ]; then . ./store.env; (cd android && ./gradlew -q bundleRelease -Pstore="${BUILD:?}") # for Google Play
+    else (cd android && ./gradlew -q assembleRelease ${MEASURE:+-Pmeasure=true}); fi;;
 build:ios|build:sim)
     triple=ios-arm64; dest="generic/platform=iOS"
     [ $on = sim ] && triple=ios-sim-arm64 && dest="generic/platform=iOS Simulator"

@@ -37,7 +37,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: Bullet IPTV
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "${BULLET_VERSION}"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false # only the TLS of the system and of the video library
         CFBundleDevelopmentRegion: en

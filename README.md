@@ -56,7 +56,7 @@ The files below contain device and account information, so they are not committe
 |---|---|
 | `phone/devices.env` | `PHONE`, `TABLET`, `SIM`, `EMU`, `BOX`: device identifiers |
 | `box/box.env` | `BOX`: the box's network address and port |
-| `phone/store.env` | `ASC_KEY`, `ASC_KID`, `ASC_ISS`: an App Store Connect key, its id and its issuer; only for `BUILD=2 phone/run.sh upload ios`, `BUILD=2 phone/run.sh upload mac` and `BUILD=2 appletv/run.sh upload`, which send the apps to App Store Connect. The Mac's also needs a Mac Installer Distribution certificate; `phone/run.sh build macstore` makes the same sandboxed app for trying |
+| `phone/store.env` | Keys for the stores; only for [releases](docs/releasing.md) |
 | `phone/ios/local.xcconfig` | `DEVELOPMENT_TEAM`: Apple developer team |
 
 ```sh
@@ -69,6 +69,10 @@ phone/run.sh build mac      && phone/run.sh install mac
 For the simulator write `sim` instead of `ios`, and for the emulator write `emu` instead of `android`.
 
 The Apple TV app has only been tried in the simulator: `appletv/run.sh build && SIM=<id> appletv/run.sh install`. `appletv/run.sh try "down,right,ok,3,pic film"` presses the remote's buttons and takes pictures.
+
+## Releases
+
+`./release.sh check` tests every app and builds every store package without sending anything. `./release.sh 1.2.3` makes a release for all stores and asks before anything goes to review. See [docs/releasing.md](docs/releasing.md).
 
 ## Languages
 
@@ -85,6 +89,8 @@ blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files
 (cd box && ./utest.sh)            # Mi Box app
 appletv/test.sh                   # rules of the Apple TV app
+phone/native/test.sh              # the server that feeds a TV
+python3 stores/release_test.py    # the release command, against made-up stores
 ```
 
 ## Privacy

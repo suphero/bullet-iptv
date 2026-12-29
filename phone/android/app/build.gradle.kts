@@ -16,7 +16,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = if (store) 1000 + providers.gradleProperty("store").get().toInt() else 1
-        versionName = "1.0"
+        versionName = System.getenv("BULLET_VERSION") ?: file("../../../VERSION").readText().trim()
         // Words for measuring in the start intent are heard only in a build made with -Pmeasure=true.
         buildConfigField("boolean", "MEASURE", (findProperty("measure") ?: "false").toString())
         ndk { abiFilters += "arm64-v8a" }

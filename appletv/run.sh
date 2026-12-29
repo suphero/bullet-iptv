@@ -1,7 +1,7 @@
 #!/bin/bash
 # build | install | try "KEYS" [OUT]   for the Apple TV simulator (SIM=its id); upload   sends the app to TestFlight (BUILD=n)
 set -euo pipefail
-cd "$(dirname "$0")"; mkdir -p lib build
+cd "$(dirname "$0")"; mkdir -p lib build; export BULLET_VERSION=${BULLET_VERSION:-$(cat ../VERSION)}
 lib() { [ -f "lib/$1.a" ] && [ -z "$(find ../tv ../core -maxdepth 1 -name '*.blood' -newer "lib/$1.a")" ] || (cd .. && blood build tvlist --emit staticlib --target "$2" -o "appletv/lib/$1.a" >/dev/null); }
 X="xcodebuild -quiet -project BulletTV.xcodeproj -clonedSourcePackagesDirPath ../phone/ios/vendor/packages -scheme BulletTV"
 [ "$1" = build ] && (cd .. && python3 -I tools/words.py)
