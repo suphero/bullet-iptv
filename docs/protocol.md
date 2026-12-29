@@ -58,7 +58,8 @@ Sent to all phones once on connecting, right after `paired` or `welcome`, on eve
 
 - A phone that chose something before it had heard the first `state` waits for it. When another film or channel is on, it shows that one and asks the person before it sends `play`.
 - `phase`: `idle`, `opening`, `playing`, `paused`, `waiting` (waiting for data; if there is a `why`, it is reconnecting), `ended`, `failed`.
-- `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`.
+- `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`, `behind` (from Android 10 on: another app is in front and this one may not come over it; nothing was opened).
+- The `key` of a programme that is over and watched again is `past:FROM-TO:KEY`: its times in Unix seconds and the channel's key. To the box it is an entry like a film; whoever does not know the form takes it for no entry of the list.
 - `next` and `countdown` are sent only when they exist. The stream address is never included.
 
 ## List

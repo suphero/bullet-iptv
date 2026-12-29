@@ -12,7 +12,7 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 |---|---|
 | B1, B6, B7, B14 | Fixed on the box. One ladder of tries (`Tries` in `play/Retry.kt`, `play/Patience.kt`), at most 10 in ten minutes, for films too |
 | B2 | Fixed everywhere: the name at once, the stream 500 ms after the last press. The phones have a new order for the shells, `.Later` (20) |
-| B3 | Fixed on the phones: a stopped download waits the usual hour, and none begins while a stream still closes |
+| B3 | Fixed everywhere: a stopped download waits the usual hour, and none begins while a stream still closes |
 | B4 | Fixed as far as can be known without asking the box: while the TV was playing when last heard, a scheduled download may be a day late |
 | B5 | Fixed: one rule in `phone/native/source.c`; a refusal ends it at once; `cast.blood` waits a second before it opens anew |
 | B8 | Checked on the one real list there is: its pictures come from other hosts than its streams. No change. With a provider that serves both from one host, scrolling is still a burst there |
@@ -24,6 +24,7 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 | B17 | Fixed: the number comes from the second tag of the same season; what stands between the two stays the name |
 | B18 to B22, B24, B25 | Fixed. In B22 the entry is dropped both ways |
 | B23 | Fixed: a file of nothing but addresses is a list, in every app |
+| B15 | From Android 10 on, `play` is refused before any connection while another app is in front, and the phone says what to do. The Mi Box is as before |
 | `targetSdk` | Stays 34: that is what Google Play asks of TV apps (its help page, read on 2026-12-30), and from 35 on the playback service may not be started after boot. Read it again before a release |
 | `Watching.swift:35` | Could not be made to happen in the simulator; no change |
 | The rest of P3 | Fixed |
@@ -33,8 +34,14 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 | Item | State |
 |---|---|
 | F1 | Sign in with a server, a user name and a password, in every app. It makes the addresses of `get.php` and `xmltv.php`: one request for the whole list, where the JSON interface needs one for every series. Panels without `get.php` are not covered; the subscription's expiry is not asked for |
+| F2 | A guide by time for a group of channels in every app. On the phones the rows scroll and the hours are moved with buttons; on the TVs the arrows go from programme to programme. Only rows in sight ask the core |
+| F3 | The sub-title and the description are kept in short (300 bytes) for programmes of the first 24 hours; they go before any hour does when the small guide is too large. `category`, `icon` and `episode-num` are not read |
+| F4 | `core/catchup.blood`: `default`, `append`, `shift`, `flussonic`, `xc`, from `catchup*`, `tvg-rec` and `timeshift`. On the phones what is over plays from the day's page (`phone/app/past.blood`). **Never tried against a real server**: the list at hand has no such channel. `xc` and `{Y}`…`{S}` need the server's own time; the device's is taken for it. `catchup-correction` is not read |
+| F6 | A PIN of four digits on every device by itself, for hidden groups. Known and left: a paired phone without a PIN can show a group again for the whole household; four digits can be tried out by whoever has the stored hash; a forgotten PIN needs the app's data to be cleared |
+| F7 | **Not begun, the owner decides how:** one list at a time or merged, and whether favourites are shared. It changes how every app keeps its address and what the box tells the phones |
+| F9 | Sleep timer: done on the phones; with the Mi Box only from Android, because an iPhone sleeps meanwhile (the box would have to count itself). The mark for watched episodes was there already. Not begun: backup, a guide channel chosen by hand, expiry, order of episodes, buffer and decoder settings, subtitle files, delay and look, picture in picture, "Play next" and Top Shelf |
 | F5 | Done: `User-Agent`, `Referer`, `Origin`, `Cookie`, `Authorization` from `\|...`, `#EXTHTTP` and `#EXTVLCOPT` reach every player, a Chromecast and a DLNA TV. `#KODIPROP` is not read |
-| F8 | Read from the list: `tvg-chno`, `tvg-shift`, `#EXTGRP`, `tvg-url`; the phones take a list packed with gzip. Groups like `A;B` stay one group |
+| F8 | Read from the list: `tvg-chno`, `tvg-shift`, `#EXTGRP`, `tvg-url`; a list may be packed with gzip. Search by number, digit keys on the box, and a setting on the phones that moves the guide's times by up to three hours. Groups like `A;B` stay one group |
 
 ### Part 3: complexity
 
@@ -44,7 +51,12 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 | C2 | Done for judging a list. The guide's file and the times of renewal are still kept by each TV app |
 | C6 | Done: `phone/native/tries.c` for iPhone, Mac and Apple TV. A stream that never showed a picture gets no second call there; the box makes one |
 | C8 | Looked at and left: what the two shells share is about 45 straight lines each. In C it would need JSON and calls back through JNI, and be longer |
+| C9 | The unused text is gone. Used by nothing and still there: `stores/foreground-service.mp4` and the tools named below; some are run by hand |
 | C3, C4, C5, C7 | The owner decides; not begun |
+
+### To be tried on a device
+
+A film that goes on from its buffer while the line comes back (box); the lock screen of an iPhone; quick channel changes; STOP and a new fetch on Android; whether a cast channel ends too early when the provider answers 403 for a moment after a cut; losing the network in mid-film on an iPhone; the box's guide, PIN and digit keys, and how smooth the guide is there; signing in with a real account; headers with a provider that wants them.
 
 This file is written for whoever does the work next, person or model. Each item says where, what is wrong, how it shows, and what a fix could look like. Line numbers are those of commit `84db3b0`; find the code by the function name if they have moved.
 
