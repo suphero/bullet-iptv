@@ -36,6 +36,8 @@ pub struct Builder {
     pub guide_recs: Vec<u32>
     pub guide_names: Vec<str>
     extras: Vec<Extra>
+    // What the list's first line says about the past of all channels.
+    past: Catchup
     // Entries so far; only_count keeps nothing else of them.
     n: u64
     only_count: bool
@@ -55,7 +57,7 @@ pub fn Builder.new() -> Builder {
     Builder {
         recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
         skipped: 0, open_end: false, odd_end: false, guides: [], guide_recs: [], guide_names: [],
-        extras: [], n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
+        extras: [], past: Catchup.none(), n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
     }
 }
 
@@ -122,10 +124,11 @@ fn closing(d: [u8], from: u64, end: u64) -> u64 {
 }
 
 @derive(Copy)
-struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece, guide: Piece, number: Piece, shift: Piece }
+struct Info { name: Piece, spare: Piece, group: Piece, logo: Piece, guide: Piece, number: Piece, shift: Piece, past: Piece, days: Piece, source: Piece }
 
 fn info(d: [u8], from: u64, end: u64) -> Info {
-    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none(), guide: Piece.none(), number: Piece.none(), shift: Piece.none() }
+    let r = Info { name: Piece { from: end, to: end }, spare: Piece.none(), group: Piece.none(), logo: Piece.none(), guide: Piece.none(), number: Piece.none(), shift: Piece.none(),
+        past: Piece.none(), days: Piece.none(), source: Piece.none() }
     let i = from
     while i < end {
         if d[i] == ',' {
@@ -146,6 +149,9 @@ fn info(d: [u8], from: u64, end: u64) -> Info {
         else if d[i..k] == b"tvg-id" { r.guide = v }
         else if d[i..k] == b"tvg-chno" { r.number = v }
         else if d[i..k] == b"tvg-shift" { r.shift = v }
+        else if d[i..k] == b"catchup" || d[i..k] == b"catchup-type" { r.past = v }
+        else if d[i..k] == b"catchup-source" { r.source = v }
+        else if d[i..k] == b"catchup-days" || d[i..k] == b"tvg-rec" || d[i..k] == b"timeshift" { r.days = v }
         i = close + 1
     }
     r
@@ -272,8 +278,9 @@ fn add(mut b: Builder, d: [u8], ext: Piece, more: More, line: Piece) {
         number: if kind == .Live { channel_number(d[x.number.from..x.number.to]) } else { 0 },
         shift: if kind == .Live { minutes(d[x.shift.from..x.shift.to]) } else { 0 },
         headers: headers_of(d, url, line, more),
+        past: if kind == .Live { catchup_of(d, x, b.past) } else { Catchup.none() },
     }
-    if extra.number > 0 || extra.shift != 0 || !extra.headers.is_empty() { b.extras.push(move extra) }
+    if extra.number > 0 || extra.shift != 0 || extra.past.kind > 0 || !extra.headers.is_empty() { b.extras.push(move extra) }
     b.recs.push(Rec {
         kind: kind, id: id, group: group,
         name_at: name_at.to_u32(), name_len: name.len().to_u32(),
@@ -343,7 +350,10 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         if line.from == line.to { continue }
         b.last_hash = d[line.from] == '#'
         if b.last_hash {
-            if starts(d, line.from, line.to, b"#EXTM3U") { guides_of(mut b, d[line.from..line.to]) }
+            if starts(d, line.from, line.to, b"#EXTM3U") {
+                guides_of(mut b, d[line.from..line.to])
+                b.past = catchup_of(d, info(d, line.from, line.to), Catchup.none())
+            }
             if !starts(d, line.from, line.to, b"#EXTINF") {
                 if pending { more.take(d, line) }
                 continue

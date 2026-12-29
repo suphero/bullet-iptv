@@ -2,7 +2,7 @@ namespace liste
 
 /// What few entries have. number 0: none. shift is in minutes. headers are "Name=value&Name=value" for the player that opens
 /// the stream, their values escaped as in an address.
-pub struct Extra { rec: u32, number: u32, shift: i64, headers: str }
+pub struct Extra { rec: u32, number: u32, shift: i64, headers: str, past: Catchup }
 
 const MOST_SHIFT: i64 = 1440
 
