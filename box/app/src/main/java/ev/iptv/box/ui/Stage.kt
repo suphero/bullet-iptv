@@ -20,6 +20,7 @@ import ev.iptv.box.Said
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Book
 import ev.iptv.box.list.Card
+import ev.iptv.box.list.Core
 import ev.iptv.box.list.FILM
 import ev.iptv.box.list.LIVE
 import ev.iptv.box.list.SHOW
@@ -418,7 +419,11 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
     /** One film, or one series with its seasons and episodes. */
     private inner class Detail(private val rec: Int) : Page() {
         private var next = rec; private var going = false
-        private var seasons = IntArray(0); private var season = 0; private var episodes = IntArray(0); private var first = 0
+        private var seasons = IntArray(0); private var season = 0; private var episodes = IntArray(0)
+        /** The episodes have pictures of their own. */
+        private var stills = false
+        /** The next picture shows the list where it belongs, without sliding there. */
+        private var jump = true
         private var group = ""; private var newest = false
         /** 0 the buttons, 1 the seasons, 2 the episodes. */
         private var zone = 0; private var button = 0; private var episode = 0
@@ -428,16 +433,21 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             val was = seasons.getOrNull(season)
             book.ask({ k ->
                 val n = k.ask(Ask.NEXT_UP, rec).firstOrNull() ?: rec; val s = k.ask(Ask.SEASONS, rec); val g = Card.of(k, rec)?.let { k.text(Text.GROUP, it.group) } ?: ""
-                val of = Card.of(k, n)?.season ?: 0; val open = was ?: of
-                Found(n, s, maxOf(0, s.indexOf(open)), k.ask(Ask.EPISODES, rec, open), k.ask(Ask.CONTINUE).contains(n), g, k.ask(Ask.NEWEST).firstOrNull() == 1)
+                val of = Card.of(k, n)?.season ?: 0; val open = was ?: of; val e = k.ask(Ask.EPISODES, rec, open)
+                Found(n, s, maxOf(0, s.indexOf(open)), e, stills(k, e), k.ask(Ask.CONTINUE).contains(n), g, k.ask(Ask.NEWEST).firstOrNull() == 1)
             }) { f ->
                 val begun = was == null || newest != f.newest
-                next = f.next; seasons = f.seasons; season = f.season; episodes = f.episodes; going = f.going; group = f.group; newest = f.newest
-                if (begun) { episode = maxOf(0, episodes.indexOf(next)); first = 0 }
+                next = f.next; seasons = f.seasons; season = f.season; episodes = f.episodes; stills = f.stills; going = f.going; group = f.group; newest = f.newest
+                if (begun) { episode = maxOf(0, episodes.indexOf(next)); jump = true }
                 button = button.coerceAtMost(buttons().size - 1); invalidate()
             }
         }
-        private fun fill() { val s = seasons[season]; book.ask({ it.ask(Ask.EPISODES, rec, s) }) { if (seasons.getOrNull(season) == s) { episodes = it; episode = 0; first = 0; invalidate() } } }
+        private fun fill() {
+            val s = seasons[season]
+            book.ask({ k -> k.ask(Ask.EPISODES, rec, s).let { it to stills(k, it) } }) { (e, own) -> if (seasons.getOrNull(season) == s) { episodes = e; stills = own; episode = 0; jump = true; invalidate() } }
+        }
+        /** Many lists give every episode the poster of the series: the same picture again and again says nothing. */
+        private fun stills(k: Core, e: IntArray) = (if (e.size > 1) e.take(12) else e.toList() + rec).mapNotNull { Card.of(k, it)?.let { c -> book.address(c.logoAt, c.logoLen) } }.toSet().size > 1
 
         private fun buttons(): List<Pair<String, () -> Unit>> {
             val t = book.tile(next)?.card ?: return listOf(Said.say("play") to { hands.play(next, false) }); val out = ArrayList<Pair<String, () -> Unit>>()
@@ -507,14 +517,35 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
                 }
                 c.restore(); top += 84
             }
-            val fit = ((HIGH - top - 20) / 70).toInt(); first = Menu.top(first, episode, episodes.size, fit)
-            for (n in 0 until minOf(fit, episodes.size)) {
-                val i = first + n; val e = book.tile(episodes[i])?.card ?: continue; val yy = top + n * 70; val here = on && zone == 2 && i == episode
-                if (here) { fill.color = WHITE; c.drawRoundRect(x - 24, yy, WIDE - SIDE + 24, yy + 62, 14f, 14f, fill) }
-                val note = if (e.done) Said.say("watched") else if (e.pos >= 60 && e.dur > 0) Said.count("minutes_left", (e.dur - e.pos + 59) / 60) else ""
-                size(24f, if (here) GROUND else MUTED); val nw = text.measureText(note); c.drawText(note, WIDE - SIDE - nw, yy + 40, text)
-                size(30f, if (here) GROUND else if (e.done) MUTED else WHITE); say(c, e.episode, x, yy + 42, wide - nw - 40)
+            if (episodes.isEmpty()) return
+            val to = scroll(episode * LINE, episode * LINE + LINE, episodes.size * LINE + 20, HIGH - top); y = if (jump) to else slide(y, to); jump = false
+            c.save(); c.clipRect(0f, top, WIDE, HIGH)
+            for (i in maxOf(0, (y / LINE).toInt())..minOf(episodes.size - 1, ((y + HIGH - top) / LINE).toInt())) line(c, i, x, top + i * LINE - y, on && zone == 2 && i == episode)
+            c.restore()
+        }
+        /** An episode: its picture or its number, its name, and how far it was watched. One that was watched to the end steps back. */
+        private fun line(c: Canvas, i: Int, x: Float, y: Float, here: Boolean) {
+            val t = book.tile(episodes[i]) ?: return; val e = t.card; val begun = e.pos >= 60 && e.dur > 0 && !e.done
+            if (here) { fill.color = WHITE; c.drawRoundRect(x - 12, y, WIDE - SIDE + 24, y + LINE - 8, 14f, 14f, fill) }
+            dst.set(x, y + 12, x + 185, y + 116)
+            val b = if (stills) t.logo?.let { pictures.get(it, (185 * u).toInt()) } else null
+            if (b != null) picture(c, b, false) else {
+                fill.color = CARD; c.drawRect(dst, fill)
+                if (e.number >= 0) { size(52f, if (e.done) MUTED else WHITE, true); val s = "${e.number}"; c.drawText(s, dst.centerX() - text.measureText(s) / 2, dst.centerY() + 18, text) }
             }
+            if (e.done) {
+                fill.color = 0x99000000.toInt(); c.drawRect(dst, fill)
+                val cx = dst.right - 24; val cy = dst.bottom - 24; fill.color = AMBER; c.drawCircle(cx, cy, 16f, fill)
+                line.color = GROUND; line.strokeWidth = 4f; c.drawLine(cx - 8, cy, cx - 2, cy + 6, line); c.drawLine(cx - 2, cy + 6, cx + 8, cy - 6, line); line.color = WHITE
+            }
+            if (begun) {
+                fill.color = 0x99000000.toInt(); c.drawRect(dst.left, dst.bottom - 8, dst.right, dst.bottom, fill)
+                fill.color = AMBER; c.drawRect(dst.left, dst.bottom - 8, dst.left + dst.width() * (e.pos.toFloat() / e.dur).coerceAtMost(1f), dst.bottom, fill)
+            }
+            val note = if (e.done) Said.say("watched") else if (begun) Said.count("minutes_left", (e.dur - e.pos + 59) / 60) else ""
+            val tx = dst.right + 30; val w = WIDE - SIDE - tx
+            size(32f, if (here) GROUND else if (e.done) MUTED else WHITE, !e.done); say(c, e.episode, tx, y + if (note.isEmpty()) 75 else 56, w)
+            if (note.isNotEmpty()) { size(25f, if (here) GROUND else MUTED); say(c, note, tx, y + 96, w) }
         }
         init { refresh(false) }
     }
@@ -656,10 +687,12 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             }
         }
     }
-    private class Found(val next: Int, val seasons: IntArray, val season: Int, val episodes: IntArray, val going: Boolean, val group: String, val newest: Boolean)
+    private class Found(val next: Int, val seasons: IntArray, val season: Int, val episodes: IntArray, val stills: Boolean, val going: Boolean, val group: String, val newest: Boolean)
 
     companion object {
         const val WIDE = 1920f; const val HIGH = 1080f; const val SIDE = 96f; const val TOP = 140f; const val LEFT = 560f; const val GAP = 28f
+        /** An episode in the list of its series. */
+        const val LINE = 136f
         // The guide: where the names end and the time begins and ends, the first row, and a second of time.
         const val NAMES = 450f; const val EDGE = WIDE - SIDE + 24; const val ROWS = 290f; const val ROW = 82f; const val PX = (EDGE - NAMES) / Hours.SPAN
         const val DIM = 0xFF15272F.toInt(); const val LIT = 0xFF2B4957.toInt()

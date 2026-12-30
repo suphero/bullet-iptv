@@ -33,7 +33,7 @@ class Pictures(context: Context, private val arrived: () -> Unit) {
         lost[url]?.let { if (SystemClock.uptimeMillis() - it < 60_000) return null }
         synchronized(lock) {
             if (url in busy) return null
-            wishes.remove(url); wishes[url] = w
+            wishes[url] = maxOf(w, wishes.remove(url) ?: 0) // the first episode's picture is often the large one of its series too
             if (wishes.size > 60) wishes.remove(wishes.keys.first())
             lock.notify()
         }
