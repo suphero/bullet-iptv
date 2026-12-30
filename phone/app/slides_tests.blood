@@ -55,6 +55,16 @@ test "pictures_follow_one_another_and_begin_again" {
     assert slid_has(slid_tick(mut c, 17000), "slide 3 1\n0\n9\nFilm 0\n")
 }
 
+test "a_new_round_has_the_same_pictures_in_another_order" {
+    let c = sliding(20)
+    let rounds: Vec<Vec<str>> = [[], []]
+    for i in 0..40u64 { for o in slid_tick(mut c, 1000 + i * SLIDE_MS) { if o.starts_with("slide") { rounds[i / 20].push(o[o.find("Film") ?? 0..].clone()) } } }
+    assert rounds[0].len() == 20 && rounds[0] != rounds[1] && rounds[0][19] != rounds[1][0]
+    rounds[0].sort()
+    rounds[1].sort()
+    assert rounds[0] == rounds[1]
+}
+
 test "a_picture_that_comes_late_is_not_shown" {
     let c = sliding(2)
     let _ = slid_tick(mut c, 1000)
@@ -126,10 +136,11 @@ priv fn slide_orders(mut s: State) -> Vec<str> { slid_out(std.mem.take(mut s.ord
 priv fn slide_names(s: State) -> Vec<str> {
     let out: Vec<str> = []
     for p in s.slides() { out.push(p.title.clone()) }
+    out.sort()
     out
 }
 
-test "the_films_of_the_home_page_are_shown_one_row_after_the_other" {
+test "films_of_the_list_are_shown" {
     let s = slide_app()
     s.begun.seen.insert(3, liste.Seen { pos: 300000, dur: 600000, at: 5, done: false })
     s.recent_ = [7]
@@ -138,7 +149,7 @@ test "the_films_of_the_home_page_are_shown_one_row_after_the_other" {
     assert slide_names(s) == ["Film 0", "Film 1", "Film 2", "Film 3", "Film 4", "Film 5"]
 }
 
-test "rows_take_turns_and_no_film_comes_twice" {
+test "no_film_comes_twice" {
     let s = slide_app()
     let t = "#EXTM3U\n"
     for g in 0..2u64 { for i in 0..3u64 { t.push("#EXTINF:-1 tvg-logo=\"http://p/$g$i.jpg\" group-title=\"TR $g\",F$g$i\nhttp://h/movie/u/p/$g$i.mkv\n") } }
@@ -146,7 +157,22 @@ test "rows_take_turns_and_no_film_comes_twice" {
     s.arrived_ = [4]
     s.fill()
     slide_up(mut s)
-    assert slide_names(s) == ["F11", "F00", "F10", "F01", "F02", "F12"]
+    assert slide_names(s) == ["F00", "F01", "F02", "F10", "F11", "F12"]
+}
+
+test "each_time_the_order_is_another_one" {
+    let s = slide_app()
+    let t = "#EXTM3U\n"
+    for g in 0..4u64 { for i in 0..50u64 { t.push("#EXTINF:-1 tvg-logo=\"http://p/$g-$i.jpg\" group-title=\"TR $g\",F$g-$i\nhttp://h/movie/u/p/${1000 + g * 100 + i}.mkv\n") } }
+    let _ = s.attach(list(t), 2)
+    s.fill()
+    slide_up(mut s)
+    let a = s.slides()
+    s.now += 1000
+    let b = s.slides()
+    let same: u64 = 0
+    for i in 0..a.len() { if a[i].at == b[i].at { same += 1 } }
+    assert a.len() == 60 && b.len() == 60 && same < 10
 }
 
 test "adult_films_never_come_even_when_their_group_is_shown" {
@@ -166,7 +192,7 @@ test "the_chosen_chromecast_shows_a_picture_and_loads_it" {
     let _ = slide_orders(mut s)
     s.linked(text_event(LINK_TICK, 0, ""))
     let o = slide_orders(mut s)
-    assert slid_has(o, "slide 1 1\n") && slid_has(o, "\nFilm 0\n")
+    assert slid_has(o, "slide 1 1\n") && slid_has(o, "\nFilm ")
     s.linked(text_event(LINK_SERVE, 1, "slide\nhttp://h/s1.jpg"))
     assert slid_has(slide_orders(mut s), "http://h/s1.jpg")
 }

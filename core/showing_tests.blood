@@ -1,0 +1,38 @@
+namespace liste
+
+/// `groups` groups of `each` films; the films are numbered through.
+priv fn showing_list(groups: u64, each: u64) -> Catalog {
+    let src = "#EXTM3U\n"
+    for g in 0..groups { for i in 0..each { src.push("#EXTINF:-1 tvg-logo=\"http://p/$g-$i.jpg\" group-title=\"G$g\",F$g-$i\nhttp://h/movie/u/p/${1 + g * each + i}.mkv\n") } }
+    let b = Builder.new()
+    let _ = feed(mut b, src, true)
+    finish(move b)
+}
+
+test "films_come_from_everywhere_in_the_list" {
+    let c = showing_list(100, 50)
+    let out = c.showing(Hidden.nothing(), [], 60, 7)
+    let groups: Set<u32> = Set.new()
+    let deep: u64 = 0
+    for r in out {
+        let _ = groups.insert(c.rec(r).group)
+        if r % 50 >= 30 { deep += 1 }
+    }
+    // Sixty groups, one film of each; and not only the first ones of a group.
+    assert out.len() == 60 && groups.len() == 60 && deep > 5
+}
+
+test "another_seed_shows_other_films" {
+    let c = showing_list(100, 50)
+    let a = c.showing(Hidden.nothing(), [], 60, 1)
+    assert a == c.showing(Hidden.nothing(), [], 60, 1)
+    let b = c.showing(Hidden.nothing(), [], 60, 2)
+    assert a.filter { r => b.contains(r) }.len() < 20
+}
+
+test "a_short_list_is_shown_whole_and_no_film_twice" {
+    let c = showing_list(2, 3)
+    let out = c.showing(Hidden.nothing(), [4, 0], 60, 3)
+    out.sort()
+    assert out == [0, 1, 2, 3, 4, 5]
+}
