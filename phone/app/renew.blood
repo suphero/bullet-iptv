@@ -29,6 +29,8 @@ pub struct BoxList {
     pub why: str
     pub busy: bool
     pub asks: Option<u64>
+    /// Only for a list from an account, and only from a box that can ask.
+    pub ends: Option<Ends>
 }
 
 pub struct Renew {
@@ -74,6 +76,9 @@ pub struct Renew {
     pub guide: Tries = Tries {}
     /// The shell keeps the address of a guide that belongs to this list alone, as an account has one.
     pub own_guide: bool = false
+    pub ends: Ends = Ends {}
+    /// The command that has the box ask, 0 without one.
+    ends_n: u32 = 0
     pub others: Vec<Stored> = []
     /// The list that comes into use when it has arrived, 0 without one.
     pub next: u32 = 0
@@ -103,15 +108,16 @@ fn read_box_list(text: str) -> Option<BoxList> {
 priv fn box_list(text: str) -> BoxList fails { std.json.Bad } {
     let c = std.json.Cursor.new(std.bytes.of_str(text))
     let asks = c.u64_or("asks", 0)?
+    let ends: Option<Ends> = if c.opt_field("ends")? is .Some(e) { .Some(Ends.read(e)?) } else { .None }
     BoxList {
         version: c.u64_or("version", 0)?, sha: c.str_or("sha", "")?, has_url: c.bool_or("has_url", false)?, every: c.u64_or("every", 24)?
-        last: c.u64_or("last", 0)?, why: c.str_or("why", "")?, busy: c.bool_or("busy", false)?, asks: if asks > 0 { .Some(asks) } else { .None }
+        last: c.u64_or("last", 0)?, why: c.str_or("why", "")?, busy: c.bool_or("busy", false)?, asks: if asks > 0 { .Some(asks) } else { .None }, ends
     }
 }
 
 /// The part of this phone's file about the list.
 fn Renew.text(r: Renew) -> str {
-    "{\"has_url\":${r.has_url},\"every\":${r.every},\"last\":${r.last},\"tried\":${r.tried},\"why\":${std.json.encode<str>(r.why)},\"fresh\":${r.fresh},\"put_name\":${std.json.encode<str>(if r.fresh { r.put_name } else { "" })},\"id\":${r.id},\"name\":${std.json.encode<str>(r.name)},\"count\":${r.count},\"file\":${r.file},\"boxed\":${r.boxed},\"next\":${r.next},\"last_id\":${r.last_id},\"kept\":${std.json.encode<str>(r.kept)},\"guide\":${r.guide.text()},\"own_guide\":${r.own_guide},\"others\":[${others_text(r.others)}],\"arrived\":${std.json.encode<Vec<str>>(r.arrived)}}"
+    "{\"has_url\":${r.has_url},\"every\":${r.every},\"last\":${r.last},\"tried\":${r.tried},\"why\":${std.json.encode<str>(r.why)},\"fresh\":${r.fresh},\"put_name\":${std.json.encode<str>(if r.fresh { r.put_name } else { "" })},\"id\":${r.id},\"name\":${std.json.encode<str>(r.name)},\"count\":${r.count},\"file\":${r.file},\"boxed\":${r.boxed},\"next\":${r.next},\"last_id\":${r.last_id},\"kept\":${std.json.encode<str>(r.kept)},\"guide\":${r.guide.text()},\"own_guide\":${r.own_guide},\"ends\":${r.ends.text()},\"others\":[${others_text(r.others)}],\"arrived\":${std.json.encode<Vec<str>>(r.arrived)}}"
 }
 
 priv fn others_text(all: [Stored]) -> str {
@@ -142,6 +148,7 @@ fn Renew.of(c: std.json.Cursor) -> Renew fails { std.json.Bad } {
     r.kept = c.str_or("kept", "")?
     r.own_guide = c.bool_or("own_guide", false)?
     if c.opt_field("guide")? is .Some(g) { r.guide = Tries.read(g)? }
+    if c.opt_field("ends")? is .Some(e) { r.ends = Ends.read(e)? }
     if c.opt_field("others")? is .Some(all) {
         let rest = all
         while rest.next_elem()? is .Some(x) { r.others.push(Stored.read(x)?) }
@@ -174,7 +181,7 @@ priv fn State.renew_list(mut s: State) {
     let phase = s.link.state.phase
     // A stream that still closes has the connection too.
     let moving = phase == .Opening || phase == .Playing || phase == .Waiting || s.own.stage == .Closing
-    if r.job == LIST_FETCH && moving && !r.stopping {
+    if (r.job == LIST_FETCH || r.job == LIST_ENDS) && moving && !r.stopping {
         s.house.list.stopping = true
         s.list_order(LIST_STOP, "")
     }
@@ -243,6 +250,7 @@ fn State.ask_list(mut s: State, what: str, more: str) {
 /// The connection is up. A box that was just paired gets this phone's address, unless it has one.
 fn State.list_up(mut s: State, new: bool) {
     s.house.list.from_box = .None
+    s.house.list.ends_n = 0
     s.house.list.hand = new && s.house.list.has_url
     s.house.list.box = .None
     s.ask_list("list_info", "")
@@ -270,7 +278,10 @@ fn State.list_news(mut s: State) {
 fn State.list_heard(mut s: State, r: Reply) -> bool {
     if !s.house.list.asked.contains(r.n) { return false }
     s.house.list.asked = s.house.list.asked.filter { n => n != r.n }
-    if r.why == "playing" { s.toast("stop_the_stream_on_the_tv_first") }
+    if r.n == s.house.list.ends_n { s.house.list.ends_n = 0 }
+    if r.why == "soon" { s.toast("ends_soon") }
+    else if r.why == "busy" { s.toast("ends_busy") }
+    else if r.why == "playing" { s.toast("stop_the_stream_on_the_tv_first") }
     else if r.why == "bad" { s.toast("box_refused_the_address") }
     else if r.why == "failed" { s.toast("the_mi_box_could_not_keep_the") }
     else if r.why == "full" { s.toast("lists_full") }
@@ -289,7 +300,7 @@ fn State.list_told(mut s: State, body: str) {
     let end = body.find("\n") catch { _ => return }
     let what = body[0..end].clone()
     let rest = body[end + 1..body.len()].clone()
-    if s.guide_told(what, rest) {}
+    if s.guide_told(what, rest) || s.ends_told(what, rest) {}
     else if what == "slot" {
         let n = std.num.parse_u64(rest) catch { _ => return }
         s.place_told(n.to_u32())
@@ -305,6 +316,7 @@ fn State.list_told(mut s: State, body: str) {
             if s.house.list.fresh && place != BOX_PLACE { s.house.list.boxed = true }
             s.house_mark()
         }
+        s.ends_kind()
     } else if what == "done" { s.list_done(rest) }
     else if what == "address" { s.address_entered(rest.trim()) }
     else if what == "name" { s.name_entered(rest) }
@@ -324,7 +336,7 @@ priv fn State.list_done(mut s: State, text: str) {
         if !f[1].is_empty() { s.not_turned() }
         return
     }
-    if job >= GUIDE_GET {
+    if job >= GUIDE_GET && job != LIST_ENDS {
         s.guide_done(job, f[1], if f.len() > 2 { f[2] } else { "" })
         return
     }
@@ -332,6 +344,11 @@ priv fn State.list_done(mut s: State, text: str) {
     let why = f[1].clone()
     s.house.list.job = 0
     s.house.list.stopping = false
+    if job == LIST_ENDS {
+        s.ends_done(why)
+        s.house_mark()
+        return
+    }
     if job == LIST_GET && why.is_empty() && s.house.list.fetching == s.house.list.id { s.house.list.boxed = true }
     if job == LIST_FETCH && s.house.list.fetching != 0 && s.house.list.fetching != s.house.list.id {
         // The new one did not come: the one before stays, and what the provider or the file says against it ends the wait.
@@ -386,6 +403,7 @@ priv fn State.address_entered(mut s: State, url: str) {
     s.no_own_guide()
     s.list_order(LIST_ADDRESS, "${s.house.list.id}\n$url")
     s.house.list.has_url = true
+    s.house.list.ends = Ends.for(url)
     s.house.list.last = 0
     s.house.list.tried = 0
     s.house.list.why = ""
@@ -466,10 +484,12 @@ fn State.list_act(mut s: State, msg: Msg) {
             if s.apart() { return }
             s.no_own_guide()
             s.house.list.has_url = false
+            s.house.list.ends = Ends {}
             s.house.list.wanted = false
             s.house.list.why = ""
             s.house_mark()
         }
+        .ListEnds => { s.ask_ends() }
         .ListTake { yes } => { s.ask_list(if yes { "list_accept" } else { "list_discard" }, "") }
         _ => {}
     }
@@ -534,8 +554,9 @@ fn State.list_lines(s: State) -> Vec<Setting> {
     if has {
         out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
         out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))
+        if s.ends_line() is .Some(l) { out.push(l) }
         out.push(item(.Close, s.say(if s.forgets == "list" { "tap_again_to_remove" } else { "forget_the_address" }), s.say("the_current_list_stays_and_is_not"), .ListForget))
-    }
+    } else if s.cat.ends() > 0 { if s.ends_line() is .Some(l) { out.push(l) } }
     out
 }
 

@@ -1,0 +1,132 @@
+namespace phoneapp
+
+const ENDS_AT: u64 = 1830000000
+
+priv fn ends_about(s: State) -> str {
+    for l in s.list_lines() { if l.name == s.say("ends") { return l.about.clone() } }
+    ""
+}
+
+/// A phone alone with a list from an account, at a time of day.
+priv fn with_account() -> State {
+    let s = lone("")
+    at_ms(mut s, 0)
+    listed(mut s, "sha\naaa")
+    listed(mut s, "account\nh.example\nu\np")
+    listed(mut s, "done\n3\n")
+    listed(mut s, "done\n9\n")
+    s.orders.clear()
+    s
+}
+
+test "only_a_person_asks_when_the_subscription_ends" {
+    let s = with_account()
+    assert !jobs(s).contains(LIST_ENDS) && ends_about(s) == s.say("ends_ask")
+    apply(mut s, .ListEnds)
+    apply(mut s, .ListEnds)
+    assert jobs(s) == [LIST_ENDS] && ends_about(s) == s.say("ends_asking")
+    // The answer, and when it was asked, are kept.
+    listed(mut s, "ends\n${s.house.list.id}\n$ENDS_AT")
+    listed(mut s, "done\n19\n")
+    assert s.house.list.job == 0 && ends_about(s) == s.say_with("ends_date", ["2027-12-28", s.say("just_now")])
+    assert House.read(s.house.write()).list.ends.at == ENDS_AT
+    // Not again within a minute.
+    s.orders.clear()
+    apply(mut s, .ListEnds)
+    assert jobs(s).is_empty() && s.toast_ == s.say("ends_soon")
+    at_ms(mut s, 3 * 3600000)
+    assert ends_about(s).contains("3 hours")
+    apply(mut s, .ListEnds)
+    assert jobs(s).contains(LIST_ENDS)
+}
+
+test "an_answer_that_says_nothing_or_no" {
+    for (why, key) in [("odd", "ends_odd"), ("refused", "the_provider_refused_check_the_address"), ("no_network", "no_internet_connection"), ("io", "the_provider_does_not_answer_right_now")] {
+        let s = with_account()
+        apply(mut s, .ListEnds)
+        listed(mut s, "done\n19\n$why")
+        assert ends_about(s) == s.say(key) && s.house.list.why.is_empty() && !s.house.list.ends.known
+    }
+    let s = with_account()
+    apply(mut s, .ListEnds)
+    listed(mut s, "ends\n${s.house.list.id}\n0")
+    listed(mut s, "done\n19\n")
+    assert ends_about(s) == s.say_with("ends_never", [s.say("just_now")])
+}
+
+test "nobody_is_asked_while_something_plays" {
+    let s = with_account()
+    s.link.state.phase = .Playing
+    apply(mut s, .ListEnds)
+    assert !jobs(s).contains(LIST_ENDS)
+    // One that begins stops it, and it may be asked again at once.
+    s.link.state.phase = .Idle
+    apply(mut s, .ListEnds)
+    s.link.state.phase = .Opening
+    s.renew()
+    assert jobs(s) == [LIST_ENDS, LIST_STOP]
+    listed(mut s, "done\n19\nstopped")
+    s.link.state.phase = .Idle
+    s.orders.clear()
+    apply(mut s, .ListEnds)
+    assert jobs(s).contains(LIST_ENDS)
+}
+
+test "only_an_account_has_the_line" {
+    let s = lone("")
+    at_ms(mut s, 0)
+    listed(mut s, "address\nhttp://h.example/list.m3u")
+    listed(mut s, "done\n3\n")
+    assert ends_about(s).is_empty()
+    listed(mut s, "address\nhttp://h.example/get.php?username=a&password=b")
+    listed(mut s, "done\n3\n")
+    assert ends_about(s) == s.say("ends_ask")
+    // An address from before this is looked at once, by the shell and without a request.
+    s.house.list.ends = Ends {}
+    s.orders.clear()
+    listed(mut s, "sha\nbbb")
+    assert orders_about(s) == ["${s.house.list.id}\nkind"]
+    listed(mut s, "ends\n${s.house.list.id}\nkind\n1")
+    assert ends_about(s) == s.say("ends_ask")
+    // Without the address nobody can be asked.
+    apply(mut s, .ListForget)
+    apply(mut s, .ListForget)
+    assert ends_about(s).is_empty() && s.house.list.ends.kind == .Unknown
+}
+
+priv fn orders_about(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in s.orders { if o is .List { what, body } { if what == LIST_ENDS { out.push(body.clone()) } } }
+    out
+}
+
+test "a_list_that_says_it_needs_no_question" {
+    let s = with_account()
+    let _ = s.attach(list("#EXTM3U billed-till=\"$ENDS_AT\"\n#EXTINF:-1,A\nhttp://h/1\n"), 2)
+    assert ends_about(s) == s.say_with("ends_in_list", ["2027-12-28"])
+    for l in s.list_lines() { if l.name == s.say("ends") { assert l.msg.is_none() } }
+}
+
+test "the_box_asks_for_its_own_list" {
+    let s = paired()
+    listed(mut s, "sha\naaa")
+    from_box(mut s, info("aaa", ",\"has_url\":true"))
+    // A box from before this does not offer it.
+    assert ends_about(s).is_empty()
+    from_box(mut s, info("aaa", ",\"has_url\":true,\"ends\":{\"known\":false}"))
+    assert ends_about(s) == s.say("ends_ask")
+    s.orders.clear()
+    apply(mut s, .ListEnds)
+    assert spoken(s).contains("\"list_ends\"") && jobs(s).is_empty() && ends_about(s) == s.say("ends_asking")
+    // It says so while it asks; its yes to the command alone is no answer.
+    let n = s.link.number
+    from_box(mut s, info("aaa", ",\"has_url\":true,\"ends\":{\"known\":false,\"asked\":1,\"busy\":true}"))
+    from_box(mut s, "{\"t\":\"ok\",\"n\":$n}")
+    assert ends_about(s) == s.say("ends_asking")
+    from_box(mut s, info("aaa", ",\"has_url\":true,\"ends\":{\"known\":true,\"at\":$ENDS_AT,\"asked\":1}"))
+    assert ends_about(s) == s.say_with("ends_date", ["28.12.2027", s.say("just_now")])
+    apply(mut s, .ListEnds)
+    n = s.link.number
+    from_box(mut s, "{\"t\":\"error\",\"n\":$n,\"why\":\"soon\"}")
+    assert s.toast_ == s.say("ends_soon") && !s.asking_ends()
+}

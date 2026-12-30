@@ -168,9 +168,29 @@ test("a list of nothing but addresses is one, and a last address that is cut is 
     same(f.take(give(s + "#EXTINF:-1,Last\nhttp://x/li"), announced: -1), .ask) }
 test("a list that tvOS threw away is missed") { let (f, m, d) = lists(); _ = f.take(give(m3u(5)), announced: -1); try FileManager.default.removeItem(at: f.current!); same(f.current == nil, true); same(ListFile(d, m).current == nil, true) }
 
+test("an account can be asked when it ends") {
+    same(Core.endsUrl("http://h/get.php?username=a&password=b&type=m3u_plus"), "http://h/player_api.php?username=a&password=b"); same(Core.endsUrl("http://h/list.m3u"), "")
+    func ends(_ t: String) -> String { let r = Core.endsIn(Data(t.utf8)); return r.why ?? "\(r.at)" }
+    same(ends(#"{"user_info":{"auth":1,"exp_date":"1830000000"}}"#), "1830000000"); same(ends(#"{"user_info":{"auth":1,"exp_date":null}}"#), "0"); same(ends(#"{"user_info":{"auth":0}}"#), "refused"); same(ends("<html>"), "odd"); same(ends(""), "odd") }
 test("an account leads to a list and a guide") {
     same(Core.account(["h:80", "ali", "p&s"])?.list, "http://h:80/get.php?username=ali&password=p%26s&type=m3u_plus&output=ts"); same(Core.account(["h:80", "ali", "p&s"])?.guide, "http://h:80/xmltv.php?username=ali&password=p%26s")
     same(Core.account(["", "ali", "x"]) == nil, true); same(Core.account(["h", "ali"]) == nil, true) }
+
+// Expiry
+
+final class Ends { var url = "http://h/get.php?username=a&password=secret", t: Int64 = 1_000_000_000, playing = false, wait = false, asked: [String] = [], done: ((String?, Int64) -> Void)?, stopped = 0
+    func make(_ m: Memory) -> Expiry { Expiry(m, url: { self.url }, now: { self.t }, playing: { self.playing }, wait: { self.wait }, to: { $0.contains("get.php") ? "ask " + $0 : "" }) { u, d in self.asked.append(u); self.done = d; return { self.stopped += 1 } } }
+    func answer(_ why: String?, _ at: Int64 = 0) { let d = done!; done = nil; d(why, at) } }
+test("only a person asks when the subscription ends, once a minute") {
+    let m = Memory(), x = Ends(), e = x.make(m); same(e.account, true); e.beat(); same(x.asked.count, 0)
+    same(e.ask(), nil); same(e.busy, true); same(e.ask(), nil); same(x.asked.count, 1); x.answer(nil, 1_830_000_000); same(e.known, true); same(e.at, 1_830_000_000); same(e.ask(), "soon")
+    x.t += 59_999; same(x.make(m).ask(), "soon"); same(x.make(m).known, true); x.t += 1; same(e.ask(), nil); x.answer("refused"); same(e.why, "refused"); same(e.at, 1_830_000_000); same(e.ask(), "soon") }
+test("nobody is asked while something plays or is fetched") {
+    let x = Ends(), e = x.make(Memory()); x.playing = true; same(e.ask(), "playing"); x.playing = false; x.wait = true; same(e.ask(), "busy"); x.wait = false
+    _ = e.ask(); x.playing = true; e.beat(); same(x.stopped, 1); x.answer("stopped"); same(e.why, ""); x.playing = false; same(e.ask(), nil) }
+test("another address knows no end yet, and only an account has one") {
+    let m = Memory(), x = Ends(), e = x.make(m); _ = e.ask(); x.url = "http://h/get.php?username=b&password=c"; x.answer(nil, 7); same(e.account, true); same(e.known, false)
+    x.url = "http://h/list.m3u"; same(e.account, false); same(e.ask(), "none"); same(m.read("ends").contains("password"), false) }
 
 // Renewal
 

@@ -1,0 +1,105 @@
+namespace liste
+
+// When a subscription ends. Only an account of the usual servers can be asked, and only a person asks; a list may also say
+// it in its first line.
+
+/// The provider does not know this account, or its answer says nothing.
+pub const ENDS_REFUSED: u64 = std.u64.MAX - 1
+pub const ENDS_ODD: u64 = std.u64.MAX
+
+// The raw value of a parameter behind the '?' of an address; empty without one.
+fn parameter(query: str, name: str) -> str {
+    for p in query.split("&") {
+        let at = p.find("=") catch { _ => continue }
+        if p[0..at] == name { return p[at + 1..p.len()].clone() }
+    }
+    ""
+}
+
+/// Where an account tells about itself, for the address of its list ("…/get.php?username=…&password=…"); empty for any
+/// other address. It holds the subscription as that does.
+pub fn ends_url(address: str) -> str {
+    let bar = address.find("|") catch { _ => address.len() }
+    let url = address[0..bar].trim().clone()
+    if !url.starts_with("http://") && !url.starts_with("https://") { return "" }
+    let mark = url.find("?") catch { _ => return "" }
+    let page = url[0..mark].clone()
+    if !page.ends_with("/get.php") { return "" }
+    let query = url[mark + 1..url.len()].clone()
+    let user = parameter(query, "username")
+    let password = parameter(query, "password")
+    let d = std.bytes.of_str(url)
+    for i in 0..d.len() { if d[i] <= ' ' { return "" } }
+    if user.is_empty() || password.is_empty() { return "" }
+    "${page[0..page.len() - 7]}player_api.php?username=$user&password=$password"
+}
+
+/// The same for a shell; returns the length, and writes nothing that does not fit.
+pub fn url_into(address: [u8], mut out: [u8]) -> u32 {
+    let d = std.bytes.of_str(ends_url(std.text.from_utf8_slice(address) catch { _ => "" }))
+    if d.len() > out.len() { return 0 }
+    for i in 0..d.len() { out[i] = d[i] }
+    d.len().to_u32()
+}
+
+/// When it ends by the answer to `ends_url`, in seconds since 1970; 0 when it never does.
+pub fn ends_in(answer: str) -> u64 { told_end(answer) catch { _ => ENDS_ODD } }
+
+fn told_end(answer: str) -> u64 fails { std.json.Bad } {
+    let .Some(who) = std.json.Cursor.new(std.bytes.of_str(answer)).opt_field("user_info")? else { return ENDS_ODD }
+    let auth = scalar(who, "auth")?
+    if auth == .Some("0") || auth == .Some("false") { return ENDS_REFUSED }
+    let end = scalar(who, "exp_date")?
+    // Without an end the field is there and says null.
+    let .Some(text) = end else { return if answer.contains("\"exp_date\"") { 0 } else { ENDS_ODD } }
+    if text.is_empty() { return 0 }
+    std.num.parse_u64(text) catch { _ => ENDS_ODD }
+}
+
+// A number, or the same as a text: servers write both.
+fn scalar(c: std.json.Cursor, name: str) -> Option<str> fails { std.json.Bad } {
+    let .Some(v) = c.opt_field(name)? else { return .None }
+    let text = v.as_str() catch { _ => "${v.as_u64()?}" }
+    .Some(text)
+}
+
+// What a list may call it in its first line.
+const END_NAMES: [str; 4] = [" billed-till=\"", " exp-date=\"", " exp_date=\"", " expires=\""]
+const YEAR_2001: u64 = 978307200
+
+/// The end that the first line of a list gives, in seconds or milliseconds or as "2027-12-28 08:00"; 0 without one.
+fn end_of_line(d: [u8]) -> u64 {
+    for name in END_NAMES {
+        let w = std.bytes.of_str(name)
+        let at = std.bytes.find(d, 0, d.len(), w)
+        if at == d.len() { continue }
+        let from = at + w.len()
+        let v = text_of(d[from..std.bytes.find_byte(d, from, d.len(), '"')])
+        let n = std.num.parse_u64(v) catch { _ => dated(v) }
+        if n > 100 * YEAR_2001 { n = n / 1000 }
+        if n > YEAR_2001 { return n }
+    }
+    0
+}
+
+fn dated(v: str) -> u64 {
+    if v.len() < 10 { return 0 }
+    let plain = std.bytes.Bytes.new()
+    let d = std.bytes.of_str(v)
+    for i in 0..d.len() { if d[i] >= '0' && d[i] <= '9' { plain.push_byte(d[i]) } }
+    while plain.len() < 14 { plain.push_byte('0') }
+    seconds(plain.view_of()[0..14]) ?? 0
+}
+
+/// The year, the month and the day of a moment, for a clock that is so many minutes ahead of UTC.
+pub fn day_of(at_s: u64, east: i64) -> (u64, u64, u64) {
+    // By the calendar that begins in March, so that the odd day is the last.
+    let days = std.num.max<i64>(at_s.to_i64() + east * 60, 0).to_u64() / 86400 + 719468
+    let era = days / 146097
+    let in_era = days % 146097
+    let year = (in_era - in_era / 1460 + in_era / 36524 - in_era / 146096) / 365
+    let in_year = in_era - (365 * year + year / 4 - year / 100)
+    let m = (5 * in_year + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    (era * 400 + year + (if month <= 2 { 1 } else { 0 }), month, in_year - (153 * m + 2) / 5 + 1)
+}

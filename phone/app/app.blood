@@ -27,6 +27,7 @@ pub enum Msg {
     ListEvery
     ListNow
     ListForget
+    ListEnds
     ListTake { yes: bool }
     /// The page with the ways to add a list; New: by its address, an account or a file. Of: the page of one list.
     ListAdd
@@ -755,6 +756,7 @@ fn State.act(mut s: State, msg: Msg) {
         .ListEvery => { s.list_act(msg) }
         .ListNow => { s.list_act(msg) }
         .ListForget => { s.list_act(msg) }
+        .ListEnds => { s.list_act(msg) }
         .ListTake { .. } => { s.list_act(msg) }
         .ListAdd => { s.lists_act(msg) }
         .ListNew { .. } => { s.lists_act(msg) }

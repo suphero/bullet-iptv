@@ -32,6 +32,8 @@ pub struct Builder {
     pub odd_end: bool
     /// Where the list says that its programme guide is.
     pub guides: Vec<str>
+    /// When the subscription ends by the list's own word, in seconds; 0 without it.
+    pub ends: u64
     /// Channels with a guide's name for them, and that name.
     pub guide_recs: Vec<u32>
     pub guide_names: Vec<str>
@@ -56,7 +58,7 @@ pub struct Builder {
 pub fn Builder.new() -> Builder {
     Builder {
         recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
-        skipped: 0, open_end: false, odd_end: false, guides: [], guide_recs: [], guide_names: [],
+        skipped: 0, open_end: false, odd_end: false, guides: [], ends: 0, guide_recs: [], guide_names: [],
         extras: [], past: Catchup.none(), n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
     }
 }
@@ -352,6 +354,7 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
         if b.last_hash {
             if starts(d, line.from, line.to, b"#EXTM3U") {
                 guides_of(mut b, d[line.from..line.to])
+                b.ends = end_of_line(d[line.from..line.to])
                 b.past = catchup_of(d, info(d, line.from, line.to), Catchup.none())
             }
             if !starts(d, line.from, line.to, b"#EXTINF") {

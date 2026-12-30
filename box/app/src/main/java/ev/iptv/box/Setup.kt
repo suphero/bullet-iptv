@@ -10,6 +10,8 @@ import ev.iptv.box.list.Book
 import ev.iptv.box.list.Text
 import ev.iptv.box.ui.Menu
 import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
 
 /** The settings on the TV: rows, and rows behind them. In a row's text a tab stands between the name and the value. */
 class Setup(private val context: Context, private val remote: Remote, private val lists: Lists, private val phones: Phones, private val book: Book, lock: Lock) {
@@ -90,6 +92,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             out += row(Said.say("how_often_to_refresh"), often(renewal.every)) { go { listOf(12, 24, 168, 0).map { h -> pick(often(h), h == renewal.every) { renewal.set(null, h) } } } }
             out += row(if (sure == "forget") Said.say("tap_again_to_remove") else Said.say("forget_the_address"), Said.say("the_current_list_stays_and_is_not")) { twice("forget") { renewal.forget() } }
         }
+        endsRow()?.let { out.add(if (renewal.hasUrl) out.size - 1 else out.size, it) }
         return out
     }
     /** What is typed is for another list, not for the one in use. */
@@ -139,6 +142,25 @@ class Setup(private val context: Context, private val remote: Remote, private va
         "not_a_guide", "not_found", "too_big" -> Said.say("guide_not_a_guide")
         else -> lately(guide.why, guide.last)
     }
+    /** When the subscription ends: by the list itself, or asked for once by who presses it. */
+    private fun endsRow(): Menu.Row? {
+        val said = book.ends; val e = lists.now.ends
+        if (said > 0) return row(Said.say("ends"), Said.say("ends_in_list", day(said))) {}
+        if (e == null || !e.account) return null
+        val about = if (e.busy) Said.say("ends_asking") else when (e.why) {
+            "" -> if (!e.known) Said.say("ends_ask") else if (e.at == 0L) Said.say("ends_never", ago(e.asked)) else Said.say(if (e.at * 1000 < System.currentTimeMillis()) "ends_over" else "ends_date", day(e.at), ago(e.asked))
+            "refused" -> Said.say("the_provider_refused_check_the_address")
+            "no_network" -> Said.say("no_internet_connection")
+            "odd", "not_found" -> Said.say("ends_odd")
+            else -> Said.say("the_provider_does_not_answer_right_now")
+        }
+        return row(Said.say("ends"), about) { when (e.ask()) { "playing" -> screen.toast(Said.say("close_the_stream_first_your_subscription_plays")); "soon" -> screen.toast(Said.say("ends_soon")); "busy" -> screen.toast(Said.say("ends_busy")) } }
+    }
+    private fun day(s: Long) = Calendar.getInstance().run { timeInMillis = s * 1000; Said.say("date_n", "%02d".format(Locale.ROOT, get(Calendar.DAY_OF_MONTH)), "%02d".format(Locale.ROOT, get(Calendar.MONTH) + 1), "${get(Calendar.YEAR)}") }
+    private fun ago(then: Long): String {
+        val m = ((System.currentTimeMillis() - then) / 60_000).toInt()
+        return if (m < 2) Said.say("just_now") else if (m < 60) Said.count("minutes_ago", m) else if (m < 48 * 60) Said.count("hours_ago", m / 60) else Said.count("days_ago", m / 1440)
+    }
     private fun lately() = if (renewal.busy) Said.say("getting_the_list") else lately(renewal.why, renewal.last)
     private fun lately(why: String, last: Long): String {
         when (why) {
@@ -153,7 +175,6 @@ class Setup(private val context: Context, private val remote: Remote, private va
             else -> return Said.say("the_download_was_cut_off_it_will")
         }
         if (last == 0L) return Said.say("not_refreshed_yet")
-        val m = ((System.currentTimeMillis() - last) / 60_000).toInt()
-        return Said.say("refreshed", if (m < 2) Said.say("just_now") else if (m < 60) Said.count("minutes_ago", m) else if (m < 48 * 60) Said.count("hours_ago", m / 60) else Said.count("days_ago", m / 1440))
+        return Said.say("refreshed", ago(last))
     }
 }

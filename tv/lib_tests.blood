@@ -218,6 +218,7 @@ test "the_lists_own_guides" {
     let t = made("#EXTM3U url-tvg=\"http://h/a.xml,http://h/b.xml.gz\"\n#EXTINF:-1,A\nhttp://h/1\n")
     assert(t.text(GUIDE_URLS, 0) == "http://h/a.xml\nhttp://h/b.xml.gz\n")
     assert(made(text_list()).text(GUIDE_URLS, 0) == "")
+    assert(made(text_list()).text(ENDS, 0) == "" && made("#EXTM3U billed-till=\"1830000000\"\n#EXTINF:-1,A\nhttp://h/1\n").text(ENDS, 0) == "1830000000")
 }
 
 test "what_is_on_by_key" {

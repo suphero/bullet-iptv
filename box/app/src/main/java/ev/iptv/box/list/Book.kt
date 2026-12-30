@@ -23,6 +23,8 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
     var onNews: (List<String>) -> Unit = {}
     /** The guide addresses that a list names itself, which may hold the subscription, and whether channels of it can be watched after the hour. */
     var onGuides: (List<String>, past: Boolean) -> Unit = { _, _ -> }
+    /** When the subscription ends by the list's own word, in seconds; 0 when it does not say. */
+    var ends = 0L; private set
     /** There is a programme guide to show. */
     var guided = false; private set
     /** Whether the list has channel numbers; null until somebody wanted to know. */
@@ -46,20 +48,20 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
         val e0 = era
         own.execute {
             val t0 = System.nanoTime()
-            var news = ""; var guides = ""; var past = false
+            var news = ""; var guides = ""; var past = false; var said = 0L
             val ok = from != null && try {
                 val raf = RandomAccessFile(from, "r")
                 val c = core ?: make().also { core = it; show(it) }
                 FileInputStream(from).use { pour(it, c) }
                 file?.close(); file = raf
-                c.house(house); news = c.text(Text.NEWS); guides = c.text(Text.GUIDE_URLS); past = keepsPast(c)
+                c.house(house); news = c.text(Text.NEWS); guides = c.text(Text.GUIDE_URLS); said = c.text(Text.ENDS).toLongOrNull() ?: 0; past = keepsPast(c)
                 Log.i("BOX", "list ready in ${(System.nanoTime() - t0) / 1_000_000} ms, ${c.ask(Ask.COUNT)[0]} entries")
                 true
             } catch (e: Exception) { broken(e); false }
             val has = ok && shown
             main {
                 if (e0 != era) return@main
-                turn++; tiles.clear(); wanted.clear(); asked = false; numbered = null; guided = has
+                turn++; tiles.clear(); wanted.clear(); asked = false; numbered = null; guided = has; ends = said
                 state = if (ok) State.READY else if (from == null) State.NONE else State.BROKEN
                 if (news.isNotEmpty()) onNews(news.trim().split('\n'))
                 if (ok) onGuides(guides.trim().split('\n').filter { it.isNotEmpty() }, past)

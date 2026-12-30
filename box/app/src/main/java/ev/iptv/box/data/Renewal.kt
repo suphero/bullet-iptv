@@ -40,6 +40,9 @@ class Renewal(
     /** Asked again while it is empty: right after boot the safe may not open yet. */
     val hasUrl: Boolean get() { if (url.isEmpty()) url = vault.read(); return url.isNotEmpty() || own().isNotEmpty() }
 
+    /** Only for [Expiry]. */
+    fun address() = if (hasUrl) url else ""
+
     init { try { JSONObject(kept.read().ifEmpty { "{}" }).let { every = it.optInt("every", 24); last = it.optLong("last"); tried = it.optLong("tried"); why = it.optString("why"); of = it.optInt("of"); soon = it.optBoolean("soon") } } catch (_: JSONException) { } }
 
     /** Null when it was taken. Without [address] only the interval changes. */

@@ -13,6 +13,10 @@ uint32_t tv_text(uint64_t h, uint32_t what, uint32_t id, uint8_t *out, size_t ro
 bool tv_guide(uint64_t h, const uint8_t *d, size_t n);
 /// Server, user name and password by line; the addresses of the list and of the guide by line, or nothing.
 uint32_t tv_account(const uint8_t *text, size_t n, uint8_t *out, size_t room);
+/* Where the account behind a list's address says when it ends: the length, 0 for any other address. And the end by its answer in
+   seconds, 0 without one; UINT64_MAX when it says nothing, one less when the account is refused. */
+uint32_t tv_ends_url(const uint8_t *address, size_t n, uint8_t *out, size_t room);
+uint64_t tv_ends_in(const uint8_t *answer, size_t n);
 /// Judges a list without keeping it: 0 take, 1 ask, 2 empty, 3 not a list, 4 cut.
 uint64_t liste_count_open(void);
 uint64_t liste_count_feed(uint64_t h, const uint8_t *d, size_t n, bool last);

@@ -37,6 +37,7 @@ pub struct Stored {
     /// Of the guide that it names itself.
     pub guide: Tries = Tries {}
     pub own_guide: bool = false
+    pub ends: Ends = Ends {}
     halted: bool = false
     wanted: bool = false
 }
@@ -73,7 +74,7 @@ fn Tries.read(c: std.json.Cursor) -> Tries fails { std.json.Bad } {
 }
 
 fn Stored.text(k: Stored) -> str {
-    "{\"id\":${k.id},\"name\":${std.json.encode<str>(k.name)},\"count\":${k.count},\"file\":${k.file},\"has_url\":${k.has_url},\"every\":${k.every},\"last\":${k.last},\"tried\":${k.tried},\"why\":${std.json.encode<str>(k.why)},\"arrived\":${std.json.encode<Vec<str>>(k.arrived)},\"guide\":${k.guide.text()},\"own_guide\":${k.own_guide},\"wanted\":${k.wanted}}"
+    "{\"id\":${k.id},\"name\":${std.json.encode<str>(k.name)},\"count\":${k.count},\"file\":${k.file},\"has_url\":${k.has_url},\"every\":${k.every},\"last\":${k.last},\"tried\":${k.tried},\"why\":${std.json.encode<str>(k.why)},\"arrived\":${std.json.encode<Vec<str>>(k.arrived)},\"guide\":${k.guide.text()},\"own_guide\":${k.own_guide},\"ends\":${k.ends.text()},\"wanted\":${k.wanted}}"
 }
 
 fn Stored.read(c: std.json.Cursor) -> Stored fails { std.json.Bad } {
@@ -92,13 +93,14 @@ fn Stored.read(c: std.json.Cursor) -> Stored fails { std.json.Bad } {
     }
     if c.opt_field("guide")? is .Some(g) { k.guide = Tries.read(g)? }
     k.own_guide = c.bool_or("own_guide", false)?
+    if c.opt_field("ends")? is .Some(e) { k.ends = Ends.read(e)? }
     k.wanted = c.bool_or("wanted", false)?
     k
 }
 
 /// The list in use, as one of those that wait.
 fn Renew.keep(r: Renew) -> Stored {
-    Stored { id: r.id, name: r.name.clone(), count: r.count, file: r.file, has_url: r.has_url, every: r.every, last: r.last, tried: r.tried, why: r.why.clone(), arrived: r.arrived.clone(), guide: r.guide.clone(), own_guide: r.own_guide, halted: r.halted, wanted: r.wanted }
+    Stored { id: r.id, name: r.name.clone(), count: r.count, file: r.file, has_url: r.has_url, every: r.every, last: r.last, tried: r.tried, why: r.why.clone(), arrived: r.arrived.clone(), guide: r.guide.clone(), own_guide: r.own_guide, ends: r.ends.clone(), halted: r.halted, wanted: r.wanted }
 }
 
 priv fn Renew.take(mut r: Renew, k: Stored) {
@@ -114,6 +116,7 @@ priv fn Renew.take(mut r: Renew, k: Stored) {
     r.arrived = k.arrived.clone()
     r.guide = k.guide.clone()
     r.own_guide = k.own_guide
+    r.ends = k.ends.clone()
     r.halted = k.halted
     r.wanted = k.wanted
     r.fresh = false
@@ -348,7 +351,7 @@ fn State.new_address(mut s: State, url: str, guide: str) {
     s.list_order(LIST_ADDRESS, "$id\n$url")
     s.house.list.last_id = id
     if !guide.is_empty() { s.list_order(LIST_GUIDE, "$id\n$guide") }
-    s.house.list.others.push(Stored { id, name, has_url: true, wanted: true, own_guide: !guide.is_empty() })
+    s.house.list.others.push(Stored { id, name, has_url: true, wanted: true, own_guide: !guide.is_empty(), ends: Ends.for(url) })
     s.house.list.next = id
     s.house_mark()
 }

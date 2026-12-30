@@ -14,7 +14,7 @@ Devices that you pair share these with each other directly over your home networ
 
 ## What leaves your devices
 
-- **Your provider** receives requests for the list and for the streams you open, like from any other player.
+- **Your provider** receives requests for the list and for the streams you open, like from any other player. When you ask in the settings when your subscription ends, it receives one request for that.
 - **The servers your list names for pictures** receive requests for posters and logos.
 - **The servers of the programme guide**, at the addresses that your list names or that you enter, receive one request a day for each address. Without such an address there are none.
 - **A Chromecast or a Samsung TV**, if you choose one, receives the stream from your phone or tablet over your home network.

@@ -1,0 +1,114 @@
+/// When the subscription ends. Nobody asks the provider for it but a person, in the settings, and only for a list that came
+/// from an account. A list that says it itself is believed without asking. The answer is one small request; the address
+/// stays with the shell, or with the box.
+namespace phoneapp
+
+/// `what` of an `Order.List`: asks for the list of the place in the body. With "kind" on a second line it only tells whether
+/// that list came from an account.
+pub const LIST_ENDS: u32 = 19
+
+const ASK_AGAIN_MS: u64 = 60000
+
+/// What is known about the end of one list's subscription. `asked` is a time of day in milliseconds, `at` in seconds; 0 there is no end.
+pub struct Ends { pub kind: From = .Unknown, pub known: bool = false, pub at: u64 = 0, pub asked: u64 = 0, pub why: str = "", pub busy: bool = false }
+
+/// Whether the address is that of an account; an address from before this was asked is Unknown.
+@derive(Copy, Eq)
+pub enum From { Unknown, Account, Other }
+
+fn Ends.for(url: str) -> Ends { Ends { kind: if liste.ends_url(url).is_empty() { .Other } else { .Account } } }
+
+fn Ends.text(e: Ends) -> str {
+    let kind: u32 = match e.kind { .Unknown => 0, .Account => 1, .Other => 2 }
+    "{\"kind\":$kind,\"known\":${e.known},\"at\":${e.at},\"asked\":${e.asked},\"why\":${std.json.encode<str>(e.why)}}"
+}
+
+/// The box says nothing of the kind: it tells of accounts only. Only the box says that it is asking.
+fn Ends.read(c: std.json.Cursor) -> Ends fails { std.json.Bad } {
+    let kind = c.u64_or("kind", 1)?
+    Ends { kind: if kind == 1 { .Account } else if kind == 2 { .Other } else { .Unknown }, known: c.bool_or("known", false)?, at: c.u64_or("at", 0)?, asked: c.u64_or("asked", 0)?, why: c.str_or("why", "")?, busy: c.bool_or("busy", false)? }
+}
+
+/// Of the list in use, where the lists are kept now.
+fn State.ends_now(s: State) -> Option<Ends> {
+    if s.on_box() {
+        if !s.box_is_up() { return .None }
+        return if s.house.list.from_box is .Some(b) { b.ends.clone() } else { .None }
+    }
+    let r = s.house.list.clone()
+    if r.has_url && s.open_place() != BOX_PLACE && r.ends.kind == .Account { .Some(r.ends.clone()) } else { .None }
+}
+
+/// The list is here: a list from before this knows not yet where it came from.
+fn State.ends_kind(mut s: State) {
+    if s.house.list.has_url && s.house.list.ends.kind == .Unknown { s.list_order(LIST_ENDS, "${s.house.list.id}\nkind") }
+}
+
+fn State.ask_ends(mut s: State) {
+    let .Some(e) = s.ends_now() else { return }
+    if s.asking_ends() { return }
+    if s.streaming() { s.toast(if s.on_box() { "stop_the_stream_on_the_tv_first" } else { "close_the_stream_first_your_subscription_plays" }) }
+    else if !s.on_box() && !s.long_since(e.asked, ASK_AGAIN_MS) { s.toast("ends_soon") }
+    else if s.on_box() {
+        s.ask_list("list_ends", "")
+        s.house.list.ends_n = s.link.number
+    }
+    else if s.house.list.job != 0 || s.house.guide.job != 0 || s.turning { s.toast("ends_busy") }
+    else {
+        s.house.list.job = LIST_ENDS
+        s.house.list.fetching = s.house.list.id
+        // Kept before the answer, so that an app that starts again does not ask at once.
+        s.house.list.ends.asked = s.day_ms()
+        s.house_mark()
+        s.list_order(LIST_ENDS, "${s.house.list.id}")
+    }
+}
+
+fn State.asking_ends(s: State) -> bool {
+    if !s.on_box() { return s.house.list.job == LIST_ENDS }
+    s.house.list.ends_n != 0 || (if s.ends_now() is .Some(e) { e.busy } else { false })
+}
+
+/// "place\nseconds" after an answer, "place\nkind\n0 or 1" about the address. True when it was about this.
+fn State.ends_told(mut s: State, what: str, rest: str) -> bool {
+    if what != "ends" { return false }
+    let f = rest.split("\n")
+    if f.len() < 2 { return true }
+    let id = std.num.parse_u64(f[0]) catch { _ => return true }
+    if id.to_u32() != s.house.list.id { return true }
+    if f[1] == "kind" { s.house.list.ends.kind = if f.len() > 2 && f[2] == "1" { .Account } else { .Other } }
+    else {
+        s.house.list.ends.at = std.num.parse_u64(f[1]) catch { _ => return true }
+        s.house.list.ends.known = true
+        s.house.list.ends.why = ""
+    }
+    s.house_mark()
+    true
+}
+
+fn State.ends_done(mut s: State, why: str) {
+    if s.house.list.fetching != s.house.list.id { return }
+    // Stopped for a stream: nothing is wrong, and it was not told.
+    if why == "stopped" { s.house.list.ends.asked = 0 } else { s.house.list.ends.why = why.clone() }
+}
+
+fn State.day_text(s: State, at_s: u64) -> str {
+    let (y, m, d) = liste.day_of(at_s, s.east)
+    s.say_with("date_n", [two(d), two(m), "$y"])
+}
+
+fn State.ends_line(s: State) -> Option<Setting> {
+    let said = s.cat.ends()
+    if said > 0 { return .Some(fact(.Timer, s.say("ends"), s.say_with("ends_in_list", [s.day_text(said)]))) }
+    let .Some(e) = s.ends_now() else { return .None }
+    let when = if e.asked > 0 && e.asked <= s.day_ms() { ago(s.day_ms() - e.asked, s.tongue) } else { s.say("just_now") }
+    let about = if s.asking_ends() { s.say("ends_asking") }
+        else if e.why == "refused" { s.say("the_provider_refused_check_the_address") }
+        else if e.why == "no_network" || e.why == "no_wifi" { s.say("no_internet_connection") }
+        else if e.why == "odd" || e.why == "not_found" { s.say("ends_odd") }
+        else if !e.why.is_empty() { s.say("the_provider_does_not_answer_right_now") }
+        else if !e.known { s.say("ends_ask") }
+        else if e.at == 0 { s.say_with("ends_never", [when]) }
+        else { s.say_with(if e.at * 1000 < s.day_ms() { "ends_over" } else { "ends_date" }, [s.day_text(e.at), when]) }
+    .Some(item(.Timer, s.say("ends"), about, .ListEnds))
+}

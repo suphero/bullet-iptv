@@ -41,5 +41,11 @@ const uint8_t *list_index(uint32_t version, size_t *len, uint64_t *source_len);
 bool list_url(uint32_t version, uint32_t at, uint32_t len, char *out, size_t cap);
 /* The list itself, as it was given. The bytes stay until the second accept from now; NULL for another version. */
 const uint8_t *list_bytes(uint32_t version, size_t *len);
+/* Where the account behind a list's address can be asked when it ends: its length, without a final 0; 0 for any other address.
+   And the end by the answer in seconds since 1970, 0 when there is none, or one of these. The address is never logged. */
+#define LIST_ENDS_REFUSED (UINT64_MAX - 1)
+#define LIST_ENDS_ODD UINT64_MAX
+size_t list_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
+uint64_t list_ends_in(const uint8_t *answer, size_t len);
 /* Unmaps everything; the files stay. */
 void list_close(void);

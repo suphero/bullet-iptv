@@ -16,3 +16,43 @@ test "what_cannot_be_an_account_is_none" {
     assert account_lines("h\nu\np") == "http://h/get.php?username=u&password=p&type=m3u_plus&output=ts\nhttp://h/xmltv.php?username=u&password=p"
     assert account_lines("h\nu") == "" && account_lines("\nu\np") == ""
 }
+
+test "an_account_can_be_asked_when_it_ends" {
+    assert ends_url("http://h:80/get.php?username=u%20a&password=p%26&type=m3u_plus&output=ts") == "http://h:80/player_api.php?username=u%20a&password=p%26"
+    assert ends_url("https://h/x/get.php?output=ts&password=b&username=a") == "https://h/x/player_api.php?username=a&password=b"
+    // Headers behind the address are not part of it.
+    assert ends_url("http://h/get.php?username=a&password=b|User-Agent=x") == "http://h/player_api.php?username=a&password=b"
+    for other in ["", "http://h/list.m3u", "http://h/get.php", "http://h/get.php?username=a", "http://h/get.php?username=&password=b", "http://h/list?u=/get.php?username=a&password=b", "ftp://h/get.php?username=a&password=b", "http://h/get.php?username=a b&password=c"] { assert ends_url(other) == "" }
+}
+
+test "when_an_account_ends" {
+    assert ends_in("{\"user_info\":{\"username\":\"u\",\"auth\":1,\"status\":\"Active\",\"exp_date\":\"1830000000\"},\"server_info\":{}}") == 1830000000
+    assert ends_in("{\"user_info\":{\"auth\":\"1\",\"exp_date\":1830000000}}") == 1830000000
+    for never in ["null", "\"\"", "\"0\"", "0"] { assert ends_in("{\"user_info\":{\"auth\":1,\"exp_date\":$never}}") == 0 }
+    assert ends_in("{\"user_info\":{\"auth\":0}}") == ENDS_REFUSED && ends_in("{\"user_info\":{\"auth\":\"0\",\"exp_date\":\"5\"}}") == ENDS_REFUSED
+    for odd in ["", "[]", "<html>", "{}", "{\"user_info\":[]}", "{\"user_info\":{\"auth\":1}}", "{\"user_info\":{\"auth\":1,\"exp_date\":\"soon\"}}", "{\"user_info\":{\"auth\":1,\"exp_date\":{}}}", "{\"user_info\":{\"exp_date\":-5}}"] { assert ends_in(odd) == ENDS_ODD }
+}
+
+fn headed(head: str) -> Catalog {
+    let b = Builder.new()
+    let _ = feed(mut b, "$head\n#EXTINF:-1,A\nhttp://h/1\n", true)
+    finish(move b)
+}
+
+test "a_list_may_say_itself_when_it_ends" {
+    for head in ["#EXTM3U billed-till=\"1830000000\"", "#EXTM3U url-tvg=\"http://h/g\" exp-date=\"1830000000\"", "#EXTM3U expires=\"1830000000000\"", "#EXTM3U exp_date=\"2027-12-28 08:00:00\""] {
+        let c = headed(head)
+        assert c.ends() == 1830000000 - (if head.contains("2027") { 1830000000 % 86400 - 8 * 3600 } else { 0 })
+    }
+    for head in ["#EXTM3U", "#EXTM3U billed-till=\"0\"", "#EXTM3U expires=\"soon\"", "#EXTM3U expires=\"5\""] { assert headed(head).ends() == 0 }
+    let c = headed("#EXTM3U billed-till=\"1830000000\"")
+    let d = std.bytes.Bytes.new()
+    encode(c, 5, mut d)
+    let back = decode(d.view_of(), 5) catch { Stale {} => assert false }
+    assert back.ends() == 1830000000
+}
+
+test "a_day_as_a_person_writes_it" {
+    assert day_of(1830000000, 0) == (2027, 12, 28) && day_of(1830000000 - 1830000000 % 86400 - 1, 0) == (2027, 12, 27) && day_of(1830000000 - 1830000000 % 86400 - 1, 180) == (2027, 12, 28)
+    assert day_of(951782400, 0) == (2000, 2, 29) && day_of(0, 0) == (1970, 1, 1)
+}

@@ -5,7 +5,7 @@ namespace liste
 pub struct Stale {}
 
 const MARK: u32 = 0x3154534C
-const VERSION: u32 = 5
+const VERSION: u32 = 6
 // Mark, version, length of the list, length of this file, checksum.
 const HEAD: u64 = 32
 
@@ -74,6 +74,7 @@ pub fn encode(c: Catalog, source_len: u64, mut out: std.bytes.Bytes) {
     put_words(mut out, c.numbers_)
     put_words(mut out, c.show_)
     out.push_u64_le(c.skipped)
+    out.push_u64_le(c.ends_)
     out.push_byte(if c.open_end { 1 } else { 0 })
     out.push_byte(if c.odd_end { 1 } else { 0 })
     put_texts(mut out, c.guides)
@@ -168,6 +169,7 @@ pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
     let numbers = taken_words(mut r)?
     let show_of = taken_words(mut r)?
     let skipped = long(mut r)?
+    let ends = long(mut r)?
     let .Some(cut) = r.u8() else { fail Stale {} }
     let .Some(odd) = r.u8() else { fail Stale {} }
     let guides = taken_texts(mut r)?
@@ -181,6 +183,6 @@ pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
     Catalog {
         recs: recs, names: names, folded: folded, groups_: groups, starts: starts, items_: items, shows_: shows,
         show_folds: show_folds, eps: eps, seasons_: seasons, numbers_: numbers, show_: show_of, skipped: skipped, open_end: cut == 1, odd_end: odd == 1,
-        guides, guide_recs, guide_names, extras,
+        ends_: ends, guides, guide_recs, guide_names, extras,
     }
 }

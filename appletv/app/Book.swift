@@ -12,6 +12,8 @@ final class Book {
     var onNews: ([String]) -> Void = { _ in }
     /// The guide addresses that a list names itself, by line, which may hold the subscription, and whether channels of it can be watched after the hour.
     var onGuides: (String, _ past: Bool) -> Void = { _, _ in }
+    /// When the subscription ends by the list's own word, in seconds; 0 when it does not say.
+    private(set) var ends: Int64 = 0
     /// Another list is there, or what is remembered changed: ask again.
     var onChange: (_ newList: Bool) -> Void = { _ in }
     private var turn = 0
@@ -41,12 +43,12 @@ final class Book {
         let e0 = era
         own { [self] in
             let t0 = DispatchTime.now().uptimeNanoseconds
-            var ok = false, news = "", guides = "", past = false
-            if let from { let c = core ?? Core(); core = c; ok = c.read(from, house: house); if ok { if let guide, c.guide(guide) { shown = true }; news = c.text(.news); guides = c.text(.guideUrls); past = c.keepsPast; note("list ready in \((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000) ms, \(c.ask(.count).first ?? 0) entries") } else { note("list broken") } }
+            var ok = false, news = "", guides = "", past = false, said: Int64 = 0
+            if let from { let c = core ?? Core(); core = c; ok = c.read(from, house: house); if ok { if let guide, c.guide(guide) { shown = true }; news = c.text(.news); guides = c.text(.guideUrls); said = Int64(c.text(.ends)) ?? 0; past = c.keepsPast; note("list ready in \((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000) ms, \(c.ask(.count).first ?? 0) entries") } else { note("list broken") } }
             let has = ok && shown
             DispatchQueue.main.async { [self] in
                 if e0 != era { return }
-                guided = has; turn += 1; tiles = [:]; waiting = [:]; state = ok ? .ready : from == nil ? .none : .broken
+                guided = has; ends = said; turn += 1; tiles = [:]; waiting = [:]; state = ok ? .ready : from == nil ? .none : .broken
                 if !news.isEmpty { onNews(news.split(separator: "\n").map(String.init)) }
                 if ok { onGuides(guides, past) }
                 onChange(true)

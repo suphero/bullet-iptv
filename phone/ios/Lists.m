@@ -340,6 +340,26 @@ static NSString *fetch_guide(NSString *own) {
     return why;
 }
 
+/// Asks an account when it ends: one small request, on any network. With "kind" behind the place it only tells whether it is one.
+static NSString *ask_ends(uint32_t place, BOOL kind) {
+    NSData *a = [address_get(@"list", place) dataUsingEncoding:NSUTF8StringEncoding];
+    uint8_t out[8192];
+    const size_t len = a ? list_ends_url(a.bytes, a.length, out, sizeof out) : 0;
+    if (kind) { link_list([NSString stringWithFormat:@"ends\n%u\nkind\n%d", place, len > 0]); return @""; }
+    if (!len) return @"odd";
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.ends"], *to = [[NSString alloc] initWithBytes:out length:len encoding:NSUTF8StringEncoding];
+    __block uint64_t at = LIST_ENDS_ODD;
+    NSString *why = download(to, path, YES, ^(int64_t announced) {
+        (void)announced;
+        NSData *d = [NSData dataWithContentsOfFile:path];
+        if (d.length && d.length <= 1 << 16) at = list_ends_in(d.bytes, d.length);
+        return at == LIST_ENDS_ODD ? @"odd" : at == LIST_ENDS_REFUSED ? @"refused" : @"";
+    });
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil]; // it repeats the user name and the password
+    if (!why.length) link_list([NSString stringWithFormat:@"ends\n%u\n%llu", place, at]);
+    return why;
+}
+
 static dispatch_queue_t the_mover(void) {
     static dispatch_queue_t mover;
     static dispatch_once_t once;
@@ -380,7 +400,7 @@ void lists_order(uint32_t what, NSData *body) {
         shell_enter_address(@"guide_address", @"guide_help", ^(NSString *a) { link_list([@"guide_address\n" stringByAppendingString:a]); });
         return;
     }
-    if (what == APP_LIST_FETCH || what == APP_GUIDE_FETCH) @synchronized (Fetcher.class) { stopped = NO; }
+    if (what == APP_LIST_FETCH || what == APP_GUIDE_FETCH || what == APP_LIST_ENDS) @synchronized (Fetcher.class) { stopped = NO; }
     NSString *text = [[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] ?: @"";
     const uint32_t place = (uint32_t)text.intValue; // of the orders that begin with one
     if (what == APP_LIST_PLACE) { keeper_put_next(place); return; }
@@ -400,8 +420,10 @@ void lists_order(uint32_t what, NSData *body) {
         if (what == APP_GUIDE_ADDRESS) { address_put(@"guide", 1, body); return; }
         if (what == APP_LIST_TELL) { NSString *a = address_get(@"list", place); if (a) link_list([@"kept\n" stringByAppendingString:a]); return; }
         if (what == APP_GUIDE_TELL) { NSString *a = address_get(@"guide", 1); if (a) link_list([@"guide_kept\n" stringByAppendingString:a]); return; }
+        if (what == APP_LIST_ENDS && [text hasSuffix:@"\nkind"]) { ask_ends(place, YES); return; }
         NSString *why = @"io";
-        if (what == APP_LIST_FETCH) why = fetch(place);
+        if (what == APP_LIST_ENDS) why = ask_ends(place, NO);
+        else if (what == APP_LIST_FETCH) why = fetch(place);
         else if (what == APP_LIST_USE) why = keeper_use(place);
         else if (what == APP_GUIDE_FETCH) why = fetch_guide(text);
         else {

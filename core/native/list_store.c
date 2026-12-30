@@ -15,6 +15,8 @@
 extern uint64_t liste_index(const uint8_t *src, size_t len, uint8_t *out, size_t cap);
 extern uint64_t liste_count(const uint8_t *index, size_t len, uint64_t source_len);
 extern uint32_t liste_judge(uint64_t before, const uint8_t *index, size_t len, uint64_t source_len);
+extern uint32_t liste_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
+extern uint64_t liste_ends_in(const uint8_t *answer, size_t len);
 extern int32_t blood_thread_enter(void);
 extern void blood_thread_leave(void);
 extern int32_t blood_last_trap_code(void);
@@ -386,4 +388,20 @@ void list_close(void) {
     unmap(&before);
     pthread_mutex_unlock(&lock);
     unmap(&waiting);
+}
+
+size_t list_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap) {
+    if (!address || blood_thread_enter() != 0) return 0;
+    size_t n = liste_ends_url(address, len, out, cap);
+    if (blood_last_trap_code() != 0 || n > cap) n = 0;
+    blood_thread_leave();
+    return n;
+}
+
+uint64_t list_ends_in(const uint8_t *answer, size_t len) {
+    if (!answer || blood_thread_enter() != 0) return LIST_ENDS_ODD;
+    uint64_t at = liste_ends_in(answer, len);
+    if (blood_last_trap_code() != 0) at = LIST_ENDS_ODD;
+    blood_thread_leave();
+    return at;
 }

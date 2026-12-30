@@ -77,6 +77,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
             ADDRESS -> mover.execute { vault(first).put(body.substringAfter('\n', "").toByteArray().takeIf { it.isNotEmpty() }) }
             ENTER -> if (body.isNotEmpty()) MainActivity.enterAccount { tell("account\n$it") } else MainActivity.enterAddress("list_address", "address_help") { tell("address\n" + it.replace("\n", "").trim()) }
             GUIDE -> if (first > 1) mover.execute { guideVault(first).put(body.substringAfter('\n', "").toByteArray().takeIf { it.isNotEmpty() }) }
+            ENDS -> { val mine = stops.get(); mover.execute { if (body.endsWith("\nkind")) tell("ends\n$first\nkind\n${if (endsUrl(first) != null) 1 else 0}") else done(what) { askEnds(first, mine) } } }
             TELL -> mover.execute { vault(first).get()?.let { tell("kept\n" + String(it)) } }
         }
     }
@@ -142,6 +143,20 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         if (!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return "no_wifi"
         val file = File(context.cacheDir, "arriving.m3u")
         return try { download(url, file, mine) { MainActivity.arrived(file, it, sure = false, place) } } finally { file.delete() }
+    }
+
+    private fun endsUrl(place: Int) = vault(place).get()?.let { Native.endsUrl(it) }?.takeIf { it.isNotEmpty() }?.let { String(it) }
+    /** Asks an account when it ends: one small request, on any network. */
+    private fun askEnds(place: Int, mine: Int): String {
+        val url = endsUrl(place) ?: return "odd"
+        if (context.getSystemService(ConnectivityManager::class.java).activeNetwork == null) return "no_network"
+        val file = File(context.cacheDir, "arriving.ends")
+        try {
+            return download(url, file, mine) {
+                val at = if (file.length() in 1..65536) Native.endsIn(file.readBytes()) else -1
+                if (at == -1L) "odd" else if (at < 0) "refused" else { tell("ends\n$place\n$at"); "" }
+            }
+        } finally { file.delete() } // it repeats the user name and the password
     }
 
     /** The guide's files, on any network: from the addresses that the list names, or else the kept ones. */
@@ -258,7 +273,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     companion object {
         const val GET = 1; const val PUT = 2; const val FETCH = 3; const val ADDRESS = 4; const val ENTER = 5; const val TELL = 6; const val STOP = 7
         const val GUIDE_GET = 8; const val GUIDE_FETCH = 9; const val GUIDE_ADDRESS = 10; const val GUIDE_ENTER = 11; const val GUIDE_TELL = 12; const val GUIDE_STOP = 13
-        const val USE = 14; const val DROP = 15; const val PLACE = 16; const val NAME = 17; const val GUIDE = 18
+        const val USE = 14; const val DROP = 15; const val PLACE = 16; const val NAME = 17; const val GUIDE = 18; const val ENDS = 19
         /** Every list of this device has a place with a number: 0 is the box's, 1 the first of this device. This one is open; only the worker changes it. */
         @Volatile var place = 1
         /** Where the next file goes that a person gives; -1: to the open one. */

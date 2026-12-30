@@ -41,7 +41,9 @@ object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; 
     /** [1] when the newest episodes come first. */
     const val NEWEST = 20 }
 object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
-    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12; const val ABOUT_IT = 13; const val DAY = 14; const val PAST_URL = 15 }
+    const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12; const val ABOUT_IT = 13; const val DAY = 14; const val PAST_URL = 15
+    /** When the subscription ends by the list's own word, in seconds; empty when it does not say. */
+    const val ENDS = 16 }
 
 /** Its functions are in tv/native/bridge.c. They throw when Blood gave up; nothing more can be asked then. */
 object Native {
@@ -53,6 +55,8 @@ object Native {
     external fun ask(h: Long, what: Int, a: Int, b: Int, text: ByteArray): IntArray
     external fun text(h: Long, what: Int, id: Int): ByteArray
     external fun account(h: Long, text: ByteArray): ByteArray
+    external fun endsUrl(h: Long, address: ByteArray): ByteArray
+    external fun endsIn(h: Long, answer: ByteArray): Long
     external fun countFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun countEnd(h: Long, before: Long, sized: Boolean): IntArray
     external fun guideOpen(h: Long, nowS: Long, pastS: Long)
@@ -93,6 +97,20 @@ fun accountOf(server: String, user: String, password: String): Pair<String, Stri
         val two = String(Native.account(h, listOf(server, user, password).joinToString("\n") { it.replace("\n", "") }.toByteArray())).split('\n')
         return if (two.size == 2) two[0] to two[1] else null
     } catch (_: IllegalStateException) { return null } finally { Native.close(h) }
+}
+
+/** Where the account behind a list's address says when it ends; empty for any other address. Never logged. */
+fun endsUrl(address: String): String {
+    val h = Native.open()
+    try { return String(Native.endsUrl(h, address.toByteArray())) } catch (_: IllegalStateException) { return "" } finally { Native.close(h) }
+}
+/** The end by its answer in seconds, 0 without one; -1 when it says nothing, -2 when the account is refused. */
+fun endsIn(from: InputStream): Long {
+    val all = ByteArray(1 shl 16); var n = 0
+    while (n < all.size) { val r = from.read(all, n, all.size - n); if (r < 0) break; n += r }
+    if (n == all.size) return -1
+    val h = Native.open()
+    try { return Native.endsIn(h, all.copyOf(n)) } catch (_: IllegalStateException) { return -1 } finally { Native.close(h) }
 }
 
 /** The small guide out of the files, in the order of their rank. */

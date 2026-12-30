@@ -246,6 +246,8 @@ pub const ABOUT_IT: u32 = 13
 pub const DAY: u32 = 14
 /// The address that `Tv.past` found last.
 pub const PAST_URL: u32 = 15
+/// When the subscription ends by the list's own word, in seconds since 1970; empty when it does not say.
+pub const ENDS: u32 = 16
 
 /// TITLE is a film's or channel's name or that of the series; EPISODE what an episode's name says besides its number;
 /// LIST_KEY the key for the household's list, where a series is one thing; KEPT_KEYS the kept keys that mean this entry, by line;
@@ -261,6 +263,7 @@ pub fn Tv.text(t: Tv, what: u32, id: u32) -> str {
     if what == ABOUT_IT { return t.about.clone() }
     if what == DAY { return t.day_.clone() }
     if what == PAST_URL { return t.past_.clone() }
+    if what == ENDS { return if t.cat.ends() > 0 { "${t.cat.ends()}" } else { "" } }
     if what == GUIDE_URLS {
         let urls = ""
         for u in t.cat.guide_urls() {
@@ -499,3 +502,9 @@ pub fn c_guide_take(h: u64, mut out: [u8]) -> u64 {
 pub fn c_guide_close(h: u64) { std.hot.box_drop<liste.GuideJob>(h) }
 @export("liste_guide_check")
 pub fn c_guide_check(d: [u8]) -> bool { liste.guide_is_whole(d) }
+
+/// Whether and where an account can be asked when it ends: the length of the address, 0 for any other list. And its answer; see core/ends.blood.
+@export("tv_ends_url")
+pub fn c_ends_url(address: [u8], mut out: [u8]) -> u32 { liste.url_into(address, mut out) }
+@export("tv_ends_in")
+pub fn c_ends_in(answer: [u8]) -> u64 { liste.ends_in(std.text.from_utf8_slice(answer) catch { _ => "" }) }

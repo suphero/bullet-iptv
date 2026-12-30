@@ -138,6 +138,25 @@ JNIEXPORT jbyteArray JNICALL J(account)(JNIEnv *env, jobject self, jlong h, jbyt
   return r;
 }
 
+JNIEXPORT jbyteArray JNICALL J(endsUrl)(JNIEnv *env, jobject self, jlong h, jbyteArray address) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (put(env, t, address, (*env)->GetArrayLength(env, address))) return 0;
+  if (!room(t, &t->out, &t->out_len, TEXT)) { fail(env, "out of memory"); return 0; }
+  u32 n = w2c_tvlist_tv_ends_url(&t->core, t->in, (*env)->GetArrayLength(env, address), t->out, t->out_len);
+  if (n > t->out_len) n = 0;
+  jbyteArray r = (*env)->NewByteArray(env, n);
+  if (r) (*env)->SetByteArrayRegion(env, r, 0, n, (jbyte *)at(t, t->out));
+  return r;
+}
+
+JNIEXPORT jlong JNICALL J(endsIn)(JNIEnv *env, jobject self, jlong h, jbyteArray answer) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(-1)
+  if (put(env, t, answer, (*env)->GetArrayLength(env, answer))) return -1;
+  return (jlong)w2c_tvlist_tv_ends_in(&t->core, t->in, (*env)->GetArrayLength(env, answer)); // the two that are no time come as -1 and -2
+}
+
 JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s, jlong past_s) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()

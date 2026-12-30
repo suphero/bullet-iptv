@@ -316,6 +316,17 @@ static void bad_places(void) {
     CHECK(!list_url(7, 0, 5, url, sizeof url));
 }
 
+/* Only the address of an account leads somewhere, and what does not fit is not written. */
+static void when_an_account_ends(void) {
+    const char *a = "http://h/get.php?username=a&password=b&type=m3u_plus", *to = "http://h/player_api.php?username=a&password=b", *other = "http://h/list.m3u";
+    uint8_t out[64];
+    CHECK(list_ends_url((const uint8_t *)a, strlen(a), out, sizeof out) == strlen(to) && memcmp(out, to, strlen(to)) == 0);
+    CHECK(list_ends_url((const uint8_t *)a, strlen(a), out, 10) == 0 && list_ends_url((const uint8_t *)other, strlen(other), out, sizeof out) == 0);
+    const char *yes = "{\"user_info\":{\"auth\":1,\"exp_date\":\"1830000000\"}}", *no = "{\"user_info\":{\"auth\":0}}", *odd = "<html>";
+    CHECK(list_ends_in((const uint8_t *)yes, strlen(yes)) == 1830000000 && list_ends_in((const uint8_t *)no, strlen(no)) == LIST_ENDS_REFUSED);
+    CHECK(list_ends_in((const uint8_t *)odd, strlen(odd)) == LIST_ENDS_ODD && list_ends_in(NULL, 0) == LIST_ENDS_ODD);
+}
+
 /* A list that came over a network: its end may be missing without a trace. */
 static void a_list_from_afar(void) {
     struct list_offer o;
@@ -411,6 +422,7 @@ int main(int argc, char **argv) {
         bad_places();
         another_folder();
         a_list_from_afar();
+        when_an_account_ends();
         reader_during_swap();
         killed_while_importing(argc > 1 ? atoi(argv[1]) : 60);
     }

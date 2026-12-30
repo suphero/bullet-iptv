@@ -14,8 +14,8 @@ final class Named: Kept {
 final class Lists {
     /// What belongs to one list. Entered guide addresses are common to all, those a list names itself go with it.
     final class Shelf {
-        let list: ListFile, renewal: Renewal, guideFile: GuideFile, guide: Renewal, own: Own
-        init(_ list: ListFile, _ renewal: Renewal, _ guideFile: GuideFile, _ guide: Renewal, _ own: Own) { self.list = list; self.renewal = renewal; self.guideFile = guideFile; self.guide = guide; self.own = own }
+        let list: ListFile, renewal: Renewal, guideFile: GuideFile, guide: Renewal, own: Own, ends: Expiry?
+        init(_ list: ListFile, _ renewal: Renewal, _ guideFile: GuideFile, _ guide: Renewal, _ own: Own, _ ends: Expiry? = nil) { self.ends = ends; self.list = list; self.renewal = renewal; self.guideFile = guideFile; self.guide = guide; self.own = own }
         var there: Bool { list.current != nil }
     }
     /// The guide addresses that the list names; not known before it is read, and until then nothing is fetched for one that just came into use.
@@ -56,11 +56,11 @@ final class Lists {
     private var blank: Bool { s.next != s.use && !now.there && !now.renewal.hasUrl }
 
     /// One connection and one list at a time: whether something else than this list, or its guide, is being fetched.
-    func busyBeside(_ id: Int, guide: Bool) -> Bool { all.contains { $1.renewal.busy && (guide || $0 != id) || $1.guide.busy && (!guide || $0 != id) } }
+    func busyBeside(_ id: Int, guide: Bool) -> Bool { all.contains { $1.renewal.busy && (guide || $0 != id) || $1.guide.busy && (!guide || $0 != id) || $1.ends?.busy == true } }
 
     /// Every few minutes, and whenever playing began or ended.
     func beat() {
-        if playing() { for x in all.values { x.renewal.beat(); x.guide.beat() }; return }
+        if playing() { for x in all.values { x.renewal.beat(); x.guide.beat(); x.ends?.beat() }; return }
         settle(); room()
         if s.next != 0 { all[s.next]?.renewal.beat() }
         now.renewal.beat(); now.guide.beat()
@@ -79,7 +79,7 @@ final class Lists {
     }
     private func change(_ id: Int) {
         let was = now; s.use = id; s.next = 0; save()
-        was.renewal.rest(); was.guide.rest()
+        was.renewal.rest(); was.guide.rest(); was.ends?.rest()
         now.own.unread = true; now.guide.look()
         room(); onUse(); onChange(); now.renewal.beat()
     }
@@ -115,7 +115,7 @@ final class Lists {
         guard let x = all[id] else { return "none" }
         if id == s.use { return "used" }
         s.lists.removeAll { $0 == id }; all[id] = nil; if s.next == id { s.next = 0 }
-        save(); x.renewal.rest(); x.guide.rest(); wipe(id); onChange()
+        save(); x.renewal.rest(); x.guide.rest(); x.ends?.rest(); wipe(id); onChange()
         return nil
     }
     var shown: [Shown] { blank && s.lists.count == 1 ? [] : s.lists.filter { $0 != s.use || !blank }.map { let x = all[$0]!; return Shown(id: $0, count: x.list.count, used: $0 == s.use, coming: $0 == s.next, why: x.renewal.why) } }

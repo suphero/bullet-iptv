@@ -19,6 +19,7 @@ import ev.iptv.box.link.Announce
 import ev.iptv.box.link.Identity
 import ev.iptv.box.link.Pairing
 import ev.iptv.box.data.Download
+import ev.iptv.box.data.Expiry
 import ev.iptv.box.data.GuideDesk
 import ev.iptv.box.data.GuideFetch
 import ev.iptv.box.data.GuideFile
@@ -35,6 +36,8 @@ import ev.iptv.box.link.Server
 import ev.iptv.box.link.Store
 import ev.iptv.box.list.BloodCore
 import ev.iptv.box.list.Book
+import ev.iptv.box.list.endsIn
+import ev.iptv.box.list.endsUrl
 import ev.iptv.box.list.household
 import ev.iptv.box.list.smallGuide
 import ev.iptv.box.play.Last
@@ -79,7 +82,7 @@ class BoxService : Service() {
     private fun of(id: Int, name: String) = name.substringBefore('.') + (if (id == 1) "" else "-$id") + if ('.' in name) ".json" else ""
     private fun wipe(id: Int) {
         for (d in listOf("list", "guide")) File(filesDir, of(id, d)).deleteRecursively()
-        for (f in listOf("renewal.json", "guide.json")) AtomicFile(File(filesDir, of(id, f))).delete()
+        for (f in listOf("renewal.json", "guide.json", "ends.json")) AtomicFile(File(filesDir, of(id, f))).delete()
         Vault(this, of(id, "list-address")).drop(); Vault(this, of(id, "list-guide")).drop()
         if (prefs.contains(of(id, "past"))) prefs.edit().remove(of(id, "past")).apply()
     }
@@ -96,8 +99,12 @@ class BoxService : Service() {
         fun came(done: (String?) -> Unit): (String?) -> Unit = { why -> main.post { if (why == null && used()) showGuide(); done(why); lists.beat() } }
         val guide = GuideDesk(guideFile, kept(of(id, "guide.json")), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { lists.busyBeside(id, true) },
             fetch = { urls, done -> fetch.start(urls, false, came(done)) }, look = { urls, done -> fetch.start(urls, true, came(done)) }, more = { lists.now.guideMore }, given = Vault(this, of(id, "list-guide"))) { if (used()) { server?.broadcast(it); MainActivity.shown?.settled() } }
-        val desk = ListDesk(list, renewal, more = { lists.now.more }) { server?.broadcast(it); tellLists(); MainActivity.shown?.let { a -> readList(); a.settled() } }
-        return Lists.Parts(list, renewal, guideFile, guide, desk).also { p = it }
+        val ends = Expiry(kept(of(id, "ends.json")), renewal::address, System::currentTimeMillis, ::playing, wait = { lists.busyBeside(0, true) }, to = ::endsUrl, fetch = { url, done ->
+            var at = 0L
+            Download({ from, _ -> endsIn(from).let { n -> if (n >= 0) { at = n; null } else if (n == -2L) "refused" else "odd" } }).start(url) { why -> main.post { done(why, at) } }
+        }) { if (used()) p.desk.tell(); main.post(lists::beat) }
+        val desk = ListDesk(list, renewal, more = { lists.now.more }, ends = ends) { server?.broadcast(it); tellLists(); MainActivity.shown?.let { a -> readList(); a.settled() } }
+        return Lists.Parts(list, renewal, guideFile, guide, desk, ends).also { p = it }
     }
     private var toldLists = ""
     /** The same is not told twice. */

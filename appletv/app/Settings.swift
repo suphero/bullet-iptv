@@ -3,6 +3,14 @@ import UIKit
 struct Row { let name: String; var value = ""; var on = false; var act: () -> Void = {} }
 
 /// How the last download went, in one line.
+func ago(_ then: Int64) -> String {
+    let m = Int((clock() - then) / 60_000)
+    return m < 2 ? Said.say("just_now") : m < 60 ? Said.count("minutes_ago", m) : m < 48 * 60 ? Said.count("hours_ago", m / 60) : Said.count("days_ago", m / 1440)
+}
+func day(_ s: Int64) -> String {
+    let d = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date(timeIntervalSince1970: Double(s)))
+    return Said.say("date_n", String(format: "%02d", d.day!), String(format: "%02d", d.month!), "\(d.year!)")
+}
 func lately() -> String { let r = Home.one.renewal!; return r.busy ? Said.say("getting_the_list") : lately(r.why, r.last) }
 func lately(_ why: String, _ last: Int64) -> String {
     switch why {
@@ -16,8 +24,7 @@ func lately(_ why: String, _ last: Int64) -> String {
     default: return Said.say("the_download_was_cut_off_it_will")
     }
     if last == 0 { return Said.say("not_refreshed_yet") }
-    let m = Int((clock() - last) / 60_000)
-    return Said.say("refreshed", m < 2 ? Said.say("just_now") : m < 60 ? Said.count("minutes_ago", m) : m < 48 * 60 ? Said.count("hours_ago", m / 60) : Said.count("days_ago", m / 1440))
+    return Said.say("refreshed", ago(last))
 }
 
 /// Rows, and pages of rows behind them.
@@ -130,9 +137,29 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
             func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }
             all.append(Row(name: Said.say("how_often_to_refresh"), value: often(r.every)) { [unowned self] in go(Said.say("how_often_to_refresh")) { s in Renewal.choices.map { x in s.pick(often(x), x == r.every) { r.each(x) } } } })
+            if let e = endsRow() { all.append(e) }
             all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(Said.say("the_current_list_stays_and_is_not")) { r.forget() } })
-        }
+        } else if let e = endsRow() { all.append(e) }
         return all
+    }
+    /// When the subscription ends: by the list itself, or asked for once by who presses it.
+    private func endsRow() -> Row? {
+        let h = Home.one, name = Said.say("ends")
+        if h.book.ends > 0 { return Row(name: name, value: Said.say("ends_in_list", day(h.book.ends))) }
+        guard let e = h.lists.now.ends, e.account else { return nil }
+        let about: String
+        switch e.why {
+        case _ where e.busy: about = Said.say("ends_asking")
+        case "": about = !e.known ? Said.say("ends_ask") : e.at == 0 ? Said.say("ends_never", ago(e.asked)) : Said.say(e.at * 1000 < clock() ? "ends_over" : "ends_date", day(e.at), ago(e.asked))
+        case "refused": about = Said.say("the_provider_refused_check_the_address")
+        case "no_network": about = Said.say("no_internet_connection")
+        case "odd", "not_found": about = Said.say("ends_odd")
+        default: about = Said.say("the_provider_does_not_answer_right_now")
+        }
+        return Row(name: name, value: about) { [unowned self] in
+            guard let why = e.ask(), let text = ["playing": "close_the_stream_first_your_subscription_plays", "soon": "ends_soon", "busy": "ends_busy"][why] else { return }
+            let a = UIAlertController(title: Said.say(text), message: nil, preferredStyle: .alert); a.addAction(UIAlertAction(title: "OK", style: .cancel)); present(a, animated: true)
+        }
     }
 
     func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { rows.count }

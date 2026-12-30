@@ -32,7 +32,7 @@ final class Home {
     private static var caches: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0] }
     private static func wipe(_ id: Int) {
         for d in ["list", "guide"] { try? FileManager.default.removeItem(at: caches.appendingPathComponent(d + Lists.tail(id))) }
-        for k in ["list", "renewal", "guide-renewal", "past"] { UserDefaults.standard.removeObject(forKey: k + Lists.tail(id)) }
+        for k in ["list", "renewal", "guide-renewal", "ends", "past"] { UserDefaults.standard.removeObject(forKey: k + Lists.tail(id)) }
         for k in ["address", "own-guide"] { Vault().write(k + Lists.tail(id), "") }
     }
     private func shelf(_ id: Int) -> Lists.Shelf {
@@ -49,7 +49,13 @@ final class Home {
         renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in lists.beat() } }
         renewal.onMove = { own.give("") }
         guide.onChange = { [unowned self] in tell(false, settingsOnly: true) }
-        return Lists.Shelf(list, renewal, file, guide, own)
+        let asker = Fetch { _, _ in "odd" }
+        let ends = Expiry(kept, url: { [unowned renewal] in renewal.address }, now: clock, playing: playing, wait: { [unowned self] in lists.busyBeside(0, guide: true) }, to: Core.endsUrl) { a, done in
+            var at: Int64 = 0
+            asker.take = { f, _ in let r = (try? Data(contentsOf: f, options: .mappedIfSafe)).map(Core.endsIn) ?? ("odd", 0); at = r.at; return r.why }
+            return asker.start(a) { done($0, at) } }
+        ends.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in lists.beat() } }
+        return Lists.Shelf(list, renewal, file, guide, own, ends)
     }
     func start() { showGuide(); read(); beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in beat() } }
     /// The list goes first when both are due.

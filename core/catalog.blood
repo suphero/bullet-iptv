@@ -27,6 +27,7 @@ pub struct Catalog {
     open_end: bool
     odd_end: bool
     guides: Vec<str>
+    ends_: u64
     // Channels with a guide's name for them, in the order of the list.
     guide_recs: Vec<u32>
     guide_names: Vec<str>
@@ -66,7 +67,7 @@ pub fn finish(move b: Builder) -> Catalog {
         recs: std.mem.take(mut b.recs), names: std.mem.take(mut b.names), folded: std.mem.take(mut b.folded),
         groups_: [], starts: [], items_: [], shows_: [], show_folds: std.bytes.Bytes.new(), eps: [], seasons_: [], numbers_: [], show_: [],
         skipped: b.skipped, open_end: b.open_end, odd_end: b.odd_end,
-        guides: std.mem.take(mut b.guides), guide_recs: std.mem.take(mut b.guide_recs), guide_names: std.mem.take(mut b.guide_names),
+        ends_: b.ends, guides: std.mem.take(mut b.guides), guide_recs: std.mem.take(mut b.guide_recs), guide_names: std.mem.take(mut b.guide_names),
         extras: std.mem.take(mut b.extras),
     }
     for g in 0..b.group_names.len() {
@@ -136,6 +137,9 @@ pub fn Catalog.items(c: Catalog, g: u32) -> [u32] {
 
 /// Where the list says that its programme guide is. An address may hold the subscription: never show or log it.
 pub fn Catalog.guide_urls(c: Catalog) -> Vec<str> { c.guides.clone() }
+
+/// When the subscription ends by the list's own word, in seconds since 1970; 0 when it does not say.
+pub fn Catalog.ends(c: Catalog) -> u64 { c.ends_ }
 
 /// The name a programme guide has for a channel, empty without one.
 pub fn Catalog.guide_id(c: Catalog, r: u32) -> str {

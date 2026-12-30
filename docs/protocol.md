@@ -68,9 +68,10 @@ The list is the household's single copy: the box refreshes it from the address, 
 
 | Message | Fields | Reply |
 |---|---|---|
-| `list_info` | | `{"t":"list_info","version","size","sha","count","has_url","every","last","why","busy"}`; if a short list is awaiting approval, `asks` (number of entries). The same message goes to all phones, without `n`, on every change. If there is no list file on the box, `version` is 0 |
+| `list_info` | | `{"t":"list_info","version","size","sha","count","has_url","every","last","why","busy"}`; if a short list is awaiting approval, `asks` (number of entries). If the address is that of an account (`…/get.php?username=…&password=…`), `ends`: `{"known","at","asked","why","busy"}`, where `at` is in seconds and 0 when there is no end date, `asked` in milliseconds, and `why` one word when the last question got no answer (`refused`, `odd`, `not_found`, `no_network`, `unavailable`, `io`). A box that cannot ask leaves it out, and then a phone does not offer it. The same message goes to all phones, without `n`, on every change. If there is no list file on the box, `version` is 0 |
 | `list_url` | `url` (optional), `every` 0, 12, 24 or 168 hours | `ok`, `bad`, `failed`. Without `url` only the interval changes |
 | `list_refresh` | | `ok`, `no_url`, `playing` |
+| `list_ends` | | Asks the provider once when the subscription ends; the answer comes with the next `list_info`. `ok`, `none` (the address is not that of an account), `playing`, `soon` (less than a minute after the last time), `busy` (something is being fetched). The box never asks by itself |
 | `list_forget` | | Deletes the address; the list stays |
 | `list_accept`, `list_discard` | | Uses or deletes the pending short list |
 | `list_get` | `from` | `{"t":"list","version","size","sha"}`, followed by raw chunks (at most 256 KB, each preceded by its length) |

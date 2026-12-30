@@ -130,6 +130,27 @@ static jint JNICALL make_guide(JNIEnv *env, jclass c, jobjectArray files, jlong 
     if (o) (*env)->ReleaseStringUTFChars(env, out, o);
     return r;
 }
+/// Where an account can be asked when it ends, or nothing; and what it answered.
+static jbyteArray JNICALL ends_url(JNIEnv *env, jclass c, jbyteArray address) {
+    (void)c;
+    uint8_t out[8192];
+    const jsize n = (*env)->GetArrayLength(env, address);
+    jbyte *a = (*env)->GetByteArrayElements(env, address, NULL);
+    const size_t len = a ? list_ends_url((const uint8_t *)a, (size_t)n, out, sizeof out) : 0;
+    if (a) (*env)->ReleaseByteArrayElements(env, address, a, JNI_ABORT);
+    jbyteArray r = (*env)->NewByteArray(env, (jsize)len);
+    if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize)len, (const jbyte *)out);
+    return r;
+}
+static jlong JNICALL ends_in(JNIEnv *env, jclass c, jbyteArray answer) {
+    (void)c;
+    const jsize n = (*env)->GetArrayLength(env, answer);
+    jbyte *a = (*env)->GetByteArrayElements(env, answer, NULL);
+    const uint64_t at = a ? list_ends_in((const uint8_t *)a, (size_t)n) : LIST_ENDS_ODD;
+    if (a) (*env)->ReleaseByteArrayElements(env, answer, a, JNI_ABORT);
+    return (jlong)at; // the two that are no time come as -1 and -2
+}
+
 static jint JNICALL take_guide(JNIEnv *env, jclass c, jstring file, jstring out) {
     (void)c;
     const char *f = (*env)->GetStringUTFChars(env, file, NULL), *o = f ? (*env)->GetStringUTFChars(env, out, NULL) : NULL;
@@ -161,6 +182,8 @@ int32_t app_register(uint64_t vm_bits) {
         { "listAccept", "(Ljava/lang/String;)I", (void *)accept_list },
         { "listReady", "()[B", (void *)ready },
         { "guideMake", "([Ljava/lang/String;JJLjava/lang/String;)I", (void *)make_guide },
+        { "endsUrl", "([B)[B", (void *)ends_url },
+        { "endsIn", "([B)J", (void *)ends_in },
         { "guideTake", "(Ljava/lang/String;Ljava/lang/String;)I", (void *)take_guide },
         { "instead", "(Ljava/lang/String;)V", (void *)instead },
         { "picture", "(III)Ljava/lang/String;", (void *)picture },

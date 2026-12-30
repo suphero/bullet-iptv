@@ -120,12 +120,13 @@ test "changing_to_a_list_with_a_file_asks_no_provider" {
     opened(mut s, 1, HOME_LIST, "aaa", 3)
     listed(mut s, "done\n14\n")
     s.linked(text_event(LINK_TICK, 0, ""))
-    assert jobs(s) == [LIST_USE]
+    // The shell looks once whether the address of a list from before is that of an account; nobody else is asked.
+    assert jobs(s) == [LIST_USE, LIST_ENDS] && orders_of(s, LIST_ENDS) == ["1\nkind"]
     assert s.choices()[0].used
     // Its own times came along.
     assert s.house.list.last == DAY0 - 5400000
     apply(mut s, .ListUse { id: 1 })
-    assert jobs(s) == [LIST_USE]
+    assert jobs(s) == [LIST_USE, LIST_ENDS]
 }
 
 test "only_the_list_in_use_is_renewed_and_by_its_own_time" {

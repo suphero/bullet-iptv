@@ -32,6 +32,8 @@ final class Renewal {
         if let o = try? JSONDecoder().decode(State.self, from: Data(kept.read(name + "renewal").utf8)) { s = o }
     }
     var hasUrl: Bool { !target.isEmpty }
+    /// Only for `Expiry`.
+    var address: String { url }
     private var target: String { let o = own(); return o.isEmpty ? url : o }
     var busy: Bool { stop != nil }
     var every: Int { s.every }

@@ -25,10 +25,10 @@ class Lists(
     /** Another list is in use. */
     private val used: () -> Unit,
 ) {
-    class Parts(val list: ListFile, val renewal: Renewal, val guideFile: GuideFile, val guide: GuideDesk, val desk: ListDesk)
+    class Parts(val list: ListFile, val renewal: Renewal, val guideFile: GuideFile, val guide: GuideDesk, val desk: ListDesk, val ends: Expiry? = null)
     /** The one in use. [more] and [guideMore] are added to the versions of its files: what the phones see only grows, also from list to list. */
     class Now(val parts: Parts, val more: Int, val guideMore: Int) {
-        val list get() = parts.list; val renewal get() = parts.renewal; val guideFile get() = parts.guideFile; val guide get() = parts.guide; val desk get() = parts.desk
+        val list get() = parts.list; val renewal get() = parts.renewal; val guideFile get() = parts.guideFile; val guide get() = parts.guide; val desk get() = parts.desk; val ends get() = parts.ends
         /** What the phones know the list by. */
         val version get() = list.meta.version + more
     }
@@ -64,11 +64,11 @@ class Lists(
     private fun blank(o: One) = o.id != next && o.name.isEmpty() && !o.p.list.there && !o.p.renewal.hasUrl
 
     /** One connection and one list at a time: whether something else than this list, or its guide, is being fetched. */
-    fun busyBeside(id: Int, guide: Boolean) = all.any { it.p.renewal.busy && (guide || it.id != id) || it.p.guide.busy && (!guide || it.id != id) }
+    fun busyBeside(id: Int, guide: Boolean) = all.any { it.p.renewal.busy && (guide || it.id != id) || it.p.guide.busy && (!guide || it.id != id) || it.p.ends?.busy == true }
 
     /** Every few minutes, and whenever playing began or ended. */
     fun beat() {
-        if (playing()) { for (o in all) { o.p.renewal.beat(); o.p.guide.beat() }; return }
+        if (playing()) { for (o in all) { o.p.renewal.beat(); o.p.guide.beat(); o.p.ends?.beat() }; return }
         settle(); room()
         one(next)?.p?.renewal?.beat(); now.renewal.beat(); now.guide.beat()
         val ms = one(next)?.p?.renewal?.left() ?: return
@@ -90,7 +90,7 @@ class Lists(
         next = 0; use = o.id
         now = now(o, old.version + 1 - o.p.list.meta.version, old.guideFile.meta.version + old.guideMore + 1 - o.p.guideFile.meta.version)
         save()
-        was?.p?.run { renewal.rest(); guide.rest() }
+        was?.p?.run { renewal.rest(); guide.rest(); ends?.rest() }
         o.p.guide.look()
         room(); used(); changed(); o.p.renewal.beat()
     }
@@ -145,7 +145,7 @@ class Lists(
         val o = one(id)?.takeIf { !blank(it) } ?: return "none"
         if (id == use) return "used"
         all -= o; if (next == id) next = 0
-        save(); o.p.renewal.rest(); o.p.guide.rest(); wipe(id); changed()
+        save(); o.p.renewal.rest(); o.p.guide.rest(); o.p.ends?.rest(); wipe(id); changed()
         return null
     }
 

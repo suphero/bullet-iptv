@@ -31,6 +31,11 @@ object Native {
     @JvmStatic external fun listBytes(): java.nio.ByteBuffer?
     @JvmStatic external fun listDiscard(dir: String)
 
+    /** Where the account behind a list's address can be asked when it ends; empty for any other address. Never to be logged. */
+    @JvmStatic external fun endsUrl(address: ByteArray): ByteArray
+    /** The end by its answer in seconds since 1970, 0 when there is none; -1 when it says nothing, -2 when the account is refused. */
+    @JvmStatic external fun endsIn(answer: ByteArray): Long
+
     /** Makes the small guide out of [files]; [out] stays as it is without a good one. A place in [Lists.GUIDE_WHY]. */
     @JvmStatic external fun guideMake(files: Array<String>, nowS: Long, pastS: Long, out: String): Int
     /** The same for a small guide that the box made. */

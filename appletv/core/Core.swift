@@ -26,7 +26,7 @@ struct OnAir {
 final class Core {
     /// Numbered as in tv/lib.blood.
     enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on, numbered, between, past, newest }
-    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers, aboutIt, day, pastUrl }
+    enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers, aboutIt, day, pastUrl, ends }
     private let h: UInt64
     private var file: FileHandle?
     private var numbers = [UInt32](repeating: 0, count: 4096), bytes = [UInt8](repeating: 0, count: 4096)
@@ -42,6 +42,21 @@ final class Core {
         let n = Int(text.withUTF8 { tv_account($0.baseAddress, $0.count, &out, out.count) })
         let two = n <= out.count ? String(decoding: out[..<n], as: UTF8.self).split(separator: "\n").map(String.init) : []
         return two.count == 2 ? (two[0], two[1]) : nil
+    }
+
+    /// Where the account behind a list's address says when it ends; empty for any other address. Never logged.
+    static func endsUrl(_ address: String) -> String {
+        guard blood_thread_enter() == 0 else { return "" }; defer { blood_thread_leave() }
+        var a = address, out = [UInt8](repeating: 0, count: 8192)
+        let n = Int(a.withUTF8 { tv_ends_url($0.baseAddress, $0.count, &out, out.count) })
+        return blood_last_trap_code() == 0 && n <= out.count ? String(decoding: out[..<n], as: UTF8.self) : ""
+    }
+    /// Why its answer is none, or nil and the end in seconds, 0 when there is none.
+    static func endsIn(_ answer: Data) -> (why: String?, at: Int64) {
+        guard !answer.isEmpty, answer.count <= 1 << 16, blood_thread_enter() == 0 else { return ("odd", 0) }; defer { blood_thread_leave() }
+        let at = [UInt8](answer).withUnsafeBufferPointer { tv_ends_in($0.baseAddress, $0.count) }
+        if blood_last_trap_code() != 0 || at == .max { return ("odd", 0) }
+        return at == .max - 1 ? ("refused", 0) : at > UInt64(Int64.max) ? ("odd", 0) : (nil, Int64(at))
     }
 
     /// Gives it a whole file, piece by piece. False: it could not be read.

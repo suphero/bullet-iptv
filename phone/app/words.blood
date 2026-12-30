@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 488] = [
+const WORD_KEYS: [str; 499] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -109,6 +109,7 @@ const WORD_KEYS: [str; 488] = [
     "country.USA",
     "country.other",
     "current_has",
+    "date_n",
     "days_ago",
     "days_ago.one",
     "did_not_open",
@@ -116,6 +117,16 @@ const WORD_KEYS: [str; 488] = [
     "earlier",
     "edit",
     "edit_groups",
+    "ends",
+    "ends_ask",
+    "ends_asking",
+    "ends_busy",
+    "ends_date",
+    "ends_in_list",
+    "ends_never",
+    "ends_odd",
+    "ends_over",
+    "ends_soon",
     "enter_the_list_address",
     "episode_n",
     "episodes",
@@ -494,7 +505,7 @@ const WORD_KEYS: [str; 488] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 488] = [
+const WORDS: [[str; 2]; 499] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -600,6 +611,7 @@ const WORDS: [[str; 2]; 488] = [
     ["United States", "ABD"],
     ["Other", "Diğer"],
     ["The current one has {0} entries", "Şimdikinde {0} kayıt var"],
+    ["{2}-{1}-{0}", "{0}.{1}.{2}"],
     ["{0} days ago", "{0} gün önce"],
     ["{0} day ago", "{0} gün önce"],
     ["Did not open", "Açılamadı"],
@@ -607,6 +619,16 @@ const WORDS: [[str; 2]; 488] = [
     ["Earlier", "Daha önce"],
     ["Edit", "Düzenle"],
     ["Edit groups", "Grupları düzenle"],
+    ["End of the subscription", "Abonelik bitişi"],
+    ["Ask the provider once", "Sağlayıcıya bir kez sor"],
+    ["Asking the provider…", "Sağlayıcıya soruluyor…"],
+    ["Something is being fetched. Try again in a moment.", "Şu an bir şey indiriliyor. Birazdan yeniden dene."],
+    ["{0}, asked {1}", "{0}, {1} soruldu"],
+    ["{0}, by the list itself", "{0}, listede yazıyor"],
+    ["No end date, asked {0}", "Bitiş tarihi yok, {0} soruldu"],
+    ["The provider does not tell the date.", "Sağlayıcı tarihi söylemiyor."],
+    ["It ended on {0}, asked {1}", "{0} tarihinde bitmiş, {1} soruldu"],
+    ["Asked less than a minute ago.", "Bir dakikadan kısa süre önce soruldu."],
     ["Enter the list address", "Liste adresini gir"],
     ["Episode {0}", "{0}. bölüm"],
     ["{0} episodes", "{0} bölüm"],
