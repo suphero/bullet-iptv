@@ -88,6 +88,7 @@ class MainActivity : Activity() {
 
     fun show(s: Status, next: Item?, countdown: Int?) {
         val on = s.item != null
+        player.bar.asking = BoxService.now?.remote?.asking == true
         player.bar.set(s, next, countdown)
         if (s.item?.key != aired) { aired = s.item?.key; player.bar.air = null; told = false; air() }
         tellAir()
@@ -161,9 +162,17 @@ class MainActivity : Activity() {
         if (!playing || hands.status().item?.live == true) BoxService.now?.book?.numbered { if (it) dial.digit(d) }
     }
 
+    /** The key that says somebody still watches does nothing else, however long it is held. */
+    private var answered = false
+
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         val k = KEYS[e.keyCode]
         val d = when (e.keyCode) { in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> e.keyCode - KeyEvent.KEYCODE_0; in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> e.keyCode - KeyEvent.KEYCODE_NUMPAD_0; else -> -1 }
+        if (e.action == KeyEvent.ACTION_DOWN) BoxService.now?.remote?.let {
+            if (e.repeatCount == 0) answered = it.asking && (k != null || d >= 0)
+            it.here()
+        }
+        if (answered) { if (e.action == KeyEvent.ACTION_UP) answered = false; return true }
         if (d >= 0 && browser != null && (playing || !resting && browser?.writing != true)) {
             if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 && player.panel.menu == null) digit(d)
             if (!playing) { idle.removeCallbacks(tire); idle.postDelayed(tire, 5 * 60_000) }

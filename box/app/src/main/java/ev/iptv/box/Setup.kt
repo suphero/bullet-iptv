@@ -56,6 +56,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             else row(Said.say("tv.guide"), guideLately()) { go(::guideRows) },
             row(Said.say("groups_and_pin"), if (known.isEmpty()) "" else Said.say("shown_hidden", "${known.count { !it.hidden }}", "${known.count { it.hidden }}")) { go(::groupRows) },
             row(Said.say("subtitle_size"), sizes()[remote.size]) { go { sizes().mapIndexed { i, s -> pick(s, i == remote.size) { remote.resize(i) } } } },
+            row(Said.say("tv.alone"), after(remote.alone)) { go { listOf(1, 2, 3, 4, 6, 0).map { h -> pick(after(h), h == remote.alone) { remote.leave(h) } } } },
             row(Said.say("app_language"), languages.find { it.first == Said.lang }?.second ?: Said.lang) { go { languages.map { (code, name) -> pick(name, code == Said.lang) { remote.speak(code) } } } },
             row(Said.say("about"), version()) { go(::aboutRows) },
         )
@@ -74,6 +75,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
         row(Said.say("use_the_new_list"), Said.say("new_list_is_shorter", "$n", "${list.meta.count}")) { remote.desk("list_accept") },
         row(Said.say("keep_the_old_one")) { remote.desk("list_discard") },
     ) } ?: emptyList()
+    private fun after(hours: Int) = if (hours == 0) Said.say("off") else Said.count("tv.alone_after", hours)
     private fun sizes() = listOf(Said.say("small"), Said.say("medium"), Said.say("large"))
 
     private fun toggles(kind: Int): List<Menu.Row> {

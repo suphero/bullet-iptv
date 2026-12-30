@@ -51,10 +51,28 @@ class Remote(
     var size = 1
     private val next get() = items.getOrNull(index + 1)
 
+    /** The TV asks whether anybody still watches: a channel would hold the subscription's only connection all night, the TV switched off. */
+    var asking = false; private set
+    /** After so many hours without a key or a command; 0 is never. */
+    var alone = 3; private set
+    var onAlone: (Int) -> Unit = {}
+    private var doubt: (() -> Unit)? = null
+
+    /** A person is there: pressed a key, or did something on a phone. What goes on by itself, like the next episode, does not count. */
+    fun here() {
+        val asked = asking
+        trust()
+        if (alone > 0) doubt = later(alone * HOUR_MS) { doubt = null; if (busy) { asking = true; doubt = later(ANSWER_MS) { stop() }; tell() } }
+        if (asked) tell()
+    }
+    private fun trust() { doubt?.invoke(); doubt = null; asking = false }
+    fun leave(hours: Int) { alone = hours; onAlone(hours); here() }
+
     fun handle(phone: Phone, m: JSONObject, reply: (JSONObject) -> Unit) {
         val n = m.opt("n") as? Int ?: 0
         val ok = { reply(JSONObject().put("t", "ok").put("n", n)) }
         try {
+            if (m.optString("t") in BY_HAND) here()
             when (m.optString("t")) {
                 "play" -> { list(m); ok() }
                 "pause" -> { some(); if (countdown != null) calm() else player.pause(); done(ok) }
@@ -127,7 +145,7 @@ class Remote(
     fun surf(by: Int) { if (index + by in items.indices) step(by) else if (items.isNotEmpty()) onAct() }
     fun jump(i: Int) { if (i in items.indices && i != index) step(i - index, 0) }
     fun choose(sound: Boolean, id: Int) { if (player.status().item != null) { if (sound) player.audio(id) else player.subtitle(id); done {} } }
-    fun stop(done: () -> Unit = {}) { calm(); keep(); items = emptyList(); player.stop(done); changed(player.status()) }
+    fun stop(done: () -> Unit = {}) { calm(); trust(); keep(); items = emptyList(); player.stop(done); changed(player.status()) }
 
     /** Another app came over ours. A paused film still holds the subscription's only connection, so not for long. */
     fun covered() {
@@ -235,5 +253,9 @@ class Remote(
         /** A paused film holds the subscription's only connection, and a still picture burns into the TV. */
         const val PARK_MS = 3 * 60_000L
         const val LEAVE_MS = 15 * 60_000L
+        const val HOUR_MS = 3_600_000L
+        const val ANSWER_MS = 2 * 60_000L
+        /** What a phone sends only when it is touched; the language and the size of the subtitles may come by themselves. */
+        val BY_HAND = setOf("play", "pause", "resume", "seek", "skip", "audio", "subtitle", "volume", "next", "prev", "cancel_next")
     }
 }

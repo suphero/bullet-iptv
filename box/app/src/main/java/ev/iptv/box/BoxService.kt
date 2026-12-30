@@ -188,6 +188,8 @@ class BoxService : Service() {
         remote.onHouse = { main.removeCallbacks(tellHouse); main.postDelayed(tellHouse, 300) }
         remote.onAct = { MainActivity.shown?.view()?.bar?.poke() }
         remote.size = prefs.getInt("size", 1)
+        remote.leave(prefs.getInt("alone", 3))
+        remote.onAlone = { prefs.edit().putInt("alone", it).apply() }
         remote.onSpeak = { Said.speak(it); prefs.edit().putString("lang", it).apply(); MainActivity.shown?.settled() }
         remote.onSize = { MainActivity.shown?.view()?.size(it); prefs.edit().putInt("size", it).apply() }
         remote.numbers = {

@@ -482,6 +482,13 @@
   "tv.next_in": "Next: {0} · {1} s",
   "tv.next_at": "Next {0}  {1}",
   "tv.paused": "Paused · ",
+  "tv.still": "Are you still watching?",
+  "tv.still_help": "Press any key, or it stops in 2 minutes",
+  "tv.alone": "Ask if you are still watching",
+  "tv.alone_after": {
+    "one": "After {0} hour",
+    "other": "After {0} hours"
+  },
   "tv.ready": "Ready. Press OK on the remote, or choose on your phone",
   "tv.no_link": "The connection did not open, trying again",
   "tv.off_network": "The box is not on the network",

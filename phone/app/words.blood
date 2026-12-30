@@ -5,7 +5,7 @@ const VERSION: str = "1.1.0"
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 529] = [
+const WORD_KEYS: [str; 534] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -466,6 +466,9 @@ const WORD_KEYS: [str; 529] = [
     "tomorrow",
     "try_again",
     "tv.add_list",
+    "tv.alone",
+    "tv.alone_after",
+    "tv.alone_after.one",
     "tv.alone_help",
     "tv.entries",
     "tv.guide",
@@ -510,6 +513,8 @@ const WORD_KEYS: [str; 529] = [
     "tv.remove_list",
     "tv.scan",
     "tv.scan_help",
+    "tv.still",
+    "tv.still_help",
     "tv.unavailable",
     "tv.unsupported",
     "tv.waiting",
@@ -537,7 +542,7 @@ const WORD_KEYS: [str; 529] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 529] = [
+const WORDS: [[str; 2]; 534] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -998,6 +1003,9 @@ const WORDS: [[str; 2]; 529] = [
     ["Tomorrow", "Yarın"],
     ["Try again", "Yeniden dene"],
     ["Add a list", "Liste ekle"],
+    ["Ask if you are still watching", "Hâlâ izliyor musun diye sor"],
+    ["After {0} hours", "{0} saat sonra"],
+    ["After {0} hour", "{0} saat sonra"],
     ["Without a phone: press OK on the remote and enter the list address in Settings", "Telefonsuz da olur: kumandada OK'e bas ve liste adresini ayarlardan gir"],
     ["{0} entries", "{0} kayıt"],
     ["Programme guide", "Yayın akışı"],
@@ -1042,6 +1050,8 @@ const WORDS: [[str; 2]; 529] = [
     ["Remove a list", "Liste kaldır"],
     ["Scan to pair", "Eşleştirmek için okut"],
     ["In the Bullet IPTV app on your phone, open the devices and scan this code", "Telefonundaki Bullet IPTV uygulamasında cihazları aç ve bu kodu okut"],
+    ["Are you still watching?", "Hâlâ izliyor musun?"],
+    ["Press any key, or it stops in 2 minutes", "Bir tuşa bas, yoksa yayın 2 dakika içinde durur"],
     ["The stream does not answer right now", "Yayın şu an yanıt vermiyor"],
     ["The box cannot play this format", "Kutu bu yayının biçimini oynatamıyor"],
     ["Waiting…", "Bekleniyor…"],

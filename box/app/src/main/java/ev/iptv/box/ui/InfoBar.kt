@@ -25,6 +25,8 @@ class InfoBar(context: Context) : View(context) {
     private var status = Status()
     private var next: Item? = null
     private var countdown: Int? = null
+    /** Whether anybody still watches; said in place of the title until a key is pressed. */
+    var asking = false
     /** Where a jump with the remote would land. */
     var aim: Long? = null
         set(v) { field = v; if (v != null) poke() else invalidate() }
@@ -70,11 +72,11 @@ class InfoBar(context: Context) : View(context) {
         val ready = if (opening) prepared() else null
         if (opening) postInvalidateDelayed(500)
         val trouble = Words.trouble(status, ready)
-        val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null
+        val on = left > 0 || trouble != null || status.phase == Phase.PAUSED || status.sound || countdown != null || asking
         val now = System.currentTimeMillis() / 1000
         val a = air?.takeIf { i.live && !it.over(now) }
         val u = height / 1080f; val x = 96 * u; val w = width - 2 * x
-        val told = if (on && a != null && a.title.isNotEmpty() && trouble == null && countdown == null) about(a, u, w) else null
+        val told = if (on && a != null && a.title.isNotEmpty() && trouble == null && countdown == null && !asking) about(a, u, w) else null
         // The lines about the programme push what stands above them up; without them all is where it was.
         val up = if (told == null) 0f else told.height + 14 * u
         val high = if (on) .24f + up / height else 0f
@@ -84,9 +86,9 @@ class InfoBar(context: Context) : View(context) {
         if (left > 0) postInvalidateDelayed(minOf(left, 500))
         c.save(); c.translate(0f, -up)
         fill.shader = shade; c.drawRect(0f, height * .66f, width.toFloat(), height + up, fill); fill.shader = null
-        line(c, i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
-        val under = countdown?.let { Said.say("tv.next_in", next?.title ?: "", "$it") } ?: trouble ?: i.sub
-        if (a == null || a.title.isEmpty() || trouble != null || countdown != null) line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
+        line(c, if (asking) Said.say("tv.still") else i.title, x, 890 * u, 46 * u, 0xFFFFFFFF.toInt(), w)
+        val under = if (asking) Said.say("tv.still_help") else countdown?.let { Said.say("tv.next_in", next?.title ?: "", "$it") } ?: trouble ?: i.sub
+        if (a == null || a.title.isEmpty() || trouble != null || countdown != null || asking) line(c, under, x, 940 * u, 32 * u, 0xFFD0D8DE.toInt(), w)
         else {
             // The times stay whole however long the title is.
             val times = "   ${Words.hour(a.from)} – ${Words.hour(a.to)}"; text.textSize = 32 * u; val tw = text.measureText(times)

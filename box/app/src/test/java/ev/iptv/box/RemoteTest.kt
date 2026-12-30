@@ -106,6 +106,41 @@ class RemoteTest {
     }
     @Test fun nextAndPreviousWalkTheList() { play("a", "b", "c", index = 1); ok(say("""{"t":"next"}""")); assertEquals("play c 0", fake.did.last()); assertEquals("end", why(say("""{"t":"next"}"""))); ok(say("""{"t":"prev"}""")); assertEquals("play b 0", fake.did.last()) }
 
+    private val hours = 3 * 3_600_000L
+    private fun plays(vararg k: String, live: Boolean = false) { play(*k, live = live); fake.set(fake.now.copy(phase = Phase.PLAYING)); fake.did.clear() }
+    @Test fun afterThreeHoursAloneTheTvAsks() { plays("a", live = true); pass(hours - 1000); assertFalse(r.asking); pass(2000); assertTrue(r.asking); assertFalse("stop" in fake.did) }
+    @Test fun withoutAnAnswerItStopsAfterTwoMinutes() {
+        plays("a", live = true); pass(hours + 119_000); assertFalse("stop" in fake.did); pass(2000)
+        assertTrue("stop" in fake.did); assertFalse(r.asking); assertEquals("idle", sent.last().getString("phase"))
+    }
+    @Test fun aKeyAnswersAndThreeHoursBeginAnew() {
+        plays("a", live = true); pass(hours + 60_000); r.here(); assertFalse(r.asking)
+        pass(hours - 1000); assertFalse(r.asking); assertFalse("stop" in fake.did); pass(2000); assertTrue(r.asking)
+    }
+    @Test fun theTvIsToldWhenTheQuestionComesAndGoes() {
+        plays("a", live = true); val shown = ArrayList<Boolean>(); r.onState = { _, _, _ -> shown += r.asking }
+        pass(hours); assertTrue(shown.last()); r.here(); assertFalse(shown.last())
+    }
+    @Test fun whatAPersonDoesOnAPhoneAnswersToo() {
+        for (c in listOf("""{"t":"volume","level":30}""", """{"t":"pause"}""", """{"t":"resume"}""")) { plays("a", live = true); pass(hours + 1000); assertTrue(r.asking); ok(say(c)); assertFalse(c, r.asking) }
+    }
+    /** A phone in a pocket connects again and asks for these by itself. */
+    @Test fun whatAPhoneAsksByItselfIsNoAnswer() {
+        plays("a", live = true); pass(hours - 60_000)
+        for (c in listOf("positions", "shared", "phones", "numbers")) say("""{"t":"$c"}"""); say("""{"t":"subsize","size":2}"""); say("""{"t":"speak","lang":"tr"}""")
+        pass(61_000); assertTrue(r.asking)
+    }
+    @Test fun episodesThatFollowByThemselvesAreNoAnswer() {
+        play("a", "b", from = 0); fake.set(fake.now.copy(phase = Phase.PLAYING)); pass(hours - 60_000); ended(); pass(11_000)
+        assertEquals("play b 0", fake.did.last()); fake.set(fake.now.copy(phase = Phase.PLAYING)); pass(50_000); assertTrue(r.asking)
+    }
+    @Test fun whenNothingPlaysNothingIsAsked() { plays("a", live = true); say("""{"t":"stop"}"""); fake.did.clear(); pass(2 * hours); assertFalse(r.asking); assertFalse("stop" in fake.did) }
+    @Test fun aStopEndsTheQuestion() { plays("a", live = true); pass(hours + 1000); r.stop(); assertFalse(r.asking); fake.did.clear(); pass(hours); assertFalse("stop" in fake.did) }
+    @Test fun aFilmStoppedThatWayKeepsItsPlace() { plays("a"); fake.now = fake.now.copy(pos = 700_000); pass(hours + 121_000); assertTrue("stop" in fake.did); assertEquals(700_000, positions.resume("a")) }
+
+    @Test fun theHoursCanBeChosen() { val kept = ArrayList<Int>(); r.onAlone = { kept += it }; plays("a", live = true); r.leave(1); assertEquals(1, r.alone); assertEquals(listOf(1), kept); pass(3_599_000); assertFalse(r.asking); pass(2000); assertTrue(r.asking) }
+    @Test fun askingCanBeTurnedOff() { plays("a", live = true); r.leave(0); pass(24 * 3_600_000L); assertFalse(r.asking); assertFalse("stop" in fake.did); r.here(); pass(24 * 3_600_000L); assertFalse(r.asking) }
+
     @Test fun phonesListsNamesAndSaysWhichOneAsks() { val a = say("""{"t":"phones"}""")!!.getJSONArray("phones"); assertEquals("iPhone", a.getJSONObject(0).getString("name")); assertTrue(a.getJSONObject(0).getBoolean("me")) }
     @Test fun aRemovedPhoneIsForgottenBeforeItIsCut() {
         val other = phones.add("Tablet").id; ok(say("""{"t":"unpair","id":"$other"}""")); pass(1000); assertEquals(listOf(other), dropped); assertEquals(1, phones.all().size)
