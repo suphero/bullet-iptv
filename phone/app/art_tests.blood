@@ -1,0 +1,101 @@
+namespace phoneapp
+
+/// A film being opened here, its poster kept already.
+priv fn opening(rec: u32) -> State {
+    let s = ready()
+    apply(mut s, .Play { rec })
+    s
+}
+
+priv fn keep(mut s: State, rec: u32, shape: Shape) { let _ = s.posters.put(picture_key(rec, shape), ui.ImageId { raw: 9 }) }
+
+priv fn phase(mut s: State, p: PlayPhase) { s.link.state.phase = p }
+
+test "a_film_has_its_poster_a_channel_its_logo_an_episode_that_of_its_series" {
+    let film = opening(0)
+    assert film.own_art() is .Some(a) && a.0 == 0 && a.1 == .Tall
+    let s = ready()
+    let _ = s.attach(series(), 2)
+    apply(mut s, .Play { rec: 2 })
+    let show = s.cat.show_of(2) ?? liste.NONE
+    assert s.own_art() is .Some(b) && b.0 == s.show_picture(show) && b.1 == .Tall
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Kanal\nhttp://h/live/u/p/1.ts\n"), 3)
+    apply(mut s, .Play { rec: 0 })
+    assert s.own_art() is .Some(c) && c.0 == 0 && c.1 == .Logo
+    // A programme of the day before is no live stream, but it is still the channel's.
+    s.link.state.live = false
+    assert s.own_art() is .Some(d) && d.1 == .Logo
+}
+
+test "nothing_plays_here_nothing_is_asked_for" {
+    assert ready().own_art().is_none()
+    // What the TV plays has its picture on the page of the remote.
+    assert watching(FILM).own_art().is_none()
+}
+
+test "the_poster_is_large_until_the_picture_comes_and_then_small" {
+    let s = opening(0)
+    assert s.art_at() == .Off
+    keep(mut s, 0, .Tall)
+    assert s.art_at() == .Large
+    for p in [PlayPhase.Playing, PlayPhase.Paused, PlayPhase.Waiting, PlayPhase.Failed, PlayPhase.Ended] {
+        phase(mut s, p)
+        assert s.art_at() == .Under
+    }
+}
+
+test "without_a_picture_the_sound_alone_keeps_it_large" {
+    let s = opening(0)
+    keep(mut s, 0, .Tall)
+    phase(mut s, .Playing)
+    s.link.state.sound = true
+    assert s.art_at() == .Large
+    // Its place is taken by words and buttons then.
+    phase(mut s, .Failed)
+    assert s.art_at() == .Under
+    phase(mut s, .Playing)
+    s.link.state.countdown = 5
+    assert s.art_at() == .Under
+}
+
+test "the_large_poster_leaves_room_for_the_buttons_on_every_screen" {
+    let sizes: Vec<(f32, f32)> = [(390.0, 844.0), (844.0, 390.0), (360.0, 640.0), (640.0, 360.0), (800.0, 1280.0), (1280.0, 800.0), (1024.0, 768.0), (700.0, 650.0)]
+    for z in sizes {
+        let s = opening(0)
+        keep(mut s, 0, .Tall)
+        s.resize(z.0, z.1)
+        for shape in [Shape.Tall, Shape.Logo] {
+            let (w, h) = s.large_art(shape)
+            let beside = z.0 > z.1
+            assert w > 60.0 && h > 60.0 && h <= 285.0
+            if beside { assert w * 2.0 + TRANSPORT_W + 2.0 * ART_GAP <= z.0 && h <= s.middle_h() }
+            else { assert w <= z.0 && h + ART_GAP + TRANSPORT_H <= s.middle_h() }
+        }
+    }
+}
+
+test "a_screen_too_low_for_a_large_poster_shows_the_small_one" {
+    let s = opening(0)
+    keep(mut s, 0, .Tall)
+    s.resize(480.0, 260.0)
+    assert s.art_at() == .Small
+}
+
+test "on_an_upright_phone_the_small_poster_leaves_the_title_its_line" {
+    let s = opening(0)
+    keep(mut s, 0, .Tall)
+    phase(mut s, .Paused)
+    let sizes: Vec<(f32, f32)> = [(390.0, 844.0), (360.0, 640.0), (430.0, 932.0)]
+    for z in sizes {
+        s.resize(z.0, z.1)
+        assert s.art_at() == .Under
+        // It ends above a video of the usual shape.
+        let (w, h) = s.under_art(.Tall)
+        assert w >= 60.0 && s.edges.top + TOP_H + h <= (z.1 - z.0 * 0.5625) / 2.0
+    }
+    let wide: Vec<(f32, f32)> = [(844.0, 390.0), (800.0, 1280.0)]
+    for z in wide {
+        s.resize(z.0, z.1)
+        assert s.art_at() == .Small
+    }
+}

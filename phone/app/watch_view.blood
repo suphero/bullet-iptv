@@ -35,6 +35,56 @@ fn State.frame_order(mut s: State) -> Option<str> {
     .Some(text)
 }
 
+/// How the picture of what plays here is shown: large in place of the video, small beside the title,
+/// or under the title on an upright phone, whose title needs the whole line.
+@derive(Copy, Eq)
+priv enum ArtAt { Off, Small, Under, Large }
+
+const ART_GAP: f32 = 24.0
+/// The three buttons, and with the word below them.
+const TRANSPORT_W: f32 = 256.0
+const TRANSPORT_H: f32 = 114.0
+const TOP_H: f32 = 72.0
+const INTO_H: f32 = 36.0
+/// The bar with its times and the line of buttons, or the programme on now.
+const BOTTOM_H: f32 = 126.0
+
+/// The entry whose picture stands for what plays here: the film's, the series' for an episode, the channel's logo.
+fn State.own_art(s: State) -> Option<(u32, Shape)> {
+    if s.far() || s.link.state.phase == .Idle { return .None }
+    let .Some(rec) = s.on_tv else { return .None }
+    if s.cat.rec(rec).kind == .Live { return .Some((rec, .Logo)) }
+    .Some((if s.cat.show_of(rec) is .Some(show) { s.show_picture(show) } else { rec }, .Tall))
+}
+
+/// Height between the title and the bar.
+fn State.middle_h(s: State) -> f32 { s.view_h - s.edges.top - s.edges.bottom - TOP_H - INTO_H - BOTTOM_H - if s.air_there().is_some() { AIR_MORE } else { 0.0 } }
+
+/// The large picture's size: left of the buttons on a wide screen, above them on an upright one.
+fn State.large_art(s: State, shape: Shape) -> (f32, f32) {
+    let ratio: f32 = if shape == .Logo { 1.6 } else { 1.0 / 1.5 }
+    let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
+    let (w, h) = if s.panel_beside() { ((s.view_w - TRANSPORT_W) / 2.0 - ART_GAP - side, s.middle_h()) } else { (s.view_w - 2.0 * side, s.middle_h() - TRANSPORT_H - ART_GAP) }
+    let high = std.num.min<f32>(std.num.min<f32>(h, w / ratio), if shape == .Logo { 137.0 } else { 285.0 })
+    (high * ratio, high)
+}
+
+fn State.art_at(s: State) -> ArtAt {
+    let .Some((rec, shape)) = s.own_art() else { return .Off }
+    if s.posters.peek(picture_key(rec, shape)).is_none() { return .Off }
+    let x = s.link.state
+    let blank = x.phase == .Opening || x.sound && x.phase != .Failed && x.phase != .Ended
+    if blank && x.countdown == 0 && s.large_art(shape).1 > 60.0 { return .Large }
+    if !s.panel_beside() && s.view_w < 600.0 { .Under } else { .Small }
+}
+
+/// The picture under the title: in the dark above a video of the usual shape.
+fn State.under_art(s: State, shape: Shape) -> (f32, f32) {
+    if shape == .Logo { return (88.0, 55.0) }
+    let h = std.num.clamp<f32>((s.view_h - s.view_w * 0.5625) / 2.0 - s.edges.top - TOP_H - 10.0, 60.0, 132.0)
+    (h / 1.5, h)
+}
+
 fn watch_page(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill }) { mut v =>
         if s.own.panel is .Some(audio) {
@@ -55,7 +105,12 @@ fn watch_page(s: State, mut v: ui.View<Msg>) {
             v.on_click(.Wake)
             name_it(mut v, s.say("show_or_hide_the_buttons"))
         }
-        if s.controls_shown() { controls(s, mut v) }
+        if !s.controls_shown() { return }
+        if s.art_at() == .Under { if s.own_art() is .Some(a) {
+            let (w, h) = s.under_art(a.1)
+            v.col("poster", ui.Box { h: .Fill, pad: ui.Insets { left: SIDE, top: s.edges.top + TOP_H, right: 0.0, bottom: 0.0 } }) { mut v => picture(s, mut v, a.0, a.1, w, h, "") }
+        } }
+        controls(s, mut v)
     }
 }
 
@@ -86,15 +141,22 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
     let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.0), to: dark.with_alpha(0.75), vertical: true }) })
     let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.75), to: dark.with_alpha(0.9), vertical: true }) })
     let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
+    let art = s.art_at()
+    let (art_of, shape) = s.own_art() ?? (liste.NONE, Shape.Tall)
+    let small_w: f32 = if art != .Small { 0.0 } else if shape == .Logo { 72.0 } else { 36.0 }
     v.col("controls", ui.Box { h: .Fill }) { mut v =>
-        v.row("top", ui.Box { h: .Fixed(s.edges.top + 72.0), align: .Center, gap: 6.0, pad: ui.Insets { left: side - 8.0, top: s.edges.top, right: side, bottom: 0.0 }, style: up }) { mut v =>
+        v.row("top", ui.Box { h: .Fixed(s.edges.top + TOP_H), align: .Center, gap: 6.0, pad: ui.Insets { left: side - 8.0, top: s.edges.top, right: side, bottom: 0.0 }, style: up }) { mut v =>
             round(s.tongue, mut v, "back", .Back, 26.0, 48.0, .Back)
+            if art == .Small {
+                picture(s, mut v, art_of, shape, small_w, if shape == .Logo { 45.0 } else { 54.0 }, "")
+                v.rect("beside", ui.Box { w: .Fixed(4.0), h: .Fixed(1.0) })
+            }
             let clip = v.style(ui.Style { clip_children: true })
             v.col("words", ui.Box { w: .Fill, h: .Fixed(48.0), justify: .Center, gap: 1.0, style: clip }) { mut v =>
                 let bold = v.style(words(17.0, SEMIBOLD, ink()))
                 let quiet = v.style(words(13.0, REGULAR, muted()))
-                v.text("title", lines_of(x.title, s.view_w - 2.0 * side - 48.0 - 150.0, 17.0, 1), bold)
-                v.text("sub", lines_of(x.sub, s.view_w - 2.0 * side - 48.0 - 150.0, 13.0, 1), quiet)
+                v.text("title", lines_of(x.title, s.view_w - 2.0 * side - 48.0 - 150.0 - small_w, 17.0, 1), bold)
+                v.text("sub", lines_of(x.sub, s.view_w - 2.0 * side - 48.0 - 150.0 - small_w, 13.0, 1), quiet)
             }
             device_button(s, mut v)
         }
@@ -117,14 +179,23 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
                     v.col("b", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "shut", s.say("close"), false, .Command { what: "stop" }) }
                 }
             } else {
-                if x.sound { if s.on_tv is .Some(rec) { if !s.posters.peek(picture_key(rec, .Wide)).is_none() { picture(s, mut v, rec, .Wide, 200.0, 112.0, "") } } }
-                transport(s, mut v, 76.0, 34.0, 34.0)
                 let say = if x.phase == .Opening { s.say("opening") } else if x.phase == .Waiting { if x.why.is_empty() { s.say("waiting") } else { s.say("waiting_for_a_connection") } } else { "" }
-                v.col("say", ui.Box { w: .Hug, h: .Fixed(22.0) }) { mut v => v.text("phase", say, bold) }
+                let (w, h) = s.large_art(shape)
+                if art == .Large && s.panel_beside() {
+                    // As much room on the right, so that the buttons stay where they are when the picture comes.
+                    v.row("wide", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: ART_GAP }) { mut v =>
+                        picture(s, mut v, art_of, shape, w, h, "")
+                        v.col("act", ui.Box { w: .Fixed(TRANSPORT_W), h: .Hug, align: .Center, gap: 16.0 }) { mut v => act(s, mut v, say, bold) }
+                        v.rect("room", ui.Box { w: .Fixed(w), h: .Fixed(1.0) })
+                    }
+                } else {
+                    if art == .Large { picture(s, mut v, art_of, shape, w, h, "") }
+                    act(s, mut v, say, bold)
+                }
             }
         }
         let wide = s.view_w - 2.0 * side
-        v.col("into", ui.Box { h: .Fixed(36.0), style: into }) { _v => }
+        v.col("into", ui.Box { h: .Fixed(INTO_H), style: into }) { _v => }
         v.col("bottom", ui.Box { h: .Hug, pad: ui.Insets { left: side, top: 4.0, right: side, bottom: s.edges.bottom + 8.0 }, style: down }) { mut v =>
             if s.air_there() is .Some(a) { air_lines(s, mut v, a.0, a.1, wide, "") }
             else if x.live {
@@ -147,6 +218,12 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
             }
         }
     }
+}
+
+/// The buttons in the middle and the word below them.
+priv fn act(s: State, mut v: ui.View<Msg>, say: str, look: ui.StyleId) {
+    transport(s, mut v, 76.0, 34.0, 34.0)
+    v.col("say", ui.Box { w: .Hug, h: .Fixed(22.0) }) { mut v => v.text("phase", say, look) }
 }
 
 /// The timer and the minutes left; without one its picture alone, the line is short on a phone.
