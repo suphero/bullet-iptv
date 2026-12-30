@@ -77,7 +77,7 @@ class BookTest {
         assertEquals("""["b","a"]""", o.getJSONArray("fav").toString()); assertEquals("""["n"]""", o.getJSONArray("arrived").toString())
         o.getJSONArray("hidden").getJSONObject(0).run { assertEquals(1, getInt("kind")); assertEquals("G", getString("name")); assertTrue(getBoolean("on")) }
         o.getJSONArray("places").getJSONObject(0).run { assertEquals("k", getString("key")); assertEquals(5, getInt("pos")); assertEquals(10, getInt("dur")); assertEquals(7, getInt("at")) }
-        assertEquals(setOf("fav", "recent", "arrived", "hidden", "places"), o.keys().asSequence().toSet())
+        assertEquals(setOf("fav", "recent", "arrived", "hidden", "picks", "places"), o.keys().asSequence().toSet())
     }
 
     private fun card(kind: Int, season: Int = 0, number: Int = -1, own: String = "") = Card(1, kind, 0, "Name", own, 0, 0, 0, 0, season, number, 1, 0, 0, 0, false, false)

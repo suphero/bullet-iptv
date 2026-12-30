@@ -76,6 +76,7 @@ class Remote(
                 "shared" -> reply(shared.json().put("n", n))
                 "fav" -> { val new = shared.fav(m.getString("key"), m.getBoolean("on")); ok(); if (new) told() }
                 "hide" -> { val new = shared.hide(m.getInt("kind"), m.getJSONArray("names").run { List(length()) { getString(it) } }, m.getBoolean("on")); ok(); if (new) told() }
+                "guide_pick" -> { val new = shared.pick(m.getString("key"), m.getString("id")); ok(); if (new) told() }
                 "seen" -> { val new = shared.seen(m.getString("key")); ok(); if (new) told() }
                 "unseen" -> { val new = shared.unseen(m.getString("key")); ok(); if (new) told() }
                 "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok(); onHouse() }

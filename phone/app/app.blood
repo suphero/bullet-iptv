@@ -47,6 +47,9 @@ pub enum Msg {
     GuideForget
     /// The rest of a channel's day.
     DayOf { rec: u32 }
+    /// The guide's channel for this one: the page to choose on, and the choice; an empty id is what fits by itself.
+    PickFor { rec: u32 }
+    GuidePick { rec: u32, id: str }
     /// Sets the guide's times an hour later, or back.
     GuideShift
     /// Plays the programme that began then and is over.
@@ -216,6 +219,12 @@ pub struct State {
     offered: Option<Offer>
     nothing: Vec<u32> = []
     query: str = ""
+    /// What stood in the search line before the page of the guide's channels.
+    query_was: Option<str> = .None
+    picks_found: Vec<u32> = []
+    pick_ladder: Ladder = Ladder.new()
+    /// Where the choices of `house.picks` stand in the list.
+    pick_recs: Vec<u32> = []
     found: liste.Found
     lines_found: Vec<FindLine> = []
     find_ladder: Ladder
@@ -513,6 +522,7 @@ pub const FIND: u32 = 41
 pub const DEVICE: u32 = 42
 pub const TRACKS: u32 = 43
 pub const HOURS: u32 = 44
+pub const PICK: u32 = 45
 
 pub fn kind_ix(k: liste.Kind) -> u64 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
 fn kind_at(i: u64) -> liste.Kind { match i { 0 => .Live, 1 => .Film, _ => .Episode } }
@@ -530,7 +540,7 @@ fn State.put(mut s: State, part: u32, y: f32) {
 
 fn State.hold_all(mut s: State) {
     if s.status != .Ready { return }
-    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS, HOURS] { s.put(p, s.y_of(p)) }
+    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS, HOURS, PICK] { s.put(p, s.y_of(p)) }
 }
 
 /// Height of everything in a part.
@@ -543,6 +553,7 @@ fn State.tall(s: State, part: u32) -> f32 {
         GRID => s.grid_h()
         EDIT => EDIT_HEAD_H + s.cat.groups(s.kind()).len().to_f32() * EDIT_H + SIDE
         FIND => s.find_ladder.tall() + SIDE
+        PICK => s.pick_ladder.tall() + SIDE
         HOURS => if s.hours_group() is .Some(g) { s.cat.items(g).len().to_f32() * s.hours_row_h() + SIDE } else { 0.0 }
         DETAIL => s.detail_ladder().tall() + SIDE
         TRACKS => if s.day_open() is .Some(rec) { s.day_ladder(rec).tall() + SIDE } else { s.track_lines().to_f32() * TRACK_H + SIDE }
@@ -562,7 +573,7 @@ fn State.room(s: State, part: u32) -> f32 {
         DETAIL => if s.beside().is_some() { f.main.h } else if s.floats() { s.view_h } else { s.view_h - s.strip_h() - if f.tabs_below { TABS_H + s.edges.bottom } else { 0.0 } }
         TRACKS => {
             let audio = s.tracks_open() ?? true
-            if s.nav.page() == .Watch { s.panel_room(audio) } else { std.num.max<f32>(0.0, f.main.h - if audio { 0.0 } else { SIZES_H }) }
+            if s.nav.page() == .Watch { s.panel_room(audio) } else if s.nav.page() is .Day { .. } { std.num.max<f32>(0.0, f.main.h - s.day_head()) } else { std.num.max<f32>(0.0, f.main.h - if audio { 0.0 } else { SIZES_H }) }
         }
         _ => f.main.h
     }
@@ -599,6 +610,7 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Remote => (DEVICE, .None)
         .Tracks { .. } => (TRACKS, .None)
         .Day { .. } => (TRACKS, .None)
+        .Pick { .. } => (PICK, .None)
         page => {
             let beside = s.beside().is_some()
             if (is_detail(page) && !beside) || (beside && x >= f.main.x + f.main.w) { (DETAIL, s.detail_row(if beside { y - f.main.y } else { y })) }
@@ -636,6 +648,7 @@ pub fn apply(mut s: State, msg: Msg) {
 fn State.after_act(mut s: State) {
     s.own_left()
     s.pin_left()
+    s.picks_left()
     s.refresh_rows()
     s.settle()
 }
@@ -777,6 +790,8 @@ fn State.act(mut s: State, msg: Msg) {
         .GuideNow => { s.guide_act(msg) }
         .GuideForget => { s.guide_act(msg) }
         .DayOf { rec } => { s.open_day(rec) }
+        .PickFor { rec } => { s.open_picks(rec) }
+        .GuidePick { rec, id } => { s.pick(rec, id) }
         .GuideShift => { s.shift_guide() }
         .PlayPast { rec, from } => { s.play_past(rec, from) }
         .Hours { group } => { s.hours_open(group) }
@@ -934,7 +949,7 @@ pub fn State.dress(mut s: State, host: u64, files: [str; 3]) needs { ui.WindowHo
 }
 
 /// What stands in the empty search field.
-pub fn search_hint(s: State) -> str { s.say("search_films_shows_or_channels") }
+pub fn search_hint(s: State) -> str { s.say(if s.nav.page() is .Pick { .. } { "guide_channel_search" } else { "search_films_shows_or_channels" }) }
 
 pub fn asks_field(msg: Msg) -> bool { msg is .AskField }
 
@@ -942,7 +957,7 @@ impl ui.App<Msg> for State {
     fn draw(s: Self, mut v: ui.View<Msg>) {
         screen(s, mut v) { mut v =>
             let style = v.style(field_style())
-            v.field("search", s.say("search_films_shows_or_channels"), s.query, ui.FieldSpec { h: .Fixed(44.0), style }) { move text => Msg.Query { text } }
+            v.field("search", search_hint(s), s.query, ui.FieldSpec { h: .Fixed(44.0), style }) { move text => Msg.Query { text } }
         }
     }
     fn on(mut s: Self, msg: Msg, mut cmds: ui.Cmds<Msg>) {

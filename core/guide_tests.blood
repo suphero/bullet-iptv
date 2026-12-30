@@ -427,3 +427,28 @@ test "hours_to_watch_again_need_no_name" {
     pour(mut m, hour_of("HALK.TV.tr", "Halk Tv"), 5000)
     assert Guide.read(m.finish().view_of())?.slots(0).len() == 1
 }
+
+fn chosen_list() -> Catalog {
+    let b = Builder.new()
+    let _ = feed(mut b, std.bytes.of_str("#EXTM3U\n${channel_line("a.tr", "TR: A TV")}\n${channel_line("", "Kendi")}\n${channel_line("b.tr", "B")}\n"), true)
+    finish(move b)
+}
+
+test "a_channel_chosen_by_hand_goes_before_what_fits" {
+    let c = chosen_list()
+    let g = guide(guide_xml("<channel id=\"a.tr\"><display-name>A TV</display-name></channel><channel id=\"cok.tr\"><display-name>Çok Güzel TV</display-name></channel>${hour_of("a.tr", "Haber")}${hour_of("cok.tr", "Dizi")}"))
+    assert now_of(g, c, 0) == "Haber" && now_of(g, c, 1) == "" && now_of(g, c, 2) == ""
+    g.choose([(0u32, "cok.tr"), (1u32, "COK.TR"), (2u32, "gone.tr")])
+    assert now_of(g, c, 0) == "Dizi" && now_of(g, c, 1) == "Dizi"
+    // One that this guide has not leaves what fits.
+    assert now_of(g, c, 2) == "" && g.found(c, 2).is_none()
+    assert g.channel_name(g.found(c, 0) ?? 99) == "Çok Güzel TV" && g.channel_name(g.fitting(c, 0) ?? 99) == "A TV" && g.channel_id(g.found(c, 1) ?? 99) == "cok.tr"
+    g.choose([])
+    assert now_of(g, c, 0) == "Haber" && now_of(g, c, 1) == ""
+}
+
+test "the_guides_channels_are_searched_by_name_and_id" {
+    let g = guide(guide_xml("<channel id=\"a.tr\"><display-name>A TV</display-name></channel><channel id=\"cok.tr\"><display-name>Çok Güzel TV</display-name></channel>${hour_of("a.tr", "Haber")}${hour_of("cok.tr", "Dizi")}"))
+    assert g.search("").len() == 2 && g.search("cok güz").len() == 1 && g.search("GUZEL tv").len() == 1 && g.search("a.tr").len() == 1 && g.search("tv").len() == 2 && g.search("yok").is_empty()
+    assert g.channel_id(g.search("guzel")[0]) == "cok.tr" && g.now_on(g.search("guzel")[0], 1798560000 + 60) == "Dizi" && g.now_on(0, 5) == ""
+}

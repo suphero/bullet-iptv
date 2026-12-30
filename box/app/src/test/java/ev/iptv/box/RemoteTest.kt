@@ -154,6 +154,14 @@ class RemoteTest {
         ok(say("""{"t":"hide","kind":1,"names":["a","b","c"],"on":true}"""))
         assertEquals(3, sent.single { it.getString("t") == "shared" }.getJSONArray("hidden").length())
     }
+    @Test fun aChosenGuideChannelReachesEveryPhoneAndTheTelevision() {
+        var told = 0; r.onHouse = { told++ }
+        assertEquals(0, say("""{"t":"shared"}""")!!.getJSONArray("picks").length())
+        ok(say("""{"t":"guide_pick","key":"k","id":"cok.tr"}"""))
+        val p = sent.single { it.getString("t") == "shared" }.getJSONArray("picks").getJSONObject(0)
+        assertEquals("k", p.getString("key")); assertEquals("cok.tr", p.getString("id")); assertEquals(1, told)
+        assertEquals("bad", why(say("""{"t":"guide_pick","key":"","id":"a"}"""))); assertEquals("bad", why(say("""{"t":"guide_pick","key":"k"}""")))
+    }
     @Test fun aBadChangeSaysSo() {
         assertEquals("bad", why(say("""{"t":"fav","on":true}"""))); assertEquals("bad", why(say("""{"t":"hide","kind":9,"names":["a"],"on":true}""")))
         assertEquals("bad", why(say("""{"t":"fav","key":"a"}""")))

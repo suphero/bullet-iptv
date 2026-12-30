@@ -40,6 +40,10 @@ fn State.seek(mut s: State) {
     s.lines_found.clear()
     s.find_ladder = Ladder.new()
     s.places.insert(FIND, 0.0)
+    if s.nav.page() is .Pick { .. } {
+        s.seek_picks()
+        return
+    }
     if s.status != .Ready || s.query.trim().is_empty() { return }
     s.cat.search(s.query, s.hidden, mut s.found)
     let first = s.numbered()

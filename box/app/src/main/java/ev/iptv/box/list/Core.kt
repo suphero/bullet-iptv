@@ -137,7 +137,7 @@ private fun pour(from: InputStream, size: Int, feed: (ByteArray, Int, Boolean) -
 
 /** What the box keeps for all devices, as tv/lib.blood reads it. */
 fun household(shared: JSONObject, places: List<Entry>, arrived: List<String>): String = JSONObject()
-    .put("fav", shared.getJSONArray("fav")).put("recent", shared.getJSONArray("recent")).put("hidden", shared.getJSONArray("hidden")).put("arrived", JSONArray(arrived))
+    .put("fav", shared.getJSONArray("fav")).put("recent", shared.getJSONArray("recent")).put("hidden", shared.getJSONArray("hidden")).put("picks", shared.optJSONArray("picks") ?: JSONArray()).put("arrived", JSONArray(arrived))
     .put("places", JSONArray(places.map { JSONObject().put("key", it.key).put("pos", it.pos).put("dur", it.dur).put("at", it.at) })).toString()
 
 /** What a channel shows, in Unix seconds, and what the present one is about. Without a programme at the moment [title] is empty; without a next one [next] is. */

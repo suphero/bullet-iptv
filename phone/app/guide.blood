@@ -340,6 +340,8 @@ fn State.take_guide(mut s: State, d: [u8]) {
     s.guide = liste.Guide.read(d) catch { liste.Stale {} => return }
     s.guide_there = true
     s.guide.shift = s.house.guide.shift * 60
+    s.apply_picks()
+    if s.nav.page() is .Pick { .. } { s.seek() }
 }
 
 /// The next hour: 0, 1, 2, 3, -3, -2, -1 and 0 again. Only on this device: what is wrong is the guide it uses.

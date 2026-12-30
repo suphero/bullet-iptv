@@ -97,7 +97,7 @@ fn lines(mut v: ui.View<Msg>, all: [Setting]) {
     }
 }
 
-priv fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Option<Msg>, side: Option<Msg>) {
+fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Option<Msg>, side: Option<Msg>) {
     let back = v.style(ui.Style { bg: .Some(raised()), pressed_bg: .Some(raised_more()), radius: 12.0, clip_children: true })
     v.row("in", ui.Box { h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(14.0, 0.0), style: back }) { mut v =>
         if msg is .Some(m) { v.on_click(m.clone()) }

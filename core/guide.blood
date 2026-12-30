@@ -444,9 +444,11 @@ pub struct Guide {
     pub shift: i64
     // By the rank of the guide, then by "i" and the id, or by "n" and the plain name.
     known: Map<str, u32>
+    // By the entry of the list: what a person chose instead of what fits.
+    chosen: Map<u32, u32>
 }
 
-pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "", sources: 0, shift: 0, known: Map.new() } }
+pub fn Guide.none() -> Guide { Guide { channels: [], slots_: [], titles: "", sources: 0, shift: 0, known: Map.new(), chosen: Map.new() } }
 
 /// Reads the small file. It must be whole and untouched.
 pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
@@ -477,7 +479,7 @@ pub fn Guide.read(d: [u8]) -> Guide fails { Stale } {
         let more = end + s.about_len.to_u64()
         if more > titles.len() || !titles.is_char_boundary(more) { fail Stale {} }
     }
-    let g = Guide { channels, slots_: slots, titles, sources: 0, shift: 0, known: Map.new() }
+    let g = Guide { channels, slots_: slots, titles, sources: 0, shift: 0, known: Map.new(), chosen: Map.new() }
     g.learn()
     g
 }
@@ -590,6 +592,13 @@ fn Guide.agrees(g: Guide, channel: u32, land: str) -> bool {
 /// The guide's channel for a channel of the list. Only what is the same counts; nothing is guessed. Channels of two
 /// lands may share a name, so there the lands must agree as far as they are known.
 fn Guide.of(g: Guide, c: Catalog, rec: u32) -> Option<u32> {
+    if g.chosen.lookup(rec) is .Some(x) { return .Some(x) }
+    g.fitting(c, rec)
+}
+
+/// The one that is used, and the one that would be if nobody had chosen.
+pub fn Guide.found(g: Guide, c: Catalog, rec: u32) -> Option<u32> { g.of(c, rec) }
+pub fn Guide.fitting(g: Guide, c: Catalog, rec: u32) -> Option<u32> {
     if g.sources == 0 || rec.to_u64() >= c.count() || c.rec(rec).kind != .Live { return .None }
     let id = c.guide_id(rec)
     let name = plain_name(c.name(rec))
@@ -602,6 +611,53 @@ fn Guide.of(g: Guide, c: Catalog, rec: u32) -> Option<u32> {
         if !by_id.is_empty() { if g.known.lookup("$rank n$by_id") is .Some(x) { if g.agrees(x, land) { return .Some(x) } } }
     }
     .None
+}
+
+/// What was chosen by hand: entries of the list and ids of the guide. An id that this guide has not is passed over, and
+/// may be there again in the next one.
+pub fn Guide.choose(mut g: Guide, all: [(u32, str)]) {
+    g.chosen = Map.new()
+    for (rec, id) in all {
+        for rank in 0..g.sources {
+            if g.known.lookup("$rank i${folded_text(std.bytes.of_str(id))}") is .Some(x) {
+                g.chosen.insert(rec, x)
+                break
+            }
+        }
+    }
+}
+
+pub fn Guide.channel_id(g: Guide, x: u32) -> str { if x.to_u64() < g.channels.len() { g.channels[x.to_u64()].id.clone() } else { "" } }
+/// Its first name, or its id without one.
+pub fn Guide.channel_name(g: Guide, x: u32) -> str {
+    if x.to_u64() >= g.channels.len() { return "" }
+    let c = g.channels[x.to_u64()]
+    if c.names.is_empty() { c.id.clone() } else { c.names[0].clone() }
+}
+/// What a channel of the guide shows at a moment, empty without a programme.
+pub fn Guide.now_on(g: Guide, x: u32, now_s: u64) -> str {
+    if x.to_u64() >= g.channels.len() { return "" }
+    let at = (now_s.to_i64() - g.shift * 60).to_u64()
+    for s in g.slots(x) { if s.from.to_u64() <= at && at < s.to.to_u64() { return g.title(s) } }
+    ""
+}
+
+/// The guide's channels that have every word of the query in a name or in their id, all of them for an empty one.
+pub fn Guide.search(g: Guide, query: str) -> Vec<u32> {
+    let words: Vec<str> = []
+    for w in folded_text(std.bytes.of_str(query)).split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    let out: Vec<u32> = []
+    for i in 0..g.channels.len() {
+        let all = folded_text(std.bytes.of_str(g.channels[i].id))
+        for n in g.channels[i].names {
+            all.push(" ")
+            all.push(folded_text(std.bytes.of_str(n)))
+        }
+        let has = true
+        for w in words { if !all.contains(w) { has = false } }
+        if has { out.push(i.to_u32()) }
+    }
+    out
 }
 
 /// The guide's own id of a channel, to look at how well they fit.

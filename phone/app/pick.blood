@@ -1,0 +1,118 @@
+/// The guide's channel for a channel of the list, chosen by hand when nothing fits or the wrong one does. It is the household's:
+/// a box that knows of it uses it too. Kept by the guide's own id, so it holds after a new guide; one that the guide in use has
+/// not is passed over and stays remembered.
+namespace phoneapp
+
+pub struct Pick { pub key: str, pub id: str }
+
+const PICKS: u64 = 500
+
+/// An empty id goes back to what fits.
+pub fn House.pick(mut h: House, key: str, id: str) {
+    h.put_pick(key, id)
+    h.note(Change { what: .Pick, kind: 0, key: key.clone(), on: !id.is_empty() })
+}
+
+fn House.put_pick(mut h: House, key: str, id: str) {
+    h.picks = h.picks.filter { p => p.key != key }
+    if !id.is_empty() { h.picks.push(Pick { key: key.clone(), id: id.clone() }) }
+    if h.picks.len() > PICKS { let _ = h.picks.remove(0) catch { _ => return } }
+}
+
+fn House.picked(h: House, key: str) -> str {
+    for p in h.picks { if p.key == key { return p.id.clone() } }
+    ""
+}
+
+fn picks_text(all: Vec<Pick>) -> str {
+    let out = ""
+    for i in 0..all.len() {
+        if i > 0 { out.push(",") }
+        out.push("{\"key\":${std.json.encode<str>(all[i].key)},\"id\":${std.json.encode<str>(all[i].id)}}")
+    }
+    out
+}
+
+/// With a guide, and with a box only when that knows of it.
+fn State.can_pick(s: State) -> bool { s.guide_there && (!s.on_box() || s.house.picks_told) }
+
+/// Where the kept choices stand in the list and in the guide in use.
+fn State.apply_picks(mut s: State) {
+    let all: Vec<(u32, str)> = []
+    for i in 0..s.pick_recs.len() { if s.pick_recs[i] != liste.NONE && i < s.house.picks.len() { all.push((s.pick_recs[i], s.house.picks[i].id.clone())) } }
+    s.guide.choose(all)
+}
+
+fn State.open_picks(mut s: State, rec: u32) {
+    if !s.can_pick() { return }
+    if s.query_was.is_none() { s.query_was = .Some(s.query.clone()) }
+    s.query = ""
+    s.nav.open(.Pick { rec })
+    s.seek()
+}
+
+/// The search line is the one of the search page, and gets back what stood there.
+fn State.picks_left(mut s: State) {
+    if s.nav.page() is .Pick { .. } { return }
+    if s.query_was is .Some(q) {
+        s.query = q.clone()
+        s.query_was = .None
+        s.picks_found.clear()
+        s.seek()
+    }
+}
+
+fn State.seek_picks(mut s: State) {
+    s.picks_found = s.guide.search(s.query)
+    s.pick_ladder = Ladder.new()
+    s.places.insert(PICK, 0.0)
+    for i in 0..s.picks_found.len() + 1 { s.pick_ladder.add(LINE_H) }
+}
+
+fn State.pick(mut s: State, rec: u32, id: str) {
+    if !s.can_pick() || rec.to_u64() >= s.cat.count() { return }
+    // After a new list its key may be another than the one that was kept.
+    let key = liste.key_text(s.cat.key(rec))
+    let old: Vec<str> = []
+    for i in 0..s.pick_recs.len() { if s.pick_recs[i] == rec && i < s.house.picks.len() && s.house.picks[i].key != key { old.push(s.house.picks[i].key.clone()) } }
+    for k in old { s.house.pick(k, "") }
+    if !id.is_empty() || !s.house.picked(key).is_empty() { s.house.pick(key, id) }
+    s.resolve()
+    if s.nav.page() is .Pick { .. } { let _ = s.nav.back() }
+    if s.nav.page() is .Day { .. } { s.places.insert(TRACKS, s.day_from(rec)) }
+    s.house_write()
+    s.pour()
+}
+
+/// On top of a channel's day.
+fn State.pick_line(s: State, rec: u32) -> Setting {
+    let used = s.guide.found(s.cat, rec)
+    let by_hand = false
+    for r in s.pick_recs { if r == rec { by_hand = true } }
+    let about = if used is .Some(x) { s.say_with(if by_hand { "guide_channel_chosen" } else { "guide_channel_fits" }, [short(s.guide.channel_name(x), 28)]) } else { s.say("guide_channel_none") }
+    item(.Guide, short(s.cat.name(rec).to_owned(), 32), about, .PickFor { rec })
+}
+
+/// How much of the day's page it takes.
+fn State.day_head(s: State) -> f32 { if s.can_pick() { LINE_H } else { 0.0 } }
+
+fn pick_page(s: State, mut v: ui.View<Msg>, rec: u32) {
+    let at = s.pick_ladder.window(s.y_of(PICK), s.room(PICK))
+    let used = s.guide.found(s.cat, rec) ?? liste.NONE
+    let fits = s.guide.fitting(s.cat, rec)
+    let now = s.day_ms() / 1000
+    v.list("channels", ui.Box { h: .Fill }, at) { mut v =>
+        for i in at.first..at.end {
+            v.row_ix(i, ui.Box { h: .Fixed(LINE_H), pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 6.0 } }) { mut v =>
+                if i == 0 {
+                    setting(mut v, .Again, s.say("guide_channel_auto"), "${short(s.cat.name(rec).to_owned(), 24)}: ${if fits is .Some(x) { short(s.guide.channel_name(x), 24) } else { s.say("guide_channel_no_fit") }}", .Some(.GuidePick { rec, id: "" }), .None)
+                } else {
+                    let x = s.picks_found[i - 1]
+                    let on = s.guide.now_on(x, now)
+                    let id = s.guide.channel_id(x)
+                    setting(mut v, if x == used { .Check } else { .Live }, short(s.guide.channel_name(x), 40), short(if on.is_empty() { id.clone() } else { "$id · $on" }, 52), .Some(.GuidePick { rec, id }), .None)
+                }
+            }
+        }
+    }
+}

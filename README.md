@@ -18,6 +18,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - Refreshing the list from its address at set intervals
 - What is on now and next on a live channel, from the XMLTV guide that the list names (`url-tvg`) or from up to four addresses of your own. No guide comes with the app
 - A programme guide by time for a group of channels, and a channel's day with short texts. On a channel whose provider keeps its past (`catchup` in the list), what is over can be watched again
+- When a channel finds no programme or the wrong one, the phone, the tablet or the Mac can choose its channel in the guide by hand; the Mi Box then uses it too
 - Sign in with a server, a user name and a password instead of an address, when the provider gave you those
 - When the subscription ends: from the list itself if it says so; for an account, the provider is asked once when you press the row in the settings, never by itself
 - A backup of favourites, places, recent channels, hidden groups and settings in a file, on phones, tablets and the Mac. Addresses, the account and the PIN are not in it, and restoring only adds what is missing

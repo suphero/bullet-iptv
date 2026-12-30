@@ -50,4 +50,14 @@ class SharedTest {
         assertThrows(IllegalArgumentException::class.java) { s.fav("", true) }
     }
     @Test fun favouritesHaveARoof() { for (i in 1..2001) s.fav("f$i", true); assertEquals(2000, s.favs().size); assertEquals("f2001", s.favs()[0]) }
+
+    @Test fun aGuideChannelChosenByHandStays() {
+        assertTrue(s.pick("a", "x.tr")); assertFalse(s.pick("a", "x.tr")); assertTrue(s.pick("b", "y.tr")); assertTrue(s.pick("a", "z.tr"))
+        fun all(s: Shared) = s.json().getJSONArray("picks").let { p -> List(p.length()) { p.getJSONObject(it).run { getString("key") + "=" + getString("id") } } }
+        assertEquals(listOf("b=y.tr", "a=z.tr"), all(Shared(disk)))
+        // An empty id goes back to what fits by itself.
+        assertTrue(s.pick("b", "")); assertFalse(s.pick("b", "")); assertEquals(listOf("a=z.tr"), all(Shared(disk)))
+        for (i in 0 until 600) s.pick("k$i", "x")
+        assertEquals(500, all(s).size); assertEquals("k599=x", all(s).last())
+    }
 }

@@ -1,0 +1,117 @@
+namespace phoneapp
+
+/// A phone alone with a guide of two channels; only the first fits a channel of the list.
+priv fn choosing(page: Page) -> State {
+    let s = guided(page)
+    s.speak("en")
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv><channel id=\"a.tr\"><display-name>A</display-name></channel><channel id=\"cok.tr\"><display-name>Cok TV</display-name></channel><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a.tr\"><title>Haber</title></programme><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"cok.tr\"><title>Dizi</title></programme></tv>"), true)
+    s.take_guide(liste.GuideMaker.finish(move m))
+    s
+}
+
+priv fn showing(s: State, rec: u32) -> str { if s.on_air(rec) is .Some(a) { a.title.clone() } else { "" } }
+
+test "a_channel_that_nothing_fits_gets_one_by_hand" {
+    let s = choosing(.Day { rec: 1 })
+    assert showing(s, 1) == "" && names(s).contains(s.say("guide_channel_none"))
+    s.query = "film"
+    apply(mut s, .PickFor { rec: 1 })
+    assert s.nav.page() is .Pick { .. } && s.query == "" && names(s).contains("Cok TV") && names(s).contains(s.say("guide_channel_auto"))
+    apply(mut s, .Query { text: "cok" })
+    assert names(s).contains("Cok TV") && s.picks_found.len() == 1
+    apply(mut s, .GuidePick { rec: 1, id: "cok.tr" })
+    // Back on the day's page, and what was searched for before is there again.
+    assert s.nav.page() is .Day { .. } && s.query == "film" && showing(s, 1) == "Dizi" && names(s).contains(s.say_with("guide_channel_chosen", ["Cok TV"]))
+    // It holds in the guide by time, after a new guide and after a start.
+    assert s.guide.rest(s.cat, 1, DAY0 / 1000, DAY0 / 1000 + 60).len() == 1
+    let again = choosing(.Home)
+    again.house = House.read(s.house.write())
+    again.resolve()
+    assert showing(again, 1) == "Dizi" && showing(again, 0) == "Haber"
+}
+
+test "a_wrong_one_is_changed_and_the_fitting_one_comes_back" {
+    let s = choosing(.Day { rec: 0 })
+    assert names(s).contains(s.say_with("guide_channel_fits", ["A"]))
+    apply(mut s, .GuidePick { rec: 0, id: "cok.tr" })
+    assert showing(s, 0) == "Dizi"
+    apply(mut s, .GuidePick { rec: 0, id: "" })
+    assert showing(s, 0) == "Haber" && s.house.picks.is_empty()
+}
+
+test "a_channel_that_was_renamed_keeps_one_choice" {
+    let s = choosing(.Day { rec: 0 })
+    let k = liste.read_key(liste.key_text(s.cat.key(0))) ?? s.cat.key(0)
+    let old = liste.key_text(liste.Key { kind: k.kind, id: k.id, name: "Eski", group: k.group.clone(), only: k.only })
+    s.house.pick(old, "cok.tr")
+    s.resolve()
+    if showing(s, 0) == "Dizi" {
+        apply(mut s, .GuidePick { rec: 0, id: "" })
+        assert s.house.picks.is_empty() && showing(s, 0) == "Haber"
+    }
+}
+
+test "the_box_hears_of_it_and_an_old_one_does_not_offer_it" {
+    let s = paired()
+    at_ms(mut s, 0)
+    s.take_guide(small_guide())
+    from_box(mut s, "{\"t\":\"shared\",\"fav\":[],\"recent\":[],\"hidden\":[]}")
+    assert !s.can_pick()
+    from_box(mut s, "{\"t\":\"shared\",\"fav\":[],\"recent\":[],\"hidden\":[],\"picks\":[]}")
+    assert s.can_pick()
+    s.house.changes.clear()
+    s.house.sending = .None
+    s.orders.clear()
+    apply(mut s, .GuidePick { rec: 1, id: "a.tr" })
+    assert spoken(s).contains("\"t\":\"guide_pick\"") && spoken(s).contains("\"id\":\"a.tr\"") && showing(s, 1) == "Haber"
+    // The box's word, with what it has not heard of on top.
+    let key = std.json.encode<str>(liste.key_text(s.cat.key(0)))
+    from_box(mut s, "{\"t\":\"shared\",\"fav\":[],\"recent\":[],\"hidden\":[],\"picks\":[{\"key\":$key,\"id\":\"gone\"}]}")
+    assert s.house.picks.len() == 2 && showing(s, 1) == "Haber"
+    // One that does not know the command is not taken for one that knows nothing.
+    from_box(mut s, "{\"t\":\"error\",\"n\":${s.house.sending ?? 0},\"why\":\"unknown\"}")
+    assert !s.house.deaf && s.house.sending.is_none()
+}
+
+test "without_a_guide_there_is_nothing_to_choose" {
+    let s = lone("")
+    s.nav.over = [.Day { rec: 0 }]
+    assert !s.can_pick() && !names(s).contains(s.say("guide_channel_none"))
+}
+
+test "the_guide_by_time_leads_to_it" {
+    let s = choosing(.Home)
+    apply(mut s, .Tab { page: .Live })
+    s.nav.over = [.Hours { group: s.cat.rec(1).group }]
+    assert names(s).contains("No programme. Touch to choose")
+}
+
+test "a_backup_brings_the_chosen_channels" {
+    let old = choosing(.Home)
+    apply(mut old, .GuidePick { rec: 1, id: "cok.tr" })
+    let b = read_backup(old.backup_text())?
+    let s = choosing(.Home)
+    s.backup = .Some(b)
+    apply(mut s, .BackupYes)
+    assert showing(s, 1) == "Dizi"
+}
+
+test "from_the_search_page_its_lines_and_the_guides_stay_apart" {
+    let s = choosing(.Home)
+    apply(mut s, .Tab { page: .Find })
+    apply(mut s, .Query { text: "a" })
+    s.nav.over = [.Day { rec: 1 }]
+    apply(mut s, .PickFor { rec: 1 })
+    // What the search page would ask pictures for has as many lines as its ladder.
+    assert s.picks_found.len() == 2 && s.pick_ladder.tops.len() == 3 && s.find_ladder.tops.len() == s.lines_found.len()
+    apply(mut s, .Back)
+    assert s.nav.page() is .Day { .. } && s.query == "a" && s.find_ladder.tops.len() == s.lines_found.len() && !s.lines_found.is_empty()
+}
+
+test "the_page_says_for_which_channel" {
+    let s = choosing(.Day { rec: 1 })
+    assert names(s).contains(s.cat.name(1).to_owned())
+    apply(mut s, .PickFor { rec: 1 })
+    assert names(s).contains(s.cat.name(1).to_owned()) && s.where_told() == ""
+}

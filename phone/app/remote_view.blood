@@ -73,7 +73,10 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
     let x = s.link.state
     let w = s.fit(460.0)
     // The picture gives way first when the screen is low.
+    // Without a programme it still leads to the day's page, where the guide's channel can be chosen.
+    let bare: Option<(Air, u32)> = if s.on_tv is .Some(rec) { if x.live && s.can_pick() { .Some((Air { title: "", from: 0, to: 0, next: "", next_from: 0 }, rec)) } else { .None } } else { .None }
     let air = s.air_there()
+    if air.is_none() { air = bare }
     let art = std.num.clamp<f32>(s.view_h - s.edges.top - s.edges.bottom - BAR_H - 580.0 - if air.is_some() { AIR_MORE } else { 0.0 }, 0.0, w * 0.5625)
     v.col("remote", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: s.edges.bottom + 12.0 } }) { mut v =>
         v.col("card", ui.Box { w: .Fixed(w), h: .Fill, gap: 6.0 }) { mut v =>

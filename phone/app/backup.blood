@@ -30,7 +30,7 @@ fn State.backup_text(s: State) -> str {
         groups.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
     }
     let size = if s.on_box() && s.link.heard_state { s.link.state.size } else { h.size }
-    "{\"bullet_iptv_backup\":$BACKUP_VERSION,\"made\":${s.day_ms()},\"lang\":\"${s.tongue.code()}\",\"size\":$size,\"slides\":${h.slides},\"ahead\":${h.ahead},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":[$groups],\"all\":[$all]}"
+    "{\"bullet_iptv_backup\":$BACKUP_VERSION,\"made\":${s.day_ms()},\"lang\":\"${s.tongue.code()}\",\"size\":$size,\"slides\":${h.slides},\"ahead\":${h.ahead},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":[$groups],\"picks\":[${picks_text(h.picks)}],\"all\":[$all]}"
 }
 
 fn read_backup(text: str) -> Backup fails { NoBackup } {
@@ -45,6 +45,7 @@ fn read_backup(text: str) -> Backup fails { NoBackup } {
     h.favs = all.favs.filter { k => fits(k) }
     h.recents = all.recents.filter { k => fits(k) }
     h.wishes = all.wishes.filter { w => w.kind <= 2 && fits(w.name) }
+    h.picks = all.picks.filter { p => fits(p.key) && fits(p.id) }
     for k in all.places.keys_view() { if fits(k) { h.places.insert(k.clone(), all.places.lookup(k) ?? Place {}) } }
     h.size = all.size
     h.slides = all.slides
@@ -64,6 +65,7 @@ fn House.lacks(h: House, b: House, now: u64) -> House {
     for k in b.favs { if h.favs.len() + out.favs.len() < FAVS && here.lookup(k).is_none() { out.favs.push(k.clone()) } }
     for k in b.recents { if h.recents.len() + out.recents.len() < RECENTS && !h.recents.contains(k) { out.recents.push(k.clone()) } }
     for w in b.wishes { if h.wish(w.kind, w.name).is_none() { out.wishes.push(w.clone()) } }
+    for p in b.picks { if h.picks.len() + out.picks.len() < PICKS && h.picked(p.key).is_empty() { out.picks.push(p.clone()) } }
     for k in b.places.keys_view() {
         let p = b.places.lookup(k) ?? Place {}
         // A clock that was wrong would make it win for ever.
@@ -78,6 +80,7 @@ fn House.lacks(h: House, b: House, now: u64) -> House {
 fn House.take_in(mut h: House, new: House) {
     for i in 0..new.favs.len() { h.fav(new.favs[new.favs.len() - 1 - i], true) }
     for w in new.wishes { h.hide(w.kind, [w.name.clone()], w.on) }
+    for p in new.picks { h.pick(p.key, p.id) }
     for k in new.places.keys_view() {
         let p = new.places.lookup(k) ?? Place {}
         h.place(k, p.pos, p.dur, p.at)
@@ -147,7 +150,7 @@ fn backup_page(s: State, mut v: ui.View<Msg>) {
             item(.Close, s.say("cancel"), s.say("backup_no"), .BackupNo)
         ])
         let new = s.house.lacks(b.house, s.day_ms())
-        texts.push(s.say_with("backup_new", ["${new.favs.len()}", "${new.places.len()}", "${new.recents.len()}", "${new.wishes.len()}"]))
+        texts.push(s.say_with("backup_new", ["${new.favs.len()}", "${new.places.len()}", "${new.recents.len()}", "${new.wishes.len()}", "${new.picks.len()}"]))
         texts.push(s.say("backup_rule"))
     } else {
         lines(mut v, [

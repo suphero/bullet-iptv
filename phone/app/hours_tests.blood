@@ -57,7 +57,7 @@ test "channels_are_rows_and_time_goes_across" {
         assert s.nav.page() == .Hours { group: 0 }
         let on = names(s)
         for x in ["Bir, text", "5, text", "Iki, text", "Uc, text", "Haber, text", "Dizi, text", "19:00, text", "20:30, text"] { assert on.contains("\n$x") }
-        assert !on.contains("Yarinki") && on.contains(s.say("tv.no_programme"))
+        assert !on.contains("Yarinki") && on.contains(s.say("guide_channel_choose"))
         assert s.hours_span() == if size.0 < 600.0 { 7200 } else if size.0 < 1000.0 { 10800 } else { 14400 }
     }
 }

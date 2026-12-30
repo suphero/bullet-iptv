@@ -7,7 +7,7 @@ namespace phoneapp
 pub struct Place { pub pos: u64 = 0, pub dur: u64 = 0, pub at: u64 = 0 }
 
 @derive(Copy, Eq)
-pub enum What { Fav, Hide, Place, Seen }
+pub enum What { Fav, Hide, Place, Seen, Pick }
 
 /// Something the box has not confirmed yet. A later change of the same thing takes its place.
 pub struct Change { pub what: What, pub kind: u32, pub key: str, pub on: bool }
@@ -20,6 +20,9 @@ pub struct House {
     pub recents: Vec<str> = []
     pub wishes: Vec<Wish> = []
     pub places: Map<str, Place>
+    /// The guide's channels that were chosen by hand, and whether the box in use knows of such a thing.
+    pub picks: Vec<Pick> = []
+    picks_told: bool = false
     /// This phone left the box, and whether the TV played then.
     pub away: bool = false
     /// The Chromecast chosen on this phone. No id: none.
@@ -129,7 +132,7 @@ pub fn House.place(mut h: House, key: str, pos: u64, dur: u64, at: u64) {
     h.note(Change { what: .Place, kind: 0, key: key.clone(), on: true })
 }
 
-priv fn House.note(mut h: House, move c: Change) {
+fn House.note(mut h: House, move c: Change) {
     h.dirty = true
     for i in 0..h.changes.len() {
         if h.changes[i].what == c.what && h.changes[i].kind == c.kind && h.changes[i].key == c.key {
@@ -167,6 +170,7 @@ pub fn House.offer_all(mut h: House) {
     for i in 0..h.favs.len() { h.changes.push(Change { what: .Fav, kind: 0, key: h.favs[h.favs.len() - 1 - i].clone(), on: true }) }
     for w in h.wishes { h.changes.push(Change { what: .Hide, kind: w.kind, key: w.name.clone(), on: w.on }) }
     for i in 0..h.recents.len() { h.changes.push(Change { what: .Seen, kind: 0, key: h.recents[h.recents.len() - 1 - i].clone(), on: true }) }
+    for p in h.picks { h.changes.push(Change { what: .Pick, kind: 0, key: p.key.clone(), on: true }) }
     for k in h.places.keys_view() { h.changes.push(Change { what: .Place, kind: 0, key: k.clone(), on: true }) }
     h.dirty = true
 }
@@ -177,6 +181,7 @@ fn House.say(h: House, c: Change) -> (str, str) {
     match c.what {
         .Fav => ("fav", ",\"key\":$key,\"on\":${c.on}")
         .Hide => ("hide", ",\"kind\":${c.kind},\"names\":[$key],\"on\":${c.on}")
+        .Pick => ("guide_pick", ",\"key\":$key,\"id\":${std.json.encode<str>(h.picked(c.key))}")
         .Seen => (if c.on { "seen" } else { "unseen" }, ",\"key\":$key")
         .Place => {
             let p = h.places.lookup(c.key) ?? Place {}
@@ -193,12 +198,19 @@ pub fn House.take_shared(mut h: House, text: str) -> bool {
     h.favs = new.favs.clone()
     h.recents = new.recents.clone()
     h.wishes = new.wishes.clone()
+    let mine = h.picks.clone()
+    h.picks_told = new.picks_told
+    // A box from before says nothing of them: this device keeps its own.
+    if new.picks_told { h.picks = new.picks.clone() }
     for i in 0..h.changes.len() {
         let c = h.changes[i].clone()
         match c.what {
             .Fav => { h.put_fav(c.key, c.on) }
             .Hide => { h.put_wish(c.kind, c.key, c.on) }
             .Seen => { if c.on { first(mut h.recents, c.key, RECENTS) } else { h.off_recents(c.key) } }
+            .Pick => { for p in mine { if p.key == c.key { h.put_pick(p.key, p.id) } }
+                if !c.on { h.put_pick(c.key, "") }
+            }
             .Place => {}
         }
     }
@@ -212,6 +224,7 @@ priv fn House.shape(h: House) -> str {
     let out = std.json.encode<Vec<str>>(h.favs)
     out.push(std.json.encode<Vec<str>>(h.recents))
     out.push(h.wish_text())
+    out.push(picks_text(h.picks))
     out
 }
 
@@ -263,6 +276,11 @@ priv fn read_shared(text: str) -> House fails { std.json.Bad } {
     let h = House.new()
     h.favs = texts(c, "fav")?
     h.recents = texts(c, "recent")?
+    if c.opt_field("picks")? is .Some(all) {
+        h.picks_told = true
+        let list = all
+        while list.next_elem()? is .Some(p) { h.picks.push(Pick { key: p.str_or("key", "")?, id: p.str_or("id", "")? }) }
+    }
     let .Some(all) = c.opt_field("hidden")? else { return h }
     let list = all
     while list.next_elem()? is .Some(w) {
@@ -289,10 +307,10 @@ pub fn House.write(h: House) -> str {
         some = true
         out.push("{\"key\":${std.json.encode<str>(keys[i])},\"pos\":${all[i].pos},\"dur\":${all[i].dur},\"at\":${all[i].at}}")
     }
-    out.push("],\"changes\":[")
+    out.push("],\"picks\":[${picks_text(h.picks)}],\"changes\":[")
     for i in 0..h.changes.len() {
         let c = h.changes[i].clone()
-        let what: u32 = match c.what { .Fav => 0, .Hide => 1, .Place => 2, .Seen => 3 }
+        let what: u32 = match c.what { .Fav => 0, .Hide => 1, .Place => 2, .Seen => 3, .Pick => 4 }
         if i > 0 { out.push(",") }
         out.push("{\"what\":$what,\"kind\":${c.kind},\"key\":${std.json.encode<str>(c.key)},\"on\":${c.on}}")
     }
@@ -315,6 +333,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     let h = read_shared(text)?
     let c = std.json.Cursor.new(std.bytes.of_str(text))
     h.box = c.str_or("box", "")?
+    h.picks_told = false // the box has yet to say it
     for p in read_places(text)? { h.places.insert(p.key.clone(), p.it.clone()) }
     h.since = c.u64_or("since", 0)?
     h.away = c.bool_or("away", false)?
@@ -336,7 +355,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     let list = all
     while list.next_elem()? is .Some(x) {
         let n = x.u64_or("what", 0)?
-        let what: What = if n == 0 { .Fav } else if n == 1 { .Hide } else if n == 2 { .Place } else { .Seen }
+        let what: What = if n == 0 { .Fav } else if n == 1 { .Hide } else if n == 2 { .Place } else if n == 4 { .Pick } else { .Seen }
         h.changes.push(Change { what, kind: x.u64_or("kind", 0)?.to_u32(), key: x.str_or("key", "")?, on: x.bool_or("on", true)? })
     }
     h

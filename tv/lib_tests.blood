@@ -295,3 +295,17 @@ test "what_is_remembered_of_a_programme_that_is_over_is_no_entry" {
     assert t.ask(CONTINUE, 0, 0, "").is_empty() && t.ask(RECENT, 0, 0, "") == [1] && t.ask(MINE, 0, 0, "").is_empty() && t.ask(ARRIVED, 0, 0, "").is_empty()
     assert t.rec_of(key) == liste.NONE && t.ask(ABOUT, 0, 0, "")[10] == 0
 }
+
+test "a_guides_channel_chosen_by_hand" {
+    let t = made(text_list())
+    let key = t.text(KEY, 1)
+    assert(t.set_house("{\"fav\":[],\"recent\":[\"$key\"],\"arrived\":[],\"hidden\":[],\"places\":[],\"picks\":[{\"key\":${std.json.encode<str>(key)},\"id\":\"bir.tr\"}]}"))
+    // Whichever comes first, the household or the guide; and it holds after a new guide.
+    guide_of(mut t)
+    assert(t.on(1, 1798561800)[0] == 1798560000 && t.text(ON, 0) == "Haberler" && t.ask(RECENT, 0, 0, "") == [1])
+    guide_of(mut t)
+    assert(t.on(1, 1798561800)[0] == 1798560000)
+    // A household from before knows no such thing.
+    assert(t.set_house("{\"fav\":[],\"recent\":[],\"arrived\":[],\"hidden\":[],\"places\":[]}"))
+    assert(t.on(1, 1798561800) == [0, 0, 0, 0] && t.on(0, 1798561800)[0] == 1798560000)
+}

@@ -74,7 +74,11 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
                 .Device => { device_page(s, mut v) }
                 .Remote => { remote_page(s, mut v) }
                 .Tracks { audio } => { tracks_page(s, mut v, audio) }
-                .Day { rec } => { guide_page(s, mut v, rec) }
+                .Day { rec } => {
+                    if s.can_pick() { lines(mut v, [s.pick_line(rec)]) }
+                    guide_page(s, mut v, rec)
+                }
+                .Pick { rec } => { pick_page(s, mut v, rec) }
                 .Hours { group } => { hours_page(s, mut v, group) }
                 .Pin => { pin_page(s, mut v) }
                 .NewList => { new_list_page(s, mut v) }
@@ -109,6 +113,7 @@ fn title(p: Page, k: Tongue) -> str {
         .Remote => k.say("remote")
         .Tracks { audio } => if audio { k.say("sound") } else { k.say("subtitles") }
         .Day { .. } => k.say("rest_of_day")
+        .Pick { .. } => k.say("guide_channel")
         .Hours { .. } => k.say("tv.guide")
         .Pin => k.say("pin")
         .NewList => k.say("tv.add_list")
@@ -141,6 +146,11 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
     let pad = ui.Insets { left: e.left + if f.tabs_below { SIDE } else { 12.0 }, top: e.top, right: e.right + 8.0, bottom: 0.0 }
     v.row("bar", ui.Box { h: .Fixed(BAR_H + e.top), align: .Center, gap: 4.0, pad }) { mut v =>
         let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Backup || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
+        if page is .Pick { .. } {
+            way_back(s, mut v, 26.0)
+            find_bar(s, mut v, field)
+            return
+        }
         if page == .Find && f.tabs_below {
             find_bar(s, mut v, field)
             return

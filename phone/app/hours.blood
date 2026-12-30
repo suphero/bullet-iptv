@@ -233,7 +233,9 @@ priv fn hours_row(s: State, mut v: ui.View<Msg>, ix: u64, r: HoursRow, from: u32
             if all.is_empty() {
                 let quiet = v.style(words(14.0, REGULAR, muted()))
                 let none = v.style(ui.Style { bg: .Some(raised().with_alpha(0.5)), radius: 8.0 })
-                v.row("none", ui.Box { w: .Fixed(w - CELL_GAP), h: .Fixed(CELL_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: none }) { mut v => v.text("say", s.say("tv.no_programme"), quiet) }
+                v.row("none", ui.Box { w: .Fixed(w - CELL_GAP), h: .Fixed(CELL_H), align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: none }) { mut v =>
+                    if s.can_pick() { v.on_click(.DayOf { rec: r.rec }) }
+                    v.text("say", if s.can_pick() { s.say("guide_channel_choose") } else { s.say("tv.no_programme") }, quiet) }
                 return
             }
             let end: f32 = 0.0
@@ -317,6 +319,10 @@ priv fn about_card(s: State, mut v: ui.View<Msg>, rec: u32, from: u32) {
                 v.text_box("when", "${s.day_name(x.from)} ${s.hour(x.from)} – ${s.hour(x.to)}, ${short(s.cat.name(rec).to_owned(), 24)}", .Fill, .Hug, when)
                 let about = s.guide.about(x)
                 if !about.is_empty() { v.text_box("about", about, .Fill, .Hug, quiet) }
+                v.row("day", ui.Box { w: .Hug, h: .Fixed(TOUCH), align: .Center }) { mut v =>
+                    v.on_click(.DayOf { rec })
+                    v.text("say", s.say("whole_day"), when)
+                }
             }
             round(s.tongue, mut v, "close", .Close, 22.0, TOUCH, .Unabout)
         }

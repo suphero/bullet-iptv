@@ -91,6 +91,8 @@ fn State.resolve(mut s: State) {
     let texts = s.house.favs.clone()
     for x in s.house.list.arrived { texts.push(x.clone()) }
     for x in s.house.recents { texts.push(x.clone()) }
+    let end = texts.len()
+    for p in s.house.picks { texts.push(p.key.clone()) }
     let places: Vec<liste.Left> = []
     let names = s.house.places.keys_view()
     for i in 0..names.len() {
@@ -102,8 +104,10 @@ fn State.resolve(mut s: State) {
     let new = favs + s.house.list.arrived.len()
     s.mine_ = liste.found_of(all[0..favs])
     s.arrived_ = liste.found_of(all[favs..new])
-    s.recent_ = liste.found_of(all[new..all.len()])
+    s.recent_ = liste.found_of(all[new..end])
     s.begun = move begun
+    s.pick_recs = all[end..all.len()].to_vec()
+    s.apply_picks()
     s.rows_due = true
 }
 
@@ -211,6 +215,7 @@ priv fn State.ask_places(mut s: State) { if !s.house.deaf { let _ = s.ask_house(
 fn State.house_up(mut s: State, new: bool) {
     let id = if s.link.known is .Some(b) { b.id.clone() } else { "" }
     s.house.deaf = false
+    s.house.picks_told = false
     s.house.sending = .None
     s.house.asked.clear()
     let other = new || s.house.box != id
@@ -235,7 +240,7 @@ fn State.house_heard(mut s: State, r: Reply) -> bool {
     if !s.house.asked.contains(r.n) { return false }
     s.house.asked = s.house.asked.filter { n => n != r.n }
     // An app on the box from before rows could be cleared: it keeps its row, and everything else is still shared.
-    let old = r.why == "unknown" && s.house.sending == .Some(r.n) && s.house.under.len() > 0 && s.house.under[0].what == .Seen && !s.house.under[0].on
+    let old = r.why == "unknown" && s.house.sending == .Some(r.n) && s.house.under.len() > 0 && (s.house.under[0].what == .Seen && !s.house.under[0].on || s.house.under[0].what == .Pick)
     if r.why == "unknown" && !s.house.deaf && !old {
         s.house.deaf = true
         if s.house.sending.is_some() { s.toast("favourites_stay_on_this_device_to_join") }

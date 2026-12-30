@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 518] = [
+const WORD_KEYS: [str; 527] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -171,6 +171,14 @@ const WORD_KEYS: [str; 518] = [
     "groups_n",
     "groups_n.one",
     "guide_address",
+    "guide_channel",
+    "guide_channel_auto",
+    "guide_channel_choose",
+    "guide_channel_chosen",
+    "guide_channel_fits",
+    "guide_channel_no_fit",
+    "guide_channel_none",
+    "guide_channel_search",
     "guide_from_list",
     "guide_getting",
     "guide_help",
@@ -519,12 +527,13 @@ const WORD_KEYS: [str; 518] = [
     "watching",
     "what_plays_on_the_tv_is_not",
     "where_are_you_watching",
+    "whole_day",
     "yesterday",
     "your_subscription_allows_one_stream_at_a",
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 518] = [
+const WORDS: [[str; 2]; 527] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -555,8 +564,8 @@ const WORDS: [[str; 2]; 518] = [
     ["Restored", "Geri yüklendi"],
     ["The file could not be saved.", "Dosya kaydedilemedi."],
     ["From the file of {0}", "{0} tarihli dosyadan"],
-    ["In the file: favourites, how far you watched, recent channels, hidden groups, the order of episodes, the subtitle size, the language and the Chromecast settings.", "Dosyada olanlar: favoriler, izlerken kaldığın yerler, son kanallar, gizlenen gruplar, bölüm sırası, altyazı boyutu, dil ve Chromecast ayarları."],
-    ["New in this file: favourites {0}, places {1}, recent channels {2}, groups {3}.", "Bu dosyada yeni olanlar: favori {0}, kalınan yer {1}, son kanal {2}, grup {3}."],
+    ["In the file: favourites, how far you watched, recent channels, hidden groups, guide channels you chose, the order of episodes, the subtitle size, the language and the Chromecast settings.", "Dosyada olanlar: favoriler, izlerken kaldığın yerler, son kanallar, gizlenen gruplar, seçtiğin kılavuz kanalları, bölüm sırası, altyazı boyutu, dil ve Chromecast ayarları."],
+    ["New in this file: favourites {0}, places {1}, recent channels {2}, groups {3}, guide channels {4}.", "Bu dosyada yeni olanlar: favori {0}, kalınan yer {1}, son kanal {2}, grup {3}, kılavuz kanalı {4}."],
     ["This backup is from a newer version. Update the app first.", "Bu yedek daha yeni bir sürümden. Önce uygulamayı güncelle."],
     ["Everything stays as it is", "Her şey olduğu gibi kalır"],
     ["This is not a backup of Bullet IPTV.", "Bu dosya bir Bullet IPTV yedeği değil."],
@@ -692,6 +701,14 @@ const WORDS: [[str; 2]; 518] = [
     ["{0} groups", "{0} grup"],
     ["{0} group", "{0} grup"],
     ["Programme guide address", "Yayın akışı adresi"],
+    ["Channel in the guide", "Kılavuzdaki kanal"],
+    ["Find it by itself", "Kendiliğinden bulunsun"],
+    ["No programme. Touch to choose the guide's channel", "Program yok. Kılavuzdaki kanalı seçmek için dokun"],
+    ["In the guide: {0}, chosen by hand", "Kılavuzda: {0}, elle seçildi"],
+    ["In the guide: {0}, found by itself", "Kılavuzda: {0}, kendiliğinden bulundu"],
+    ["no match by name", "adı uyan yok"],
+    ["No match in the guide. Touch to choose", "Kılavuzda uyan yok. Seçmek için dokun"],
+    ["Search the guide's channels", "Kılavuzdaki kanallarda ara"],
     ["Your list brings its own", "Listenin kendi rehberi kullanılıyor"],
     ["Getting the guide…", "Yayın akışı alınıyor…"],
     ["The address of an XMLTV guide. You can enter up to four, separated by spaces.", "Bir XMLTV rehberinin adresi. Boşlukla ayırarak en fazla dört adres girebilirsin."],
@@ -1040,6 +1057,7 @@ const WORDS: [[str; 2]; 518] = [
     ["Watching", "İzleme"],
     ["What plays on the TV is not in this device's list.", "TV'de oynayan, bu cihazdaki listede yok."],
     ["Where are you watching?", "Nerede izliyorsun?"],
+    ["The whole day", "Bütün gün"],
     ["Yesterday", "Dün"],
     ["Your subscription allows one stream at a time. If you play here, the TV stops.", "Aboneliğin aynı anda tek yayına izin veriyor. Burada açarsan TV'deki durur."],
     ["Your subscription plays in one place at a time. When you switch, the stream on the other device closes first.", "Aboneliğin aynı anda tek yerde açılıyor. Geçerken önce diğer cihazdaki yayın kapanır."],

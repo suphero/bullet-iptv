@@ -14,6 +14,7 @@ class Shared(private val store: Store) {
     private val fav = LinkedHashSet<String>() // the newest last
     private val groups = LinkedHashMap<Group, Boolean>()
     private val recent = LinkedHashSet<String>()
+    private val picks = LinkedHashMap<String, String>() // which channel of the guide a channel of the list has
     private var rev = 0L
 
     init {
@@ -23,7 +24,8 @@ class Shared(private val store: Store) {
             texts(o.optJSONArray("fav")).asReversed().forEach(fav::add)
             texts(o.optJSONArray("recent")).asReversed().forEach(recent::add)
             o.optJSONArray("hidden")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).run { groups[Group(getInt("kind"), getString("name"))] = getBoolean("on") } }
-        } catch (e: JSONException) { fav.clear(); groups.clear(); recent.clear() }
+            o.optJSONArray("picks")?.let { a -> for (i in 0 until a.length()) a.getJSONObject(i).run { picks[getString("key")] = getString("id") } }
+        } catch (e: JSONException) { fav.clear(); groups.clear(); recent.clear(); picks.clear() }
     }
 
     /** Each change says whether it was one. */
@@ -51,13 +53,24 @@ class Shared(private val store: Store) {
         return had && kept(true)
     }
 
+    /** An empty [id] goes back to the one that fits by itself. */
+    fun pick(key: String, id: String): Boolean {
+        good(key); require(id.length <= 1000)
+        if ((picks[key] ?: "") == id) return false
+        picks.remove(key)
+        if (id.isNotEmpty()) picks[key] = id
+        while (picks.size > PICKS) picks.remove(picks.keys.first())
+        return kept(true)
+    }
+
     fun json(): JSONObject = JSONObject().put("t", "shared").put("rev", rev).put("fav", JSONArray(fav.toList().asReversed())).put("recent", JSONArray(recent.toList().asReversed()))
         .put("hidden", JSONArray(groups.map { (g, on) -> JSONObject().put("kind", g.kind).put("name", g.name).put("on", on) }))
+        .put("picks", JSONArray(picks.map { (key, id) -> JSONObject().put("key", key).put("id", id) }))
 
     private fun kept(new: Boolean): Boolean { if (new) { rev++; store.write(json().toString()) }; return new }
     private fun good(text: String) = require(text.isNotEmpty() && text.length <= 1000)
     private fun trim(all: LinkedHashSet<String>, most: Int) { while (all.size > most) all.remove(all.first()) }
     private fun texts(a: JSONArray?) = if (a == null) emptyList() else List(a.length()) { a.getString(it) }
 
-    private companion object { const val FAVS = 2000; const val CHANNELS = 50; const val GROUPS = 5000 }
+    private companion object { const val FAVS = 2000; const val CHANNELS = 50; const val GROUPS = 5000; const val PICKS = 500 }
 }

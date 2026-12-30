@@ -12,7 +12,11 @@ pub struct Wish { pub kind: u32, pub name: str, pub on: bool }
 pub struct Spot { pub key: str, pub pos: u64, pub dur: u64, pub at: u64 }
 /// What the box keeps for all devices, and the keys of what the last new list brought.
 @derive(std.Json)
-pub struct House { pub fav: Vec<str>, pub recent: Vec<str>, pub arrived: Vec<str>, pub hidden: Vec<Wish>, pub places: Vec<Spot> }
+pub struct House { pub fav: Vec<str>, pub recent: Vec<str>, pub arrived: Vec<str>, pub hidden: Vec<Wish>, pub places: Vec<Spot>, pub picks: Vec<Pick> = [] }
+
+/// A channel of the list, and the id of the guide's channel that a person chose for it.
+@derive(std.Json)
+pub struct Pick { pub key: str, pub id: str }
 
 pub struct Tv {
     pub cat: liste.Catalog
@@ -25,6 +29,7 @@ pub struct Tv {
     arrived: Vec<u32>
     news: str
     guide: liste.Guide
+    picked: Vec<(u32, str)>
     // The titles of the last answer of `on`.
     now: str
     next: str
@@ -40,7 +45,7 @@ pub fn Tv.new() -> Tv {
         cat: liste.finish(liste.Builder.new()), hidden: liste.Hidden.nothing(), building: liste.Builder.new(),
         house: House { fav: [], recent: [], arrived: [], hidden: [], places: [] },
         begun: liste.Begun.nothing(), mine: [], recent: [], arrived: [], news: "",
-        guide: liste.Guide.none(), now: "", next: "", about: "", day_: "", past_: "",
+        guide: liste.Guide.none(), picked: [], now: "", next: "", about: "", day_: "", past_: "",
     }
 }
 
@@ -75,6 +80,8 @@ fn Tv.resolve(mut t: Tv) {
     let texts = t.house.fav.clone()
     for x in t.house.arrived { texts.push(x.clone()) }
     for x in t.house.recent { texts.push(x.clone()) }
+    let end = texts.len()
+    for p in t.house.picks { texts.push(p.key.clone()) }
     let places: Vec<liste.Left> = []
     for p in t.house.places { places.push(liste.Left { key: p.key.clone(), pos: p.pos, dur: p.dur, at: p.at }) }
     let (all, begun) = t.cat.recall(texts, places, t.hidden)
@@ -82,8 +89,11 @@ fn Tv.resolve(mut t: Tv) {
     let new = favs + t.house.arrived.len()
     t.mine = liste.found_of(all[0..favs])
     t.arrived = liste.found_of(all[favs..new])
-    t.recent = liste.found_of(all[new..all.len()])
+    t.recent = liste.found_of(all[new..end])
     t.begun = move begun
+    t.picked.clear()
+    for i in end..all.len() { if all[i] != liste.NONE { t.picked.push((all[i], t.house.picks[i - end].id.clone())) } }
+    t.guide.choose(t.picked)
 }
 
 pub fn Tv.going_on(t: Tv) -> Vec<u32> { t.begun.going_on(t.cat, t.hidden, ROW) }
@@ -382,6 +392,7 @@ pub fn Tv.past(mut t: Tv, rec: u32, from: u32, text: str) -> Vec<u32> {
 /// Takes a finished guide; a bad one changes nothing.
 pub fn Tv.set_guide(mut t: Tv, d: [u8]) -> bool {
     t.guide = liste.Guide.read(d) catch { liste.Stale {} => return false }
+    t.guide.choose(t.picked)
     true
 }
 
