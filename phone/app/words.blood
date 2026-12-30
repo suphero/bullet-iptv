@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 483] = [
+const WORD_KEYS: [str; 485] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -252,6 +252,7 @@ const WORD_KEYS: [str; 483] = [
     "no_internet_connection_check_it_and_try",
     "no_wi_fi_it_is_tried_again",
     "not_connected",
+    "not_in_sync_with_bullet",
     "not_refreshed_yet",
     "nothing_has_this_name_hidden_groups_are",
     "nothing_is_playing_on_the_tv",
@@ -270,6 +271,7 @@ const WORD_KEYS: [str; 483] = [
     "outside_request_link",
     "pair",
     "pair_another_box",
+    "pair_it_once",
     "pair_with_the_box",
     "pair_with_the_mi_box",
     "pairing",
@@ -489,7 +491,7 @@ const WORD_KEYS: [str; 483] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 483] = [
+const WORDS: [[str; 2]; 485] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -644,7 +646,7 @@ const WORDS: [[str; 2]; 483] = [
     ["{0} hour ago", "{0} saat önce"],
     ["How often to refresh?", "Ne sıklıkla yenilensin?"],
     ["If this takes long, check that the box is on and on the same Wi-Fi.", "Uzun sürerse kutunun açık ve aynı Wi-Fi'da olduğuna bak."],
-    ["In Bullet IPTV on your phone, tap the device button and choose Add a Mac. Open the link on this Mac, or copy it and paste it here.", "Telefonundaki Bullet IPTV'de cihaz düğmesine bas ve Mac'i ekle'yi seç. Bağlantıyı bu Mac'te aç ya da kopyalayıp buradan yapıştır."],
+    ["Pair your phone with the Mi Box first. In Bullet IPTV on the phone, tap the device button and choose Add a Mac. Open the link on this Mac, or copy it and paste it here.", "Önce telefonunu Mi Box ile eşleştir. Sonra telefondaki Bullet IPTV'de cihaz düğmesine bas ve Mac'i ekle'yi seç. Bağlantıyı bu Mac'te aç ya da kopyalayıp buradan yapıştır."],
     ["In two days", "Öbür gün"],
     ["just now", "az önce"],
     ["Keep it on the TV", "TV'de kalsın"],
@@ -738,6 +740,7 @@ const WORDS: [[str; 2]; 483] = [
     ["No internet connection. Check it and try again.", "İnternet bağlantısı yok. Bağlantını kontrol edip yeniden dene."],
     ["No Wi-Fi. It is tried again when connected.", "Wi-Fi yok. Bağlanınca yeniden denenir."],
     ["Not connected", "Bağlı değil"],
+    ["Chromecast · not in sync with Bullet", "Chromecast · Bullet ile eşitlenmez"],
     ["Not refreshed yet", "Henüz yenilenmedi"],
     ["Nothing has this name. Hidden groups are not searched.", "Bu adla bir şey yok. Gizli gruplarda aranmaz."],
     ["Nothing is playing on the TV", "TV'de bir şey oynamıyor"],
@@ -749,13 +752,14 @@ const WORDS: [[str; 2]; 483] = [
     ["On this tablet", "Bu tablette"],
     ["Only by hand", "Yalnızca elle"],
     ["Open Bullet IPTV on the Mi Box and scan the QR code", "Mi Box'ta Bullet IPTV uygulamasını aç, ekrandaki QR kodu okut"],
-    ["Open Bullet IPTV on the Mi Box. Its waiting screen shows a QR code.", "TV'de Mi Box'taki Bullet IPTV uygulamasını aç. Bekleme ekranında bir QR kod görünür."],
+    ["Open Bullet IPTV on the Mi Box. If it shows no QR code, choose Settings, then Pair a phone or a Mac.", "Mi Box'ta Bullet IPTV uygulamasını aç. QR kod görünmüyorsa Ayarlar'dan Telefon ya da Mac eşleştir'i seç."],
     ["Opening", "Açılıyor"],
     ["Opening the list", "Liste açılıyor"],
     ["This request came from outside the app. Address: {0}. Cancel if you did not scan the code on the TV yourself.", "Bu istek uygulamanın dışından geldi. Adres: {0}. TV'deki kodu sen okutmadıysan vazgeç."],
     ["This request came from outside the app. Address: {0}. Cancel if you did not send the link from your phone yourself.", "Bu istek uygulamanın dışından geldi. Adres: {0}. Bağlantıyı telefonundan sen göndermediysen vazgeç."],
     ["Pair", "Eşleş"],
     ["Pair another box", "Başka bir kutu eşleştir"],
+    ["Bullet IPTV · pair it once", "Bullet IPTV · bir kez eşleştir"],
     ["Pair with the Mi Box", "Mi Box ile eşleş"],
     ["Pair with the Mi Box?", "Mi Box ile eşleşilsin mi?"],
     ["Pairing", "Eşleşiyor"],

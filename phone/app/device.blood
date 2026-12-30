@@ -118,7 +118,10 @@ fn State.linked(mut s: State, data: [u8]) {
     else if kind == LINK_CAST_UP { s.cast_on(.Connected { gen }) }
     else if kind == LINK_CAST_DOWN { s.cast_on(.Closed { gen }) }
     else if kind == LINK_CAST_FOUND && f.len() == 3 { s.cast_found(f[0], f[1], f[2]) }
-    else if kind == LINK_FOUND && f.len() == 3 { s.happen(.Found { id: f[0].clone(), host: f[1].clone(), port: port_of(f[2]) }) }
+    else if kind == LINK_FOUND && f.len() == 3 {
+        s.box_found(f[0], f[1])
+        s.happen(.Found { id: f[0].clone(), host: f[1].clone(), port: port_of(f[2]) })
+    }
     else if kind == LINK_OPEN && f.len() != 5 {
         s.vault_read = true
         s.renew_guide()
@@ -273,6 +276,7 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
     v.col("device", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(SIDE, 8.0) }) { mut v =>
         v.col("card", ui.Box { w: .Fixed(w), gap: 10.0 }) { mut v =>
             let quiet = v.style(words(15.0, REGULAR, muted()))
+            let loud = v.style(words(15.0, SEMIBOLD, amber()))
             let on = s.on_box()
             let away = s.far()
             if s.link.known.is_some() {
@@ -280,9 +284,11 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
                     else if s.link.state.phase == .Idle { s.say("connected") } else { s.say_with("connected_playing", [s.link.state.title.clone()]) }
                 choice(mut v, "box", .Tv, "Mi Box", about, on, .JoinBox)
             }
+            for b in s.new_boxes() { choice(mut v, "new-${b.id}", .Tv, b.name, s.say("pair_it_once"), false, .PairBox) }
             for c in s.cast_choices() {
                 let mine = s.casting() && c.id == s.house.cast.id
-                let about = if !mine { if c.samsung() { "Samsung TV" } else { "Chromecast" } } else if s.link.state.phase == .Idle { s.say("selected") } else { s.say_with("playing_title", [s.link.state.title.clone()]) }
+                let idle = s.link.state.phase == .Idle
+                let about = if s.beside_bullet(c) && (!mine || idle) { s.say("not_in_sync_with_bullet") } else if !mine { if c.samsung() { "Samsung TV" } else { "Chromecast" } } else if idle { s.say("selected") } else { s.say_with("playing_title", [s.link.state.title.clone()]) }
                 choice(mut v, "cast-${c.id}", .Tv, c.name, about, mine, .UseCast { id: c.id.clone() })
             }
             choice(mut v, "here", .Phone, if s.mac { s.say("this_mac") } else if s.is_tablet() { s.say("this_tablet") } else { s.say("this_phone") }, if !away && s.link.state.phase != .Idle { s.say_with("playing_title", [s.link.state.title.clone()]) } else { s.say("streams_play_here") }, !away, .LeaveBox)
@@ -302,7 +308,7 @@ fn device_page(s: State, mut v: ui.View<Msg>) {
             if s.link.pairing.is_some() { v.text("pairing", s.say("pairing"), quiet) }
             else {
                 button(mut v, "scan", if s.mac { s.say("paste_the_link") } else if s.link.known.is_some() { s.say("pair_another_box") } else { s.say("scan_the_code_on_the_tv") }, s.link.known.is_none(), .Scan)
-                if s.link.known.is_none() { v.text("how", if s.mac { s.say("in_bullet_on_your_phone_tap_the") } else { s.say("open_bullet_on_the_mi_box_its") }, quiet) }
+                if s.link.known.is_none() { v.text("how", if s.mac { s.say("in_bullet_on_your_phone_tap_the") } else { s.say("open_bullet_on_the_mi_box_its") }, if s.asked_box { loud } else { quiet }) }
             }
         }
     }

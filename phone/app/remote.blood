@@ -370,6 +370,7 @@ fn State.press(mut s: State, what: str) {
     else if what.starts_with("sound ") { s.act(.Choose { audio: true, id: std.num.parse_i64(what[6..what.len()]) catch { _ => return } }) }
     else if what.starts_with("words ") { s.act(.Choose { audio: false, id: std.num.parse_i64(what[6..what.len()]) catch { _ => return } }) }
     else if what == "settings" { apply(mut s, .Settings) }
+    else if what == "devices" { apply(mut s, .Devices) }
     else if what.starts_with("speak ") { s.speak(what[6..what.len()].clone()) }
     else if what.starts_with("seek ") {
         let ms = std.num.parse_u64(what[5..what.len()]) catch { _ => return }

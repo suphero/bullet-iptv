@@ -18,7 +18,7 @@ const CAST_STEADY_MS: u64 = 60000
 const CAST_STUCK_LIVE_MS: u64 = 20000
 const CAST_STUCK_MS: u64 = 60000
 
-pub struct CastSpot { pub id: str, pub name: str }
+pub struct CastSpot { pub id: str, pub name: str, pub host: str = "" }
 
 pub struct CastFilm {
     pub address: str

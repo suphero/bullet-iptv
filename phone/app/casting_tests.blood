@@ -230,3 +230,48 @@ test "another_tv_may_be_chosen_while_the_one_before_still_closes" {
     s.linked(text_event(LINK_SERVE, turn, "dropped"))
     assert s.own.stage == .Shut && s.own_opening() is .Some(w) && w.rec == 1
 }
+
+test "a_box_with_bullet_is_offered_before_its_chromecast" {
+    let s = ready()
+    apply(mut s, .Devices)
+    let looks = s.orders.filter { o => o is .Browse { .. } }
+    assert looks.len() == 1
+    s.linked(text_event(LINK_CAST_FOUND, 0, "m1\nSalon\n192.168.0.6"))
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c2\nYatak\n192.168.0.17"))
+    assert s.new_boxes().is_empty() && !s.beside_bullet(s.casts[0])
+    s.linked(text_event(LINK_FOUND, 0, "box7\n192.168.0.6\n27800"))
+    s.linked(text_event(LINK_FOUND, 0, "box7\n192.168.0.6\n27800"))
+    let new = s.new_boxes()
+    assert new.len() == 1 && new[0].name == "Salon"
+    assert s.beside_bullet(s.casts[0]) && !s.beside_bullet(s.casts[1])
+    apply(mut s, .PairBox)
+    assert s.wishes == [ASK_SCAN]
+}
+
+test "a_box_without_a_chromecast_is_offered_too" {
+    let s = ready()
+    s.linked(text_event(LINK_FOUND, 0, "box7\n192.168.0.6\n27800"))
+    assert s.new_boxes().len() == 1 && s.new_boxes()[0].name == "Mi Box"
+}
+
+test "a_mac_says_how_to_pair" {
+    let s = ready()
+    s.mac = true
+    apply(mut s, .Devices)
+    apply(mut s, .PairBox)
+    assert s.asked_box && s.wishes.is_empty()
+    apply(mut s, .Devices)
+    assert !s.asked_box
+}
+
+test "once_paired_the_box_stands_there_once" {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "m1\nSalon\n192.168.0.9"))
+    s.linked(text_event(LINK_FOUND, 0, "box7\n192.168.0.9\n27800"))
+    assert s.new_boxes().len() == 1 && s.cast_choices().len() == 1
+    s.linked(text_event(LINK_OPEN, 0, "192.168.0.9\n27800\nAbC\nbox7\ntok"))
+    assert s.new_boxes().is_empty() && s.cast_choices().is_empty()
+    // Another one in the house can still be paired.
+    s.linked(text_event(LINK_FOUND, 0, "box8\n192.168.0.10\n27800"))
+    assert s.new_boxes().len() == 1
+}
