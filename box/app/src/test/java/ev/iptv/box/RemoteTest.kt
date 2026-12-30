@@ -13,10 +13,10 @@ import org.junit.Test
 
 class RemoteTest {
     private class Fake : Machine {
-        var now = Status(); val did = ArrayList<String>(); var closing: (() -> Unit)? = null; var holdStop = false
+        var now = Status(); val did = ArrayList<String>(); val waits = ArrayList<Long>(); var closing: (() -> Unit)? = null; var holdStop = false
         lateinit var changed: (Status) -> Unit
         fun set(s: Status) { now = s; changed(s) }
-        override fun play(item: Item, from: Long) { did += "play ${item.key} $from"; set(Status(item, Phase.OPENING, pos = from, dur = if (item.live) 0 else HOUR)) }
+        override fun play(item: Item, from: Long, wait: Long) { did += "play ${item.key} $from"; waits += wait; set(Status(item, Phase.OPENING, pos = from, dur = if (item.live) 0 else HOUR)) }
         override fun pause() { did += "pause"; if (now.phase != Phase.ENDED) set(now.copy(phase = Phase.PAUSED)) }
         override fun resume() { did += "resume"; set(now.copy(phase = Phase.PLAYING)) }
         override fun seek(ms: Long) { did += "seek $ms"; now = now.copy(pos = ms) }
@@ -35,10 +35,12 @@ class RemoteTest {
     private val shelf = object : Shelf { override fun load() = emptyList<Entry>(); override fun put(e: Entry) {} }
     private val positions = Positions(shelf) { t }
     private val shared = Shared(object : Store { override fun read() = ""; override fun write(text: String) {} })
-    private val r = Remote(fake, loud, phones, positions, shared, cast = { sent += it }, drop = { dropped += it }, front = { fake.did += "front" },
+    private val r = Remote(fake, loud, phones, positions, shared, cast = { sent += it }, drop = { dropped += it }, front = { fake.did += "front" }, able = { able },
         later = { ms, f -> val e = (t + ms) to f; timers += e; { timers -= e } })
     init { fake.changed = r::changed }
 
+    /** Whether the app is in front, or can come there. */
+    private var able = true
     private fun pass(ms: Long) { val end = t + ms; while (true) { val e = timers.filter { it.first <= end }.minByOrNull { it.first } ?: break; timers -= e; t = e.first; e.second() }; t = end }
     private fun say(text: String): JSONObject? { var a: JSONObject? = null; r.handle(Phone(me, "iPhone"), JSONObject(text).put("n", 7)) { a = it }; return a }
     private fun item(k: String, live: Boolean = false) = JSONObject().put("key", k).put("title", "T$k").put("sub", "S1").put("url", "http://secret.example/$k").put("live", live)
@@ -56,6 +58,14 @@ class RemoteTest {
         play("a"); assertEquals("bad", why(say("""{"t":"seek"}"""))); assertEquals("bad", why(say("""{"t":"seek","pos":"x"}"""))); assertEquals("bad", why(say("""{"t":"volume","level":900}""")))
     }
     @Test fun playComesToTheFrontAndAnswers() { ok(play("a")); assertEquals(listOf("front", "play a 0"), fake.did) }
+    /** From Android 10 on: sound over another app helps nobody. */
+    @Test fun whatCannotBeSeenIsNotOpened() {
+        able = false; assertEquals("behind", why(play("a", "b"))); assertEquals(emptyList<String>(), fake.did); assertFalse(r.busy)
+        sent.last().run { assertEquals("state", getString("t")); assertEquals("failed", getString("phase")); assertEquals("behind", getString("why")); assertEquals("a", getString("key")); assertEquals("Ta", getString("title")) }
+        able = true; ok(play("a", "b")); r.covered(); fake.did.clear(); able = false
+        for (c in listOf("resume", "next")) assertEquals(c, "behind", why(say("""{"t":"$c"}"""))); assertEquals(emptyList<String>(), fake.did)
+    }
+    @Test fun onlyFromAndroid10OnTheAppStaysBehind() { assertTrue(Awake.able(28, false)); assertTrue(Awake.able(29, true)); assertFalse(Awake.able(29, false)); assertFalse(Awake.able(36, false)) }
     @Test fun commandsWithoutAnythingPlayingSaySo() { for (c in listOf("pause", "resume", "next", "prev")) assertEquals(c, "idle", why(say("""{"t":"$c"}"""))) }
     @Test fun aChannelCannotBeWound() { play("a", live = true); assertEquals("live", why(say("""{"t":"seek","pos":5}"""))); assertEquals("live", why(say("""{"t":"skip","delta":5}"""))) }
     @Test fun skippingCountsFromHere() { play("a", from = 100_000); ok(say("""{"t":"skip","delta":-10000}""")); assertTrue("seek 90000" in fake.did) }
@@ -193,6 +203,27 @@ class RemoteTest {
         r.surf(-1); assertEquals(emptyList<String>(), fake.did)
         r.surf(1); assertEquals("play b 0", fake.did.last()); r.surf(1); assertEquals("play b 0", fake.did.last())
         assertEquals(1, r.at); assertEquals(listOf("Ta", "Tb"), r.watching.map { it.title })
+    }
+    /** Pressing on through the channels opens only the last one; its name shows at once. */
+    @Test fun aChannelIsOpenedOnceThePressesStop() {
+        play("a", "b", "c", live = true); assertEquals(listOf(0L), fake.waits)
+        r.surf(1); assertEquals("Tb", r.state().getString("title")); ok(say("""{"t":"next"}""")); ok(say("""{"t":"prev"}"""))
+        assertEquals(listOf(0L, 500L, 500L, 500L), fake.waits)
+        r.jump(2); assertEquals(0L, fake.waits.last())
+    }
+    @Test fun anEpisodeIsOpenedAtOnce() {
+        play("a", "b", "c"); ok(say("""{"t":"next"}""")); r.surf(-1); ended(); pass(10_000); assertEquals(listOf(0L, 0L, 0L, 0L), fake.waits)
+    }
+    /** A list that is due would be begun and stopped again in each gap between two episodes. */
+    @Test fun theGapBeforeTheNextEpisodeCountsAsPlaying() {
+        assertFalse(r.busy); play("a", "b"); assertTrue(r.busy); var told: Boolean? = null; r.onState = { _, _, _ -> told = r.busy }
+        ended(); assertTrue(r.busy); assertEquals(true, told); ok(say("""{"t":"cancel_next"}""")); assertEquals(false, told)
+        play("b"); ended(); assertFalse(r.busy)
+    }
+    @Test fun aFilmOfUnknownLengthThatEndedWasWatched() {
+        play("a"); fake.set(fake.now.copy(phase = Phase.ENDED, pos = 700_000, dur = 0))
+        assertEquals(0, positions.resume("a")); assertTrue(positions.since(0).single().watched)
+        say("""{"t":"stop"}"""); assertEquals(0, positions.resume("a"))
     }
     @Test fun theTvPicksAnEpisode() { play("a", "b", "c"); r.jump(2); assertEquals("play c 0", fake.did.last()); r.jump(9); assertEquals("play c 0", fake.did.last()) }
     @Test fun thePhonesHearWhatTheTvsKeysDid() {

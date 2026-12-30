@@ -40,7 +40,7 @@ test "guide_alone" {
     listed(mut s, "guide_address\nhttp://g/a")
     assert jobs(s) == [GUIDE_ADDRESS, GUIDE_FETCH] && bodies(s) == ["http://g/a", ""]
     listed(mut s, "done\n9\n")
-    at_ms(mut s, 86399000)
+    at_ms(mut s, 6 * 3600000 - 1000)
     assert jobs(s).len() == 2
     for p in [PlayPhase.Opening, .Playing, .Waiting, .Paused] {
         s.link.state.phase = p
@@ -173,7 +173,26 @@ test "guide_addresses" {
     }
     listed(mut s, "done\n9\n")
     apply(mut s, .GuideForget)
+    apply(mut s, .GuideForget)
     assert bodies(s)[2].is_empty() && jobs(s)[2] == GUIDE_ADDRESS && !s.house.guide.has_url
+}
+
+test "an_address_is_forgotten_at_the_second_touch" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://a")
+    listed(mut s, "done\n9\n")
+    s.house.list.has_url = true
+    let before = jobs(s).len()
+    apply(mut s, .GuideForget)
+    assert s.house.guide.has_url && jobs(s).len() == before
+    // The other address is another question, and so is the same one after something else was touched.
+    apply(mut s, .ListForget)
+    assert s.house.list.has_url
+    apply(mut s, .Settings)
+    apply(mut s, .ListForget)
+    assert s.house.list.has_url && s.house.guide.has_url
+    apply(mut s, .ListForget)
+    assert !s.house.list.has_url && s.house.guide.has_url
 }
 
 test "guide_addresses_are_the_house's" {
@@ -182,6 +201,8 @@ test "guide_addresses_are_the_house's" {
     listed(mut s, "guide_address\nhttp://a http://b?x=\"y")
     assert spoken(s).contains("\"guide_urls\"") && spoken(s).contains(",\"urls\":[\"http://a\",\"http://b?x=\\\"y\"]")
     assert jobs(s) == [GUIDE_ADDRESS]
+    apply(mut s, .GuideForget)
+    assert !spoken(s).contains(",\"urls\":[]")
     apply(mut s, .GuideForget)
     assert spoken(s).contains(",\"urls\":[]")
 }
@@ -291,14 +312,14 @@ test "guide_rest_of_the_day" {
     assert s.nav.page() == .Day { rec: 0 }
     let on = names(s)
     assert on.contains("19:00") && on.contains("Haber") && on.contains("20:00") && on.contains("Dizi")
-    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].1 == "Haber"
+    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].title == "Haber"
     apply(mut s, .Back)
     assert s.nav.page() == .Remote
     // Seven hours east of UTC the day ends when the second one begins.
     s.east = 420
     assert s.day_lines(0).len() == 1 && s.day_lines(1).is_empty()
     s.now += 3600000
-    assert s.day_lines(0).len() == 1 && s.day_lines(0)[0].1 == "Dizi"
+    assert s.day_lines(0).len() == 1 && s.day_lines(0)[0].title == "Dizi"
 }
 
 test "guide_rest_of_the_day_beside_the_picture" {
@@ -360,4 +381,123 @@ test "guide_is_asked_for_as_soon_as_the_list_is_open" {
     assert s.house.guide.job == 0
     s.linked(text_event(LINK_OPEN, 0, ""))
     assert s.house.guide.job == GUIDE_FETCH
+}
+
+test "guide_day_stays_with_its_channel_in_a_new_list" {
+    let before = "#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let after = "#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Sifir\nhttp://h/live/u/p/0.ts\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR\",Iki\nhttp://h/live/u/p/2.ts\n"
+    let s = ready()
+    let _ = s.attach(list(before), 2)
+    apply(mut s, .DayOf { rec: 1 })
+    let _ = s.attach(list(after), 3)
+    assert s.day_open() is .Some(rec) && s.cat.name(rec) == "Iki"
+    // Beside the picture as well.
+    let t = ready()
+    let _ = t.attach(list(before), 2)
+    apply(mut t, .Play { rec: 1 })
+    apply(mut t, .DayOf { rec: 1 })
+    let _ = t.attach(list(after), 3)
+    assert t.day_open() is .Some(at) && t.cat.name(at) == "Iki"
+    // A channel that is gone takes its page along.
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Bir\nhttp://h/live/u/p/1.ts\n"), 4)
+    assert s.day_open().is_none()
+}
+
+/// A's day from 16:00 UTC on: news with a short text, a series without one, a film with a long one.
+fn told_day() -> std.bytes.Bytes {
+    let long = ""
+    for i in 0..30u64 { long.push("kelime$i ") }
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a.tr\"><title>Haber</title><desc>Gunun ozeti</desc></programme><programme start=\"20261229170000 +0000\" stop=\"20261229180000 +0000\" channel=\"a.tr\"><title>Dizi</title></programme><programme start=\"20261229180000 +0000\" stop=\"20261229190000 +0000\" channel=\"a.tr\"><title>Film</title><desc>$long</desc></programme></tv>"), true)
+    liste.GuideMaker.finish(move m)
+}
+
+test "guide_day_tells_what_it_is_about_and_only_those_rows_grow" {
+    for page in [Page.Day { rec: 0 }, Page.Watch] {
+        let s = guided_playing(page, 0)
+        s.take_guide(told_day())
+        if page == .Watch { apply(mut s, .DayOf { rec: 0 }) }
+        let on = names(s)
+        assert on.contains("Gunun ozeti") && on.contains("kelime0") && on.contains("Dizi")
+        // Two lines at most: the end of a long text is not there.
+        assert !on.contains("kelime29")
+        let l = s.day_ladder(0)
+        assert l.tops[1] > TRACK_H && l.tops[2] - l.tops[1] == TRACK_H && l.end - l.tops[2] > l.tops[1]
+        assert s.tall(TRACKS) == l.tall() + SIDE
+    }
+}
+
+test "guide_day_with_texts_shows_what_is_near_and_reaches_its_end" {
+    let s = guided(.Day { rec: 0 })
+    s.east = 0
+    let all = ""
+    for i in 0..40u64 { all.push("<programme start=\"2026122916${if i < 10 { "0" } else { "" }}${i}00 +0000\" stop=\"2026122916${if i < 9 { "0" } else { "" }}${i + 1}00 +0000\" channel=\"a.tr\"><title>No$i.</title>${if i % 3 == 0 { "<desc>Text$i.</desc>" } else { "" }}</programme>") }
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    let _ = m.feed(std.bytes.of_str("<tv>$all</tv>"), true)
+    s.take_guide(liste.GuideMaker.finish(move m))
+    assert s.day_lines(0).len() == 40
+    let top = names(s)
+    assert top.contains("No0.") && top.contains("Text0.") && !top.contains("No30.")
+    s.put(TRACKS, 100000.0)
+    let end = names(s)
+    assert end.contains("No39.") && end.contains("Text39.") && !end.contains("No5.")
+}
+
+test "guide_with_a_wrong_clock_is_put_right" {
+    let s = lone("")
+    s.house.guide.has_url = true
+    s.take_guide(small_guide())
+    let from = (s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }).from
+    assert shift_said(s) == "As in the guide"
+    // An hour later: nothing is on yet, and what came first is next.
+    apply(mut s, .GuideShift)
+    let a = s.on_air(0) ?? Air { title: "", from: 0, to: 0, next: "", next_from: 0 }
+    assert a.title.is_empty() && a.next_from == from + 3600 && shift_said(s) == "+1 h"
+    // It is kept on this phone and goes on with the next guide.
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n${s.house.write()}"))
+    s.take_guide(small_guide())
+    assert shift_said(s) == "+1 h" && (s.on_air(0) ?? a).next_from == from + 3600
+    for _ in 0..3u64 { apply(mut s, .GuideShift) }
+    assert shift_said(s) == "-3 h"
+    for _ in 0..3u64 { apply(mut s, .GuideShift) }
+    assert (s.on_air(0) ?? a).title == "Haber"
+}
+
+fn shift_said(s: State) -> str {
+    for l in s.guide_lines() { if l.name == s.say("guide_shift") { return l.about.clone() } }
+    ""
+}
+
+test "guide_is_looked_at_every_six_hours" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://g/a")
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 6 * 3600000 - 1000)
+    assert jobs(s).len() == 2
+    at_ms(mut s, 6 * 3600000)
+    assert jobs(s).len() == 3 && bodies(s)[2] == "look\n"
+    // Nothing new, or something new that came: both count from now on.
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 12 * 3600000)
+    assert jobs(s).len() == 4 && bodies(s)[3] == "look\n"
+    // A sender that does not say: the time stays, and a day after it all is fetched.
+    listed(mut s, "done\n9\nearly")
+    assert s.house.guide.why.is_empty() && s.house.guide.job == 0
+    at_ms(mut s, 12 * 3600000 + 3599000)
+    assert jobs(s).len() == 4
+    at_ms(mut s, 30 * 3600000)
+    assert bodies(s)[jobs(s).len() - 1] == ""
+}
+
+test "a_look_that_a_stream_stopped_is_no_reason_to_fetch_it_all" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://g/a")
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 6 * 3600000)
+    played(mut s, .Playing)
+    listed(mut s, "done\n9\nstopped")
+    played(mut s, .Idle)
+    let n = jobs(s).len()
+    at_ms(mut s, 7 * 3600000)
+    assert jobs(s).len() == n + 1 && bodies(s)[n] == "look\n"
 }

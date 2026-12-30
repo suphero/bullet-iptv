@@ -1,13 +1,18 @@
 package ev.iptv.box.data
 
+import ev.iptv.box.list.Judge
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.PushbackInputStream
 import java.security.MessageDigest
+import java.util.zip.GZIPInputStream
+import java.util.zip.ZipException
 
 /**
  * The house's list as the provider gave it. A new one takes the place of the old one only when it is whole.
@@ -37,30 +42,58 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         dir.listFiles()?.forEach { if (it.name.endsWith(".m3u") && it != file(meta)) it.delete() }
     }
 
-    /** [announced] is the length the sender gave, or -1. */
+    /** [announced] is the length the sender gave, or -1. A list packed with gzip is kept unpacked; [sha] is that of the unpacked one. */
     fun take(input: InputStream, announced: Long, sha: String?): Outcome {
         // Only one at a time arrives. Whoever wants the old list meanwhile is not held up.
         if (!arriving.compareAndSet(false, true)) return Outcome.BUSY
+        var packed = false
         try {
             discard()
             if (announced > roof) return Outcome.TOO_BIG
-            val sum = MessageDigest.getInstance("SHA-256"); val lines = Lines(); var size = 0L
-            FileOutputStream(new).use { out ->
-                val b = ByteArray(64 * 1024)
-                while (true) {
-                    val n = input.read(b); if (n < 0) break
-                    size += n; if (size > roof) return Outcome.TOO_BIG
-                    out.write(b, 0, n); sum.update(b, 0, n); lines.feed(b, n)
+            Judge().use { judge ->
+                val wire = Wire(input); val head = ByteArray(2); val from = PushbackInputStream(wire, 2)
+                var n = 0; while (n < 2) { val more = from.read(head, n, 2 - n); if (more <= 0) break; n += more }
+                packed = n == 2 && head[0] == 0x1f.toByte() && head[1] == 0x8b.toByte(); from.unread(head, 0, n)
+                val copy = FileOutputStream(new).use { out -> Copy(if (packed) GZIPInputStream(from, 64 * 1024) else from, out).also { judge.read(it); out.fd.sync() } }
+                if (packed) { val b = ByteArray(4096); while (wire.size <= roof && from.read(b) > 0) {} } // what lies behind the packed list belongs to the length
+                val (count, verdict) = judge.end(meta.count, announced >= 0 || packed) // gzip knows its own end
+                val m = Meta(meta.version + 1, copy.size, copy.sum.digest().joinToString("") { "%02x".format(it) }, count)
+                if (announced >= 0 && wire.size != announced || sha != null && sha != m.sha) return Outcome.CUT
+                return when (verdict) {
+                    Judge.Verdict.EMPTY -> Outcome.EMPTY
+                    Judge.Verdict.NOT_A_LIST -> Outcome.NOT_A_LIST
+                    Judge.Verdict.CUT -> Outcome.CUT
+                    else -> settle(m, verdict == Judge.Verdict.ASK)
                 }
-                out.fd.sync()
             }
-            val m = Meta(meta.version + 1, size, sum.digest().joinToString("") { "%02x".format(it) }, lines.count)
-            if (announced >= 0 && size != announced || sha != null && sha != m.sha) return Outcome.CUT
-            // The same rule as the phones' (core/renew.blood): what one side takes, the other must not refuse.
-            if (m.count == 0) return if (size > 0 && !lines.isList) Outcome.NOT_A_LIST else Outcome.EMPTY
-            if (lines.isOpen) return Outcome.CUT
-            return judge(m, announced)
-        } catch (_: IOException) { return Outcome.IO } finally { new.delete(); arriving.set(false) }
+        } catch (_: TooBig) { return Outcome.TOO_BIG
+        } catch (_: ZipException) { return Outcome.CUT
+        } catch (_: EOFException) { return if (packed) Outcome.CUT else Outcome.IO
+        } catch (_: IOException) { return Outcome.IO
+        } catch (_: IllegalStateException) { return Outcome.IO // the core gave up
+        } finally { new.delete(); arriving.set(false) }
+    }
+
+    private class TooBig : IOException()
+    /** Counts what came from the sender. */
+    private class Wire(private val from: InputStream) : InputStream() {
+        var size = 0L; private set
+        private var ended = false
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 255 }
+        override fun read(b: ByteArray, at: Int, most: Int): Int { val n = from.read(b, at, most); if (n > 0) size += n else if (n < 0) ended = true; return n }
+        /** Without it a packed list in several pieces could be taken for whole after the first of them. */
+        override fun available() = if (ended) 0 else 1
+    }
+    /** Writes to [out] whatever is read from it. */
+    private inner class Copy(private val from: InputStream, private val out: FileOutputStream) : InputStream() {
+        val sum: MessageDigest = MessageDigest.getInstance("SHA-256"); var size = 0L; private set
+        override fun read() = throw UnsupportedOperationException()
+        override fun read(b: ByteArray, at: Int, most: Int): Int {
+            val n = from.read(b, at, most); if (n <= 0) return n
+            size += n; if (size > roof) throw TooBig()
+            out.write(b, at, n); sum.update(b, at, n)
+            return n
+        }
     }
 
     /** For [Download]: why it was not taken, in a word. */
@@ -70,9 +103,9 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         if (o == Outcome.TAKEN || o == Outcome.SAME || o == Outcome.ASK) null else o.name.lowercase()
     }
 
-    @Synchronized private fun judge(m: Meta, announced: Long): Outcome {
+    @Synchronized private fun settle(m: Meta, ask: Boolean): Outcome {
         if (m.sha == meta.sha && there) return Outcome.SAME
-        if (m.count * 2L < meta.count || announced < 0 && m.count * 100L < meta.count * 95L) {
+        if (ask) {
             if (!new.renameTo(waiting)) return Outcome.IO
             next = m
             return Outcome.ASK
@@ -89,6 +122,9 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         return FileInputStream(file(meta)).apply { channel.position(from) }
     }
 
+    /** Its file goes to make room; what comes next is judged like a first one. */
+    @Synchronized fun clear() { discard(); val f = file(meta); meta = Meta(meta.version); f.delete() }
+
     private fun file(m: Meta) = File(dir, "list-${m.version}.m3u")
     private fun use(f: File, m: Meta): Boolean {
         val old = file(meta)
@@ -99,27 +135,5 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         meta = m
         old.delete()
         return true
-    }
-
-    /** Counts the entries on the way through, and looks at the first line and at whether the last entry has its address. */
-    private class Lines {
-        var count = 0; private set
-        val isList get() = head.toString().removePrefix("\u00EF\u00BB\u00BF").trimStart().startsWith("#EXTM3U")
-        var isOpen = false; private set
-        private val head = StringBuilder()
-        private var web = 0 // how much of "://" this line has matched, or -1 in a line that is no address
-        private var at = 0 // how much of the mark this line has matched, or -1
-        fun feed(b: ByteArray, n: Int) {
-            for (i in 0 until n) {
-                val c = b[i].toInt() and 255
-                if (head.length < 64) head.append(c.toChar())
-                if (c == 10) web = 0
-                else if (web == 0 && at == 0 && c == '#'.code) web = -1
-                else if (web in 0..2) { web = if (c == WEB[web].code) web + 1 else if (c == ':'.code) 1 else 0; if (web == 3) isOpen = false }
-                if (c == 10) at = 0
-                else if (at >= 0) { if (c == MARK[at].code) { if (++at == MARK.length) { count++; at = -1; isOpen = true } } else at = -1 }
-            }
-        }
-        private companion object { const val MARK = "#EXTINF"; const val WEB = "://" }
     }
 }

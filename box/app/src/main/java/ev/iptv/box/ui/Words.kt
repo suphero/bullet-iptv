@@ -9,6 +9,15 @@ import ev.iptv.box.play.Why
 
 /** What the TV says about the stream. */
 object Words {
+    private val hours = java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT)
+    /** A moment in Unix seconds as the clock on the wall says it. Screen thread only. */
+    fun hour(s: Long): String { hours.timeZone = java.util.TimeZone.getDefault(); return hours.format(java.util.Date(s * 1000)) }
+    private var days: Pair<String, java.text.SimpleDateFormat>? = null
+    /** The day of the week of a moment. */
+    fun day(s: Long): String {
+        val f = days?.takeIf { it.first == Said.lang }?.second ?: java.text.SimpleDateFormat("EEEE", java.util.Locale.forLanguageTag(Said.lang)).also { days = Said.lang to it }
+        f.timeZone = java.util.TimeZone.getDefault(); return f.format(java.util.Date(s * 1000)).replaceFirstChar { it.titlecase(java.util.Locale.forLanguageTag(Said.lang)) }
+    }
     fun time(ms: Long): String {
         val s = ms / 1000
         return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

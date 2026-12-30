@@ -77,3 +77,47 @@ test "touching_the_field_in_the_header_opens_its_page_with_the_keyboard" {
     s.on(Msg.Tab { page: .Home }, mut cmds)
     assert cmds.len() == 1
 }
+
+/// Channels with numbers of the list's own, one of them in a hidden group, and names that hold digits.
+fn numbered(w: f32) -> State {
+    let s = turkish()
+    s.resize(w, 844.0)
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"TR\",Kanal 24\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 tvg-chno=\"24\" group-title=\"TR\",Haber\nhttp://h/live/u/p/2.ts\n#EXTINF:-1 tvg-chno=\"7\" group-title=\"TR\",Yedi 7\nhttp://h/live/u/p/3.ts\n#EXTINF:-1 tvg-chno=\"9\" group-title=\"XXX\",Gizli\nhttp://h/live/u/p/4.ts\n#EXTINF:-1 group-title=\"F\",24 Saat\nhttp://h/movie/u/p/5.mkv\n"), 1)
+    s
+}
+
+fn channels_of(s: State) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in 0..s.lines_found.len() { if s.lines_found[i] is .Channel { rec } { out.push(rec) } }
+    out
+}
+
+test "a_number_finds_its_channel_first" {
+    let s = numbered(390.0)
+    apply(mut s, .Tab { page: .Find })
+    apply(mut s, .Query { text: " 24 " })
+    assert s.lines_found[0] is .Channel { rec } && s.cat.name(rec) == "Haber"
+    // What has the number in its name follows, films before channels as always.
+    assert s.lines_found[1] is .Head { kind: .Film, .. }
+    assert channels_of(s) == [1, 0] && s.find_ladder.tops.len() == s.lines_found.len()
+    // Found by its name as well, it stands there once, and no heading without a line is left.
+    apply(mut s, .Query { text: "7" })
+    assert channels_of(s) == [2] && s.lines_found.len() == 1
+    // Neither a hidden channel nor a number that is none.
+    for q in ["9", "0", "24 saat", "99999999999999999999999"] {
+        apply(mut s, .Query { text: q.clone() })
+        assert channels_of(s).is_empty()
+    }
+}
+
+test "a_channels_number_stands_before_its_name" {
+    for w in [390.0f32, 1200.0] {
+        let s = numbered(w)
+        apply(mut s, .Tab { page: .Live })
+        let on = names(s)
+        assert on.contains("\n24, text\nHaber, text") && on.contains("\nKanal 24, text") && !on.contains("\n0, text")
+        apply(mut s, .Tab { page: .Find })
+        apply(mut s, .Query { text: "haber" })
+        assert names(s).contains("\n24, text\nHaber, text")
+    }
+}

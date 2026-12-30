@@ -17,7 +17,7 @@ GOOGLE = {  # first version code, build command, package. Phone and TV share one
 }
 APPS = [*APPLE, *GOOGLE]
 SUITES = [  # those in one line follow each other: they share Blood's store
-    ['blood check', 'blood test phoneapp --timeout 5', 'blood test liste', 'blood test tvlist', 'appletv/test.sh'],
+    ['blood check', 'blood test phoneapp --all-reaching --timeout 5', 'blood test core --timeout 5', 'blood test tvlist', 'appletv/test.sh'],
     ['core/native/test.sh'], ['phone/native/test.sh'], ['cd box && ./utest.sh'], ['python3 stores/release_test.py'],
 ]
 EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'}

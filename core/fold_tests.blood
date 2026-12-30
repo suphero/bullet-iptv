@@ -16,5 +16,5 @@ test "fold_neighbours" {
 }
 
 test "fold_keeps_other_scripts" {
-    assert folded("Кино 日本 🎬") == "Кино 日本 🎬"
+    assert folded("Кино 日本 🎬") == "кино 日本 🎬"
 }

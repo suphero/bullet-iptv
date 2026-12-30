@@ -75,6 +75,8 @@ pub struct Cast {
     pub seen: bool = false
     /// Only looks at what is on there: its player is not started, and the TV notices nothing.
     pub quiet: bool = false
+    /// Nothing runs there that is ours: the line stays open and hears when something begins.
+    pub idle: bool = false
     turn: u32 = 0
     film: Option<CastFilm> = .None
     url: str = ""
@@ -146,6 +148,7 @@ priv fn Cast.dial(mut c: Cast, now: u64, mut out: Vec<Order>) {
     c.gen += 1
     c.phase = .Dialing
     c.seen = false
+    c.idle = false
     c.since = now
     out.push(.CastDial { gen: c.gen, id: c.spot.id.clone() })
 }
@@ -183,6 +186,7 @@ pub fn Cast.open(mut c: Cast, now: u64, turn: u32, film: CastFilm) -> Vec<Order>
     c.state = BoxState { phase: .Opening, live: film.live, pos: film.from }
     // First the call: until it is answered the stream waits, so it is never given to the one before.
     if c.phase == .Off || c.phase == .Waiting { c.dial(now, mut out) }
+    c.stir(now, mut out)
     c.serve(mut out)
     out
 }
@@ -341,7 +345,27 @@ pub fn Cast.warm(mut c: Cast, now: u64) -> Vec<Order> {
     c.quiet = false
     let out: Vec<Order> = []
     if c.phase == .Off { c.dial(now, mut out) }
+    c.stir(now, mut out)
     out
+}
+
+/// After only listening: what is there now decides how it goes on.
+priv fn Cast.stir(mut c: Cast, now: u64, mut out: Vec<Order>) {
+    if !std.mem.replace<bool>(mut c.idle, false) { return }
+    c.since = now
+    c.ask(mut out, "receiver-0", NS_RECEIVER, "GET_STATUS", "")
+}
+
+/// Nothing of ours is there and nothing waits to go there: from now on it only listens.
+priv fn Cast.listens(mut c: Cast) {
+    c.phase = .Asking
+    c.idle = true
+    c.quiet = true
+    c.seen = true
+    c.mine = false
+    c.session = ""
+    c.guest_gone()
+    c.state = BoxState {}
 }
 
 /// Ends the stream. The news says closed when the provider's connection is.
@@ -446,7 +470,7 @@ priv fn Cast.tick(mut c: Cast, now: u64, mut out: Vec<Order>) {
         if now >= c.since + 1000 * std.num.min<u64>(c.tries.to_u64(), 5) { c.dial(now, mut out) }
         return
     }
-    if c.phase != .Up && now > c.since + CAST_ANSWER_MS || c.phase != .Dialing && now > c.heard + CAST_SILENT_MS {
+    if c.phase != .Up && !c.idle && now > c.since + CAST_ANSWER_MS || c.phase != .Dialing && now > c.heard + CAST_SILENT_MS {
         out.push(.CastHangUp { gen: c.gen })
         c.lost(now, mut out)
         return
@@ -485,10 +509,15 @@ priv fn Cast.read(mut c: Cast, now: u64, ns: str, body: str, mut out: Vec<Order>
 
 priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Order>) fails { std.json.Bad } {
     let .Some(status) = j.opt_field("status")? else { return }
-    if status.opt_field("volume")? is .Some(v) { c.vol = (v.f64_or("level", 0.0)? * 100.0 + 0.5).to_u32() }
+    let whole = false
+    if status.opt_field("volume")? is .Some(v) {
+        whole = true
+        c.vol = (v.f64_or("level", 0.0)? * 100.0 + 0.5).to_u32()
+    }
     let session = ""
     let room = ""
     let busy = false
+    // Without an app a Chromecast sends an empty list, a Mi Box none at all.
     if status.opt_field("applications")? is .Some(all) {
         let list = all
         while list.next_elem()? is .Some(a) {
@@ -497,9 +526,10 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
                 room = a.str_or("transportId", "")?
             } else if !a.bool_or("isIdleScreen", false)? { busy = true }
         }
-    } else if c.phase == .Up { return }
+    } else if !whole { return }
     if c.phase == .Up {
-        if session != c.session { c.let_go(mut out) }
+        if session == c.session { return }
+        if c.film.is_none() { c.listens() } else { c.let_go(mut out) }
         return
     }
     if c.phase == .Asking && (session.is_empty() || (c.loaded && session != c.session)) {
@@ -509,7 +539,7 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
         }
         // Chosen, but nothing to play yet: whoever watches something there goes on.
         if (busy || c.quiet) && c.film.is_none() {
-            c.let_go(mut out)
+            c.listens()
             return
         }
         c.phase = .Launching
@@ -522,6 +552,7 @@ priv fn Cast.receiver(mut c: Cast, now: u64, j: std.json.Cursor, mut out: Vec<Or
     if session.is_empty() { return }
     if c.phase == .Asking && session != c.session { c.mine = false }
     c.phase = .Up
+    c.idle = false
     c.tries = 0
     c.session = move session
     c.room = room.clone()
@@ -569,6 +600,8 @@ fn Cast.resume_there(mut c: Cast, now: u64, broke: bool, mut out: Vec<Order>) ->
     c.loaded = false
     // A channel's line does not come back by itself, nor does one that was given up: the phone opens it anew.
     c.anew = c.state.live || broke
+    // Loading again from this phone costs nothing; the provider is never dialled again without a wait.
+    if c.anew { wait = std.num.max<u64>(wait, 1000) }
     c.retry_at = now + wait
     c.report(.Waiting, "")
     if wait == 0 { c.try_again(mut out) }

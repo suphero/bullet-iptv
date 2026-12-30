@@ -49,6 +49,8 @@ pub struct Renew {
     job: u32 = 0
     stopping: bool = false
     wanted: bool = false
+    /// The last download was stopped for a stream.
+    halted: bool = false
     choosing: bool = false
     hand: bool = false
     /// Not before this, in the time of `State.now`.
@@ -61,6 +63,36 @@ pub struct Renew {
     /// The command that carries this phone's address, and whether the box must be given it again.
     given: u32 = 0
     owed: bool = false
+    /// The number and the name of the list in use, how many entries it has, and whether its file is here. The rest is in lists.blood.
+    pub id: u32 = 1
+    pub name: str = ""
+    pub count: u64 = 0
+    pub file: bool = false
+    /// Its file came from the box: the next one of the box takes its place.
+    pub boxed: bool = false
+    /// Of the guide that it names itself, while another guide is in use.
+    pub guide: Tries = Tries {}
+    /// The shell keeps the address of a guide that belongs to this list alone, as an account has one.
+    pub own_guide: bool = false
+    pub others: Vec<Stored> = []
+    /// The list that comes into use when it has arrived, 0 without one.
+    pub next: u32 = 0
+    /// The highest number a list here has had.
+    pub last_id: u32 = 1
+    /// The hash of the box's list that was put beside the phone's own.
+    pub kept: str = ""
+    /// The box gets the file of the list in use as a new list with this name; empty: instead of the one it uses.
+    pub put_name: str = ""
+    pub box: Option<BoxLists> = .None
+    /// The command that asked for the box's lists.
+    pub lists_n: u32 = 0
+    /// The next address that is typed is that of a new list.
+    adding: bool = false
+    /// The list the shell fetches, and the place it was told to open.
+    fetching: u32 = 0
+    turning_to: u32 = 0
+    /// The list a person chose, until the shell has stopped what it was fetching.
+    chosen: u32 = 0
 }
 
 fn read_box_list(text: str) -> Option<BoxList> {
@@ -79,7 +111,16 @@ priv fn box_list(text: str) -> BoxList fails { std.json.Bad } {
 
 /// The part of this phone's file about the list.
 fn Renew.text(r: Renew) -> str {
-    "{\"has_url\":${r.has_url},\"every\":${r.every},\"last\":${r.last},\"tried\":${r.tried},\"why\":${std.json.encode<str>(r.why)},\"fresh\":${r.fresh},\"arrived\":${std.json.encode<Vec<str>>(r.arrived)}}"
+    "{\"has_url\":${r.has_url},\"every\":${r.every},\"last\":${r.last},\"tried\":${r.tried},\"why\":${std.json.encode<str>(r.why)},\"fresh\":${r.fresh},\"put_name\":${std.json.encode<str>(if r.fresh { r.put_name } else { "" })},\"id\":${r.id},\"name\":${std.json.encode<str>(r.name)},\"count\":${r.count},\"file\":${r.file},\"boxed\":${r.boxed},\"next\":${r.next},\"last_id\":${r.last_id},\"kept\":${std.json.encode<str>(r.kept)},\"guide\":${r.guide.text()},\"own_guide\":${r.own_guide},\"others\":[${others_text(r.others)}],\"arrived\":${std.json.encode<Vec<str>>(r.arrived)}}"
+}
+
+priv fn others_text(all: [Stored]) -> str {
+    let out = ""
+    for i in 0..all.len() {
+        if i > 0 { out.push(",") }
+        out.push(all[i].text())
+    }
+    out
 }
 
 fn Renew.of(c: std.json.Cursor) -> Renew fails { std.json.Bad } {
@@ -90,6 +131,21 @@ fn Renew.of(c: std.json.Cursor) -> Renew fails { std.json.Bad } {
     r.tried = c.u64_or("tried", 0)?
     r.why = c.str_or("why", "")?
     r.fresh = c.bool_or("fresh", false)?
+    r.put_name = c.str_or("put_name", "")?
+    r.id = c.u64_or("id", 1)?.to_u32()
+    r.name = c.str_or("name", "")?
+    r.count = c.u64_or("count", 0)?
+    r.file = c.bool_or("file", false)?
+    r.boxed = c.bool_or("boxed", false)?
+    r.next = c.u64_or("next", 0)?.to_u32()
+    r.last_id = c.u64_or("last_id", 1)?.to_u32()
+    r.kept = c.str_or("kept", "")?
+    r.own_guide = c.bool_or("own_guide", false)?
+    if c.opt_field("guide")? is .Some(g) { r.guide = Tries.read(g)? }
+    if c.opt_field("others")? is .Some(all) {
+        let rest = all
+        while rest.next_elem()? is .Some(x) { r.others.push(Stored.read(x)?) }
+    }
     if c.opt_field("arrived")? is .Some(all) {
         let list = all
         while list.next_elem()? is .Some(x) { r.arrived.push(x.as_str()?) }
@@ -101,8 +157,13 @@ fn State.box_is_up(s: State) -> bool { s.on_box() && s.link.phase == .Up }
 
 fn State.day_ms(s: State) -> u64 { s.wall + s.now }
 
+/// Whether it is time again for something fetched every so often, 0 for never.
+/// The TV this phone left was playing when last heard, and the provider allows one connection: then it may be a day late.
+fn State.renew_due(s: State, last: u64, every: u64) -> bool { every > 0 && s.long_since(last, if s.tv_on { every + 24 * HOUR_MS } else { every }) }
+
 /// Called whenever something changed that could matter to the list or the guide.
 fn State.renew(mut s: State) {
+    s.settle_place()
     s.renew_list()
     s.renew_guide()
 }
@@ -111,12 +172,13 @@ fn State.renew(mut s: State) {
 priv fn State.renew_list(mut s: State) {
     let r = s.house.list.clone()
     let phase = s.link.state.phase
-    let moving = phase == .Opening || phase == .Playing || phase == .Waiting
+    // A stream that still closes has the connection too.
+    let moving = phase == .Opening || phase == .Playing || phase == .Waiting || s.own.stage == .Closing
     if r.job == LIST_FETCH && moving && !r.stopping {
         s.house.list.stopping = true
         s.list_order(LIST_STOP, "")
     }
-    if r.job != 0 || s.house.guide.job != 0 { return }
+    if r.job != 0 || s.house.guide.job != 0 || s.turning { return }
     let what: u32 = if s.on_box() {
         let .Some(b) = r.from_box else { return }
         // A list on its way must not make the picture stutter.
@@ -127,25 +189,52 @@ priv fn State.renew_list(mut s: State) {
         else if r.fresh || b.version == 0 { if r.sha == r.refused { 0 } else { LIST_PUT } }
         else if b.sha != r.useless { LIST_GET }
         else { 0 }
-    } else if !r.has_url || moving || phase == .Paused { 0 }
-    else if r.wanted || (r.every > 0 && s.wall > 0 && s.long_since(r.last, r.every * HOUR_MS) && s.long_since(r.tried, HOUR_MS)) { LIST_FETCH }
+    } else if moving || phase == .Paused { 0 }
+    else if s.next_due() { LIST_FETCH }
+    // The box's list, on a phone that left the box: only the box renews it.
+    else if !r.has_url || s.open_place() == BOX_PLACE { 0 }
+    else if r.wanted && (r.file || s.asked_long_ago(r.tried)) || (s.wall > 0 && (s.renew_due(r.last, r.every * HOUR_MS) || r.halted && !s.tv_on) && s.long_since(r.tried, HOUR_MS)) { LIST_FETCH }
     else { 0 }
     if what == 0 { return }
     s.house.list.job = what
     if what == LIST_FETCH {
-        s.house.list.wanted = false
-        s.house.list.tried = s.day_ms()
-        s.house.dirty = true
-        s.list_order(what, "")
-    } else if s.link.known is .Some(b) { s.list_order(what, "${b.host}\n${b.port}\n${b.print}\n${b.token}") }
+        let which = r.id
+        if s.next_due() { which = r.next }
+        if s.house.list.waiting(which) is .Some(i) {
+            s.house.list.others[i].wanted = false
+            s.house.list.others[i].halted = false
+            s.house.list.others[i].tried = s.day_ms()
+        } else {
+            s.house.list.wanted = false
+            s.house.list.halted = false
+            s.house.list.tried = s.day_ms()
+        }
+        s.house.list.fetching = which
+        s.house_mark() // when it was tried counts for an app that starts again, too
+        s.list_order(what, "$which")
+    } else if s.link.known is .Some(b) {
+        s.house.list.fetching = s.box_place()
+        s.list_order(what, "${b.host}\n${b.port}\n${b.print}\n${b.token}\n${if what == LIST_GET { "${s.box_place()}" } else { r.put_name }}")
+    }
 }
+
+/// A new list is waited for, and it is time to fetch it: at once, and an hour after a try that says nothing against it.
+priv fn State.next_due(s: State) -> bool {
+    if s.house.list.next == 0 { return false }
+    let r = s.house.list.clone()
+    let .Some(i) = r.waiting(r.next) else { return false }
+    r.others[i].wanted && s.asked_long_ago(r.others[i].tried) || s.wall > 0 && s.long_since(r.others[i].tried, HOUR_MS)
+}
+
+/// The address of a list that has no file is asked at most once a minute, however often somebody taps, and over a restart.
+priv fn State.asked_long_ago(s: State, tried: u64) -> bool { tried == 0 || s.wall > 0 && s.long_since(tried, 60000) }
 
 /// A clock that was set back must not put it off for ever.
 fn State.long_since(s: State, then: u64, span: u64) -> bool { then == 0 || then > s.day_ms() || s.day_ms() - then >= span }
 
 fn State.list_order(mut s: State, what: u32, body: str) { s.orders.push(.List { what, body: body.clone() }) }
 
-priv fn State.ask_list(mut s: State, what: str, more: str) {
+fn State.ask_list(mut s: State, what: str, more: str) {
     let (n, orders) = s.link.ask(s.now, what, more)
     for i in 0..orders.len() { s.orders.push(orders[i].clone()) }
     s.house.list.asked.push(n)
@@ -155,19 +244,25 @@ priv fn State.ask_list(mut s: State, what: str, more: str) {
 fn State.list_up(mut s: State, new: bool) {
     s.house.list.from_box = .None
     s.house.list.hand = new && s.house.list.has_url
+    s.house.list.box = .None
     s.ask_list("list_info", "")
+    s.ask_list("lists", "")
+    s.house.list.lists_n = s.link.number
 }
 
 /// What the box said of its list.
 fn State.list_news(mut s: State) {
     for x in std.mem.take(mut s.link.lists) {
         if read_box_list(x) is .Some(b) {
-            if s.house.list.owed || (s.house.list.hand && !b.has_url) { s.list_order(LIST_TELL, "") }
+            // The address belongs to the phone's list: a box with another one does not get it.
+            let ours = !s.apart() || b.version == 0 || b.sha == s.house.list.sha
+            if s.house.list.owed || (s.house.list.hand && !b.has_url && ours) { s.list_order(LIST_TELL, "${if s.house.list.owed { s.box_place() } else { s.house.list.id }}") }
             s.house.list.hand = false
             s.house.list.owed = false
             s.house.list.from_box = .Some(b)
         }
     }
+    for x in std.mem.take(mut s.link.choices) { if read_box_lists(x) is .Some(b) { s.house.list.box = .Some(b) } }
     s.renew()
 }
 
@@ -178,6 +273,9 @@ fn State.list_heard(mut s: State, r: Reply) -> bool {
     if r.why == "playing" { s.toast("stop_the_stream_on_the_tv_first") }
     else if r.why == "bad" { s.toast("box_refused_the_address") }
     else if r.why == "failed" { s.toast("the_mi_box_could_not_keep_the") }
+    else if r.why == "full" { s.toast("lists_full") }
+    else if r.why == "used" { s.toast("list_in_use_stays") }
+    else if r.why == "none" { s.ask_list("lists", "") } // another phone was faster
     else if r.why == "lost" {
         let address = r.n == s.house.list.given
         if address { s.house.list.owed = true }
@@ -192,15 +290,25 @@ fn State.list_told(mut s: State, body: str) {
     let what = body[0..end].clone()
     let rest = body[end + 1..body.len()].clone()
     if s.guide_told(what, rest) {}
+    else if what == "slot" {
+        let n = std.num.parse_u64(rest) catch { _ => return }
+        s.place_told(n.to_u32())
+    }
     else if what == "sha" {
+        let place = s.open_place()
         s.house.list.sha = rest.clone()
+        if place == BOX_PLACE { s.house.list.kept = rest.clone() }
         if s.house.list.choosing {
             s.house.list.choosing = false
-            s.house.list.fresh = s.link.known.is_some()
+            // A list that a phone keeps for itself does not go to the box.
+            s.house.list.fresh = s.link.known.is_some() && place == s.box_place()
+            if s.house.list.fresh && place != BOX_PLACE { s.house.list.boxed = true }
             s.house_mark()
         }
     } else if what == "done" { s.list_done(rest) }
     else if what == "address" { s.address_entered(rest.trim()) }
+    else if what == "name" { s.name_entered(rest) }
+    else if what == "account" { s.account_entered(rest) }
     else if what == "kept" { if s.box_is_up() { s.give_address(rest) } }
     s.renew()
 }
@@ -211,6 +319,11 @@ priv fn State.list_done(mut s: State, text: str) {
     // The shell's work outlives the screen that asked for it.
     let number = std.num.parse_u64(f[0]) catch { _ => return }
     let job = number.to_u32()
+    s.turning = false
+    if job == LIST_USE {
+        if !f[1].is_empty() { s.not_turned() }
+        return
+    }
     if job >= GUIDE_GET {
         s.guide_done(job, f[1], if f.len() > 2 { f[2] } else { "" })
         return
@@ -219,7 +332,12 @@ priv fn State.list_done(mut s: State, text: str) {
     let why = f[1].clone()
     s.house.list.job = 0
     s.house.list.stopping = false
-    if job == LIST_FETCH && why == "stopped" { s.house.list.wanted = true }
+    if job == LIST_GET && why.is_empty() && s.house.list.fetching == s.house.list.id { s.house.list.boxed = true }
+    if job == LIST_FETCH && s.house.list.fetching != 0 && s.house.list.fetching != s.house.list.id {
+        // The new one did not come: the one before stays, and what the provider or the file says against it ends the wait.
+        if s.house.list.waiting(s.house.list.fetching) is .Some(i) { s.house.list.others[i].why = if why == "stopped" { "" } else { why.clone() } }
+        if why != "stopped" && why != "no_wifi" && why != "no_network" && s.house.list.next == s.house.list.fetching { s.house.list.next = 0 }
+    } else if job == LIST_FETCH && why == "stopped" { s.house.list.halted = true } // again after the usual hour, not after every stream
     else if job == LIST_FETCH {
         if why.is_empty() { s.house.list.last = s.day_ms() }
         s.house.list.why = why.clone()
@@ -227,6 +345,11 @@ priv fn State.list_done(mut s: State, text: str) {
         // The person has already said yes to this list, on this phone.
         if why == "ask" { s.ask_list("list_accept", "") }
         s.house.list.fresh = false
+        s.house.list.put_name = ""
+    } else if job == LIST_PUT && why == "full" {
+        s.house.list.fresh = false
+        s.house.list.put_name = ""
+        s.toast("lists_full")
     } else if !why.is_empty() {
         s.house.list.not_before = s.now + LIST_AGAIN_MS
         let bad = why == "not_a_list" || why == "empty" || why == "too_big" || why == "cut"
@@ -251,13 +374,45 @@ priv fn State.address_entered(mut s: State, url: str) {
         return
     }
     s.toast_ = ""
-    s.list_order(LIST_ADDRESS, url)
+    if s.house.list.adding {
+        s.new_address(url, "")
+        return
+    }
+    if s.apart() {
+        s.list_order(LIST_ADDRESS, "$BOX_PLACE\n$url")
+        if s.box_is_up() { s.give_address(url) } else { s.house.list.owed = true }
+        return
+    }
+    s.no_own_guide()
+    s.list_order(LIST_ADDRESS, "${s.house.list.id}\n$url")
     s.house.list.has_url = true
     s.house.list.last = 0
     s.house.list.tried = 0
     s.house.list.why = ""
     if s.box_is_up() { s.give_address(url) } else { s.house.list.wanted = true }
     s.house_mark()
+}
+
+/// Three lines: the server, the user name and the password.
+priv fn State.account_entered(mut s: State, text: str) {
+    let two = liste.account_lines(text).split("\n")
+    if two.len() != 2 {
+        s.toast("check_the_account")
+        return
+    }
+    if s.house.list.adding {
+        s.new_address(two[0], two[1])
+        return
+    }
+    s.address_entered(two[0])
+    // Only the first list shares its guide with the others.
+    if !s.on_box() && s.house.list.id != 1 {
+        s.keep_own_guide(two[1])
+        return
+    }
+    // A guide that somebody chose stays; one that the list names itself goes before this one anyway.
+    let known = if s.on_box() { if s.house.guide.from_box is .Some(b) { b.has_url } else { false } } else { s.house.guide.has_url }
+    if !known { s.guide_entered(two[1]) }
 }
 
 priv fn State.give_address(mut s: State, url: str) {
@@ -273,11 +428,18 @@ fn State.list_every(s: State) -> u64 {
 fn State.list_act(mut s: State, msg: Msg) {
     let up = s.box_is_up()
     match msg {
-        .ListAddress => { s.list_order(LIST_ENTER, "") }
+        .ListAddress => {
+            s.house.list.adding = false
+            s.list_order(LIST_ENTER, "")
+        }
+        .ListAccount => {
+            s.house.list.adding = false
+            s.list_order(LIST_ENTER, "account")
+        }
         .ListEvery => {
             let e = s.list_every()
             let next: u64 = if e == 24 { 168 } else if e == 168 { 0 } else if e == 0 { 12 } else { 24 }
-            s.house.list.every = next
+            if !s.apart() { s.house.list.every = next }
             if up {
                 if s.house.list.from_box is .Some(b) {
                     let c = b.clone()
@@ -298,8 +460,11 @@ fn State.list_act(mut s: State, msg: Msg) {
             }
         }
         .ListForget => {
-            s.list_order(LIST_ADDRESS, "")
+            if !s.twice("list") { return }
+            s.list_order(LIST_ADDRESS, "${if s.apart() { BOX_PLACE } else { s.house.list.id }}\n")
             if up { s.ask_list("list_forget", "") }
+            if s.apart() { return }
+            s.no_own_guide()
             s.house.list.has_url = false
             s.house.list.wanted = false
             s.house.list.why = ""
@@ -365,10 +530,11 @@ fn State.list_lines(s: State) -> Vec<Setting> {
         return out
     }
     out.push(item(.Fetch, s.say("list_address"), if has { s.say("saved_and_kept_hidden_tap_to_change") } else { s.say("paste_the_address_from_your_provider") }, .ListAddress))
+    if !has { out.push(item(.Phone, s.say("sign_in"), s.say("sign_in_help"), .ListAccount)) }
     if has {
         out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
         out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))
-        out.push(item(.Close, s.say("forget_the_address"), s.say("the_current_list_stays_and_is_not"), .ListForget))
+        out.push(item(.Close, s.say(if s.forgets == "list" { "tap_again_to_remove" } else { "forget_the_address" }), s.say("the_current_list_stays_and_is_not"), .ListForget))
     }
     out
 }
@@ -385,8 +551,8 @@ fn State.note_arrivals(mut s: State, new: liste.Catalog) {
     let keys: Vec<str> = []
     let i: u64 = 0
     while keys.len() < ARRIVED && (i < a.films.len() || i < a.shows.len()) {
-        if i < a.films.len() { keys.push(key_text(new.key(a.films[i]))) }
-        if i < a.shows.len() { keys.push(show_key(new, a.shows[i])) }
+        if i < a.films.len() { keys.push(liste.key_text(new.key(a.films[i]))) }
+        if i < a.shows.len() { keys.push(new.show_key(a.shows[i])) }
         i += 1
     }
     s.house.list.arrived = move keys

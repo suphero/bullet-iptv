@@ -35,6 +35,9 @@ class Vault(context: Context, private val name: String) : Store {
         if (!part.renameTo(file)) throw IOException("not kept")
     }
 
+    /** The secret and its key. */
+    fun drop() { if (file.delete()) try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS + name) } catch (_: Exception) {} }
+
     /** Empty also when it cannot be opened now. */
     override fun read(): String = if (!file.exists()) "" else try {
         val b = file.readBytes()

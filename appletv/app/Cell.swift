@@ -34,7 +34,7 @@ final class Cell: UICollectionViewCell {
     private static func empty(_ s: CGSize) -> UIImage { let i = empties[s.width * 10_000 + s.height] ?? Look.plain(s); empties[s.width * 10_000 + s.height] = i; return i }
     private func fill(_ t: Tile, _ size: CGSize) {
         let c = t.card
-        name.text = c.title; accessibilityLabel = c.title; dot.isHidden = !c.mine; bar.isHidden = !c.begun
+        name.text = c.label; accessibilityLabel = c.title; dot.isHidden = !c.mine; bar.isHidden = !c.begun
         if c.begun { width.isActive = false; width = done.widthAnchor.constraint(equalTo: bar.widthAnchor, multiplier: max(0.02, min(1, CGFloat(c.pos) / CGFloat(c.dur)))); width.isActive = true }
         guard let l = t.logo else { plain.text = c.title; return }
         if let i = Pictures.all.now(l, size) { image.image = i; plain.text = ""; return }

@@ -1,5 +1,6 @@
 package ev.iptv.box.data
 
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -23,7 +24,7 @@ fun unpacked(f: File): InputStream {
  */
 class GuideFile(private val dir: File, private val roof: Long = 100L * 1024 * 1024, /** Null when it would be too big, empty when there is nothing to show. */ private val make: (List<File>) -> ByteArray?) {
     data class Meta(val version: Int = 0, val size: Long = 0, val sha: String = "")
-    private val metaFile = File(dir, "guide.json")
+    private val metaFile = File(dir, "guide.json"); private val markFile = File(dir, "marks.json")
     @Volatile var meta = Meta(); private set
     /** Why one of the files was left out of a guide that was taken. */
     @Volatile var partly = ""; private set
@@ -35,7 +36,7 @@ class GuideFile(private val dir: File, private val roof: Long = 100L * 1024 * 10
         dir.mkdirs()
         try { JSONObject(metaFile.readText()).run { meta = Meta(getInt("version"), getLong("size"), getString("sha")) } } catch (_: IOException) { } catch (_: JSONException) { }
         if (!there) meta = Meta(version = meta.version)
-        dir.listFiles()?.forEach { if (it != metaFile && it != file(meta)) it.delete() }
+        dir.listFiles()?.forEach { if (it != metaFile && it != markFile && it != file(meta)) it.delete() }
     }
 
     /** Null when the file can be used. [announced] is the length the sender gave, or -1. */
@@ -61,6 +62,16 @@ class GuideFile(private val dir: File, private val roof: Long = 100L * 1024 * 10
         } finally { drop() }
     }
 
+    @Synchronized fun clear() { val m = meta; meta = Meta(m.version); if (m.size > 0) file(m).delete() }
+    /** What the senders of the files said to tell them from others, and when they came. The addresses are not to be told from it. */
+    fun mark(urls: List<String>, now: Long, marks: List<String>) {
+        try { markFile.writeText(JSONObject().put("of", urls.hashCode()).put("at", now).put("marks", JSONArray(marks)).toString()) } catch (_: IOException) { markFile.delete() }
+    }
+    /** Null when the files have to be fetched anyway: others, a day old, or gone. */
+    fun marks(urls: List<String>, now: Long): List<String>? = try {
+        val m = JSONObject(markFile.readText()); val all = m.getJSONArray("marks")
+        if (there && m.getInt("of") == urls.hashCode() && now - m.getLong("at") in 0 until DAY) List(all.length()) { all.getString(it) } else null
+    } catch (_: IOException) { null } catch (_: JSONException) { null }
     @Synchronized fun open(): InputStream? = current?.let(::FileInputStream)
 
     private fun save(input: InputStream, f: File, announced: Long): String? {
@@ -94,21 +105,32 @@ class GuideFile(private val dir: File, private val roof: Long = 100L * 1024 * 10
         put(small, file(m)); put(JSONObject().put("version", m.version).put("size", m.size).put("sha", m.sha).toString().toByteArray(), metaFile)
         meta = m; if (old != file(m)) old.delete()
     }
-    private companion object { const val HEAD = 64 * 1024; const val TAIL = 4096 }
+    private companion object { const val HEAD = 64 * 1024; const val TAIL = 4096; const val DAY = 86_400_000L }
 }
 
 /** Fetches the files of a guide, one after the other. */
-class GuideFetch(private val file: GuideFile) {
-    /** Returns what stops it. [done] hears why there is no new guide, or null, on a thread of its own. */
-    fun start(urls: List<String>, done: (why: String?) -> Unit): () -> Unit {
+class GuideFetch(private val file: GuideFile, private val clock: () -> Long = System::currentTimeMillis) {
+    /**
+     * Returns what stops it. [done] hears why there is no new guide, or null, on a thread of its own. With [look] the files are
+     * fetched only when one of them changed; "early" when nobody can say that and the last ones are less than a day old.
+     */
+    fun start(urls: List<String>, look: Boolean = false, done: (why: String?) -> Unit): () -> Unit {
         val lock = Any(); var stopped = false; var stop: () -> Unit = {}
+        val marks = ArrayList<String>()
         fun next(i: Int) {
             synchronized(lock) {
-                if (!stopped && i < urls.size) { stop = Download(file::arrived).start(urls[i]) { why -> if (why != null) file.missing(why); next(i + 1) }; return }
+                if (!stopped && i < urls.size) { val d = Download(file::arrived); stop = d.start(urls[i]) { why -> if (why != null) file.missing(why); marks += d.mark; next(i + 1) }; return }
             }
-            if (synchronized(lock) { stopped }) { file.drop(); done("stopped") } else done(file.finish())
+            if (synchronized(lock) { stopped }) { file.drop(); done("stopped") } else done(file.finish().also { if (it == null) file.mark(urls, clock(), if (file.partly.isEmpty()) marks else emptyList()) })
         }
-        next(0)
+        fun same(i: Int, old: List<String>) {
+            synchronized(lock) {
+                if (!stopped && i < urls.size) { val d = Download({ _, _ -> null }, look = true); stop = d.start(urls[i]) { if (d.mark == old[i]) same(i + 1, old) else next(0) }; return }
+            }
+            done(if (synchronized(lock) { stopped }) "stopped" else null)
+        }
+        val old = if (look) file.marks(urls, clock()) else null
+        if (old == null) next(0) else if (old.size != urls.size || "" in old) done("early") else same(0, old)
         return { synchronized(lock) { stopped = true; stop }() }
     }
 }

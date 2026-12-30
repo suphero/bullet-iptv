@@ -42,6 +42,14 @@ class ListFileTest {
     }
     /** The phones take one, so the box must too, or they would offer it for ever. */
     @Test fun aListWithoutTheFirstLineIsTaken() = assertEquals(TAKEN, f.give(text(5).removePrefix("#EXTM3U\n")))
+    /** Some lists are nothing but addresses, one on each line. */
+    @Test fun aPlainListOfAddressesIsTaken() { assertEquals(TAKEN, f.give("http://h/1.ts\nhttp://h/2.ts\n")); assertEquals(2, f.meta.count) }
+    /** The phones ask about a last line that is unlike the others, so the box does too. */
+    @Test fun aLastAddressThatIsCutIsAskedAbout() {
+        val whole = (1..30).joinToString("") { "#EXTINF:-1,K$it\nhttp://h/live/u/p/$it.ts\n" }
+        assertEquals(ASK, f.give(whole + "#EXTINF:-1,Son\nhttp://h/li", announced = -1))
+    }
+    @Test fun aListLongerThanAPieceIsCountedWhole() { assertEquals(TAKEN, f.give(text(30000))); assertEquals(30000, f.meta.count) }
     @Test fun aMarkAtTheStartIsNoHarm() = assertEquals(TAKEN, f.give("\uFEFF" + text(3)))
     @Test fun aHalfSentListIsNotKept() {
         f.give(text(10))
@@ -67,4 +75,22 @@ class ListFileTest {
         assertEquals(text(10), f.now()); assertNull(f.asked); assertEquals(BUSY, f.give(text(12)))
         gate.countDown(); th.join(); assertEquals(TAKEN, f.give(text(12)))
     }
+
+    // Packed with gzip
+
+    private fun packed(s: String) = java.io.ByteArrayOutputStream().also { o -> java.util.zip.GZIPOutputStream(o).use { it.write(s.toByteArray()) } }.toByteArray()
+    private fun ListFile.give(b: ByteArray, announced: Long = b.size.toLong(), sha: String? = null) = take(ByteArrayInputStream(b), announced, sha)
+    @Test fun aPackedListIsKeptUnpacked() {
+        val s = text(3000); val b = packed(s); assertEquals(TAKEN, f.give(b)); assertEquals(s, f.now()); assertEquals(s.length.toLong(), f.meta.size); assertEquals(3000, f.meta.count)
+        assertEquals(SAME, f.give(s)); assertEquals(SAME, f.give(b, sha = f.meta.sha)); assertEquals(SAME, f.give(b, announced = -1)); assertEquals(CUT, f.give(b, sha = "0".repeat(64)))
+    }
+    @Test fun aPackedListThatEndsTooEarlyChangesNothing() {
+        f.give(text(10)); val b = packed(text(3000))
+        for (n in listOf(3, 12, 500, b.size - 9, b.size - 1)) for (told in listOf(n.toLong(), b.size.toLong(), -1L)) assertEquals("$n $told", CUT, f.give(b.copyOf(n), announced = told))
+        assertEquals(CUT, f.give(b, announced = b.size + 1L)); b[b.size / 2] = (b[b.size / 2] + 1).toByte(); assertEquals(CUT, f.give(b)); assertEquals(text(10), f.now())
+    }
+    /** Two packed files behind each other are one, also where the first ends at the edge of what was read. */
+    @Test fun aListPackedInTwoPiecesIsWhole() { val b = packed(text(5)) + packed(text(9, "b").removePrefix("#EXTM3U\n")); assertEquals(TAKEN, f.give(b)); assertEquals(14, f.meta.count) }
+    @Test fun aPackedListMayNotGrowPastTheRoof() { val g = ListFile(tmp.root, 10_000); val b = packed(text(3000)); assertTrue(b.size > 100); assertEquals(TOO_BIG, g.give(packed("#EXTM3U\n" + "x".repeat(20_000)))) }
+    @Test fun aPackedListThatIsStoppedIsNotCut() { val b = packed(text(3000)); assertEquals(IO, f.take(object : InputStream() { var n = 0; override fun read() = if (n < 900) b[n++].toInt() and 255 else throw IOException("stopped") }, b.size.toLong(), null)) }
 }

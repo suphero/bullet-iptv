@@ -28,18 +28,28 @@ final class Session {
     private(set) var countdown: Int?
     private var tick, beat, rest: (() -> Void)?
     private var beats = 0
+    /// Opens the channel where the swipes stop; until then no stream is open.
+    private var due: (() -> Void)?
     var next: Item? { items.indices.contains(index + 1) ? items[index + 1] : nil }
 
-    static let park = 5 * 60_000, leave = 60 * 60_000
+    static let park = 5 * 60_000, leave = 60 * 60_000, settle = 500
     init(_ player: Player, _ house: House, later: @escaping Later) { self.player = player; self.house = house; self.later = later }
 
     /// Plays one of `all`; without `from` a film goes on where it was left.
     func watch(_ all: [Item], _ i: Int, from: Int? = nil) { calm(); keep(); items = all; index = i; start(from) }
-    /// The next or the previous of the list; at its end only the title shows.
-    func surf(_ by: Int) { guard items.indices.contains(index + by) else { onAct(); return }; calm(); keep(); index += by; start(nil) }
+    /// The next or the previous of the list; at its end only the title shows. A channel is named at once, but opened only when
+    /// no other swipe follows: each stream is a connection at the provider. The old one is given back first, so that it is gone by then.
+    func surf(_ by: Int) {
+        guard items.indices.contains(index + by) else { onAct(); return }
+        calm(); keep(); index += by
+        guard items[index].live else { start(nil); return }
+        rested(); if due == nil { player.park() }; due?()
+        status = Status(item: items[index], phase: .opening)
+        due = later(Self.settle) { [weak self] in self?.start(nil) }; onAct(); onState()
+    }
     func jump(_ i: Int) { if items.indices.contains(i), i != index { surf(i - index) } }
     private func start(_ from: Int?) {
-        rested(); let i = items[index]
+        due?(); due = nil; rested(); let i = items[index]
         status = Status(item: i, phase: .opening)
         player.open(i, from: i.live ? 0 : from ?? house.resume(i.key)); onAct(); onState()
     }
@@ -58,14 +68,14 @@ final class Session {
     }
     func seek(_ ms: Int) { if let i = status.item, !i.live { calm(); status.pos = max(0, ms); player.seek(status.pos); onAct(); onState() } }
     func choose(sound: Bool, _ id: Int) { if status.item != nil { if sound { player.audio(id) } else { player.subtitle(id) } } }
-    func stop() { calm(); keep(); rested(); beat?(); beat = nil; items = []; index = 0; status = Status(); player.close(); onState() }
+    func stop() { due?(); due = nil; calm(); keep(); rested(); beat?(); beat = nil; items = []; index = 0; status = Status(); player.close(); onState() }
 
     /// The app is behind another one. The player lets go of the stream by itself.
     func left() { guard let i = status.item else { return }; if i.live || countdown != nil { stop() } else { keep() } }
 
-    /// The player's news.
+    /// The player's news. Between two channels it is still about the old one.
     func heard(phase: Phase, pos: Int, dur: Int, audio: [Track], subs: [Track], why: String?) {
-        guard let i = status.item else { return }
+        guard due == nil, let i = status.item else { return }
         let before = status.phase
         status = Status(item: i, phase: phase, pos: pos, dur: dur, audio: audio, subs: subs, why: why)
         if phase != before {

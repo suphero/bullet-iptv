@@ -1,0 +1,53 @@
+namespace liste
+
+const START: u64 = 1798560000 // 2026-12-29 16:00 UTC
+
+fn past(attributes: str, address: str) -> str {
+    let c = listed("#EXTM3U\n#EXTINF:-1 $attributes,A\n$address\n")
+    c.catchup_address(0, address, START, START + 3600, START + 7200, 180) ?? "none"
+}
+
+test "each_kind_of_server_has_its_own_address_for_the_past" {
+    assert past("catchup=\"default\" catchup-source=\"http://h/a?from={utc}&to={utcend}&now={lutc}\"", "http://h/1") == "http://h/a?from=1798560000&to=1798563600&now=1798567200"
+    assert past("catchup=\"append\" catchup-source=\"?s=$${start}&d={duration:60}&o={offset}\"", "http://h/1") == "http://h/1?s=1798560000&d=60&o=7200"
+    assert past("catchup=\"shift\"", "http://h/1.m3u8") == "http://h/1.m3u8?utc=1798560000&lutc=1798567200"
+    assert past("catchup=\"shift\"", "http://h/1.m3u8?t=x") == "http://h/1.m3u8?t=x&utc=1798560000&lutc=1798567200"
+    // Old lists only say for how many days.
+    assert past("tvg-rec=\"3\"", "http://h/1") == "http://h/1?utc=1798560000&lutc=1798567200" && past("timeshift=\"2\"", "http://h/1") == past("tvg-rec=\"3\"", "http://h/1")
+}
+
+test "the_past_of_flussonic" {
+    assert past("catchup=\"flussonic\"", "http://h/151/mpegts?token=x") == "http://h/151/timeshift_abs-1798560000.ts?token=x"
+    assert past("catchup=\"fs\"", "http://h/325/index.m3u8?token=x") == "http://h/325/index-1798560000-3600.m3u8?token=x"
+    assert past("catchup=\"flussonic\"", "http://h/325/mono.m3u8") == "http://h/325/mono-1798560000-3600.m3u8"
+    assert past("catchup=\"flussonic\"", "http://h") == "none"
+}
+
+test "the_past_of_the_usual_servers_is_in_their_own_time" {
+    // Three hours east of UTC it was 19:00.
+    assert past("catchup=\"xc\"", "http://h:80/live/u/p/77.ts") == "http://h:80/timeshift/u/p/60/2026-12-29:19-00/77.ts"
+    assert past("catchup=\"xc\"", "http://h:80/u/p/77") == "http://h:80/timeshift/u/p/60/2026-12-29:19-00/77.ts"
+    assert past("catchup=\"xc\"", "http://h/77") == "none"
+}
+
+test "only_as_far_back_as_the_server_keeps" {
+    let c = listed("#EXTM3U catchup=\"shift\" catchup-days=\"2\"\n#EXTINF:-1,A\nhttp://h/1\n#EXTINF:-1 catchup-days=\"5\",B\nhttp://h/2\n#EXTINF:-1 tvg-rec=\"0\",C\nhttp://h/3\n#EXTINF:-1,Film\nhttp://h/a.mkv\n")
+    assert c.catchup_days(0) == 2 && c.catchup_days(1) == 5 && c.catchup_days(2) == 0 && c.catchup_days(3) == 0
+    let now = START + 200000
+    assert c.catchup_address(0, "http://h/1", START, START + 60, now, 0).is_none() && c.catchup_address(1, "http://h/2", START, START + 60, now, 0).is_some()
+    // Neither what is still to come nor nonsense.
+    assert c.catchup_address(1, "http://h/2", now + 1, now + 60, now, 0).is_none() && c.catchup_address(1, "http://h/2", START, START, now, 0).is_none()
+    let out = std.bytes.Bytes.new()
+    encode(c, 9, mut out)
+    let back = decode(out.view_of(), 9)?
+    assert back.catchup_days(1) == 5 && back.catchup_address(1, "http://h/2", START, START + 60, now, 0) == c.catchup_address(1, "http://h/2", START, START + 60, now, 0)
+}
+
+test "headers_stay_behind_an_address_of_the_past" {
+    let c = listed("#EXTINF:-1 catchup=\"shift\" catchup-days=\"1\",A\nhttp://h/1|User-Agent=x\n")
+    assert c.catchup_address(0, "http://h/1|User-Agent=x", START, START + 60, START + 90, 0) == .Some("http://h/1?utc=1798560000&lutc=1798560090|User-Agent=x")
+}
+
+test "a_list_says_whether_any_channel_has_a_past" {
+    assert listed("#EXTINF:-1 tvg-rec=\"2\",A\nhttp://h/1\n").has_past() && !listed("#EXTINF:-1 tvg-chno=\"2\",A\nhttp://h/1\n").has_past()
+}

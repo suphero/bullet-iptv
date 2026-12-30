@@ -12,11 +12,15 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.FrameLayout
 import ev.iptv.box.list.Ask
 import ev.iptv.box.list.Card
+import ev.iptv.box.list.Core
 import ev.iptv.box.list.LIVE
+import ev.iptv.box.list.Slot
 import ev.iptv.box.list.Text
+import ev.iptv.box.list.again
 import ev.iptv.box.play.Item
 import ev.iptv.box.ui.Hands
 import ev.iptv.box.ui.Menu
@@ -60,6 +64,13 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
     fun refresh(newList: Boolean) { stage.refresh(newList); setup.learn() }
     fun settled() { box.hint = Said.say("search_films_shows_or_channels"); stage.again(); stage.invalidate() }
     fun tiles() = stage.invalidate()
+    /** Letters and digits go into the box for searching. */
+    val writing get() = box.isFocused
+    /** A digit of the remote; false when the page has no use for it. */
+    fun digit(d: Int) = stage.digit(d)
+    /** Another page of the box or of the app is in front: the PIN is asked for anew. */
+    override fun onVisibilityAggregated(on: Boolean) { super.onVisibilityAggregated(on); if (!on) away() }
+    override fun away() = setup.away()
     override fun toast(text: String) = stage.toast(text)
 
     /** Every key while the pages are on the screen. False leaves it to Android: the keys of the keyboard, the volume. */
@@ -88,11 +99,17 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
             val all = c.ask(Ask.PLAYS, rec); val keys = c.text(Text.PLAY_KEYS, rec).split('\n'); val names = HashMap<Int, String>()
             val items = (1 until all.size).mapNotNull { n ->
                 val x = Card.of(c, all[n]) ?: return@mapNotNull null
-                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), b.address(x.urlAt, x.urlLen) ?: return@mapNotNull null, x.kind == LIVE)
+                Item(keys[n - 1], x.title, x.under(names.getOrPut(x.group) { c.text(Text.GROUP, x.group) }), stream(c, x) ?: return@mapNotNull null, x.kind == LIVE)
             }
             items to (all.firstOrNull() ?: 0)
         }) { (items, at) -> if (items.isNotEmpty()) s.remote.watch(items, at.coerceIn(items.indices), if (fromStart) 0 else null) }
     }
+    override fun again(rec: Int, s: Slot) {
+        val b = this.s.book; val now = System.currentTimeMillis(); val east = java.util.TimeZone.getDefault().getOffset(now) / 60_000
+        b.ask({ c -> Card.of(c, rec)?.let { x -> stream(c, x)?.let { again(c, rec, s, now / 1000, east, it) } } }) { if (it == null) stage.toast(Said.say("past_is_gone")) else this.s.remote.watch(listOf(it), 0, null) }
+    }
+    /** An entry's address with its headers. Only inside [Book.ask]. */
+    private fun stream(c: Core, x: Card) = s.book.address(x.urlAt, x.urlLen)?.let { u -> u + c.text(Text.HEADERS, x.rec).let { if (it.isEmpty()) "" else "|$it" } }
     override fun mine(rec: Int, on: Boolean) = s.book.ask({ c -> if (on) listOf(c.text(Text.LIST_KEY, rec)) else c.text(Text.KEPT_KEYS, rec).split('\n').filter { it.isNotEmpty() } }) { s.remote.mine(it, on) }
     override fun off(rec: Int) = s.book.ask({ it.text(Text.KEY, rec) }) { s.remote.off(it) }
     override fun settings(): List<Menu.Row> = setup.rows()
@@ -104,15 +121,26 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
 
     override fun pair() = rest()
     override fun again() = stage.again()
-    override fun askAddress() = askFor("list_address", "address_help", setup::address)
-    override fun askGuide() = askFor("guide_address", "guide_help", setup::guide)
-    private fun askFor(title: String, help: String, take: (String) -> Unit) {
-        val field = EditText(context).apply { setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI; hint = "https://"; imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI }
-        fun save() { if (field.text.isNotBlank()) take(field.text.toString().trim()); again() }
-        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title)).setMessage(Said.say(help)).setView(field)
+    override fun askPin(title: String, note: String, waits: () -> Int, take: (String) -> String?) = stage.pin(title, note, waits, take)
+    override fun askAddress() = askFor("list_address", "address_help", listOf(field("https://", URI, true))) { setup.address(it[0]) }
+    override fun askGuide() = askFor("guide_address", "guide_help", listOf(field("https://", URI, true))) { setup.guide(it[0]) }
+    // With a remote every letter is work: the password stays in sight while it is typed.
+    override fun askAccount() = askFor("sign_in", "sign_in_long", listOf(field(Said.say("server"), URI, false), field(Said.say("user_name"), PLAIN, false), field(Said.say("password"), PLAIN, true))) { setup.account(it[0], it[1], it[2]) }
+    private fun field(text: String, type: Int, last: Boolean) = EditText(context).apply {
+        setSingleLine(); inputType = InputType.TYPE_CLASS_TEXT or type; hint = text
+        imeOptions = (if (last) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT) or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+    }
+    private fun askFor(title: String, help: String, fields: List<EditText>, take: (List<String>) -> Unit) {
+        fun save() { val t = fields.map { it.text.toString().trim() }; if (t.any { it.isNotEmpty() }) take(t); again() }
+        val asked = AlertDialog.Builder(context, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(Said.say(title)).setMessage(Said.say(help))
+            .setView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; fields.forEach(::addView) })
             .setPositiveButton(Said.say("save")) { _, _ -> save() }.setNegativeButton(Said.say("cancel"), null).create()
         // The keyboard's own key saves as well: with a remote, the way from the keyboard to the button is long.
-        field.setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) { save(); asked.dismiss() }; true }
+        fields.last().setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) { save(); asked.dismiss() }; true }
         asked.show()
+    }
+    private companion object {
+        const val URI = InputType.TYPE_TEXT_VARIATION_URI
+        const val PLAIN = InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
     }
 }

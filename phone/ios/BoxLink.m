@@ -40,12 +40,14 @@ static void start_ticks(void) {
 static NSMutableDictionary *vault_query(void) {
     return [@{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword, (__bridge id)kSecAttrService: keeper_vault(@"box"), (__bridge id)kSecAttrAccount: @"box" } mutableCopy];
 }
+/// The buttons on the lock screen need it while the phone is locked. The lists' addresses do not, and stay stricter.
+#define VAULT_OPEN (__bridge id)kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 static void vault_put(NSData *box) {
     SecItemDelete((__bridge CFDictionaryRef)vault_query());
     if (!box) return;
     NSMutableDictionary *q = vault_query();
     q[(__bridge id)kSecValueData] = box;
-    q[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly;
+    q[(__bridge id)kSecAttrAccessible] = VAULT_OPEN;
     const OSStatus s = SecItemAdd((__bridge CFDictionaryRef)q, NULL);
     if (s != errSecSuccess) {
         char line[48];
@@ -79,6 +81,21 @@ NSData *vault_get(void) {
     q[(__bridge id)kSecReturnData] = @YES;
     CFTypeRef out = NULL;
     return SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) == errSecSuccess ? (__bridge_transfer NSData *)out : nil;
+}
+
+/// Earlier versions kept the box where nobody can read it while the phone is locked. It is changed in its place, never taken out:
+/// when that fails, the pairing is as it was and the next start tries again.
+static void vault_move(void) {
+    NSMutableDictionary *q = vault_query();
+    q[(__bridge id)kSecReturnAttributes] = @YES;
+    CFTypeRef out = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) != errSecSuccess) return;
+    NSDictionary *is = (__bridge_transfer NSDictionary *)out;
+    if (![is[(__bridge id)kSecAttrAccessible] isEqual:(__bridge id)kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) return; // the Mac's keychain knows no such thing
+    const OSStatus s = SecItemUpdate((__bridge CFDictionaryRef)vault_query(), (__bridge CFDictionaryRef)@{ (__bridge id)kSecAttrAccessible: VAULT_OPEN });
+    char line[48];
+    const int n = snprintf(line, sizeof line, "APP vault move=%d", (int)s);
+    app_note((const uint8_t *)line, (size_t)n);
 }
 
 // The connection. All of this runs on the main queue; Network does its work on its own threads.
@@ -191,6 +208,7 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
         if (op == APP_LINK_PLAYER) { start_ticks(); own_order(gen, body); return; }
         if (op == APP_LINK_SPEAK) { words_speak([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
+        if (op == APP_LINK_LATER) { start_ticks(); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)gen * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ post(APP_LINK_TICK, 0, nil); }); return; }
         if (op == APP_LINK_NOW) { lock_show(body); return; }
         if (op == APP_LINK_SLIDE) { slide_order(gen, body); return; }
         if (op >= APP_LINK_CAST_DIAL && op <= APP_LINK_CAST_FIND) { start_ticks(); cast_order(op, gen, body); return; }
@@ -243,6 +261,7 @@ void start_link(void (^to)(int code, NSData *data)) {
     [house appendData:[NSData dataWithContentsOfURL:house_file()] ?: NSData.data];
     post(APP_LINK_HOUSE, 0, house);
     NSData *box = vault_get();
+    if (box) vault_move();
     post(APP_LINK_OPEN, 0, box); // empty: there is no box
     each_minute();
     stage_sleeps(^{ post(APP_LINK_SLEEP, 0, nil); }, ^{ post(APP_LINK_WAKE, 0, time_of_day()); });

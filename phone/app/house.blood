@@ -1,18 +1,6 @@
 /// The shared data on this phone's pages: which entries it means in the list at hand, and telling the box.
 namespace phoneapp
 
-/// A film left after a mere glance is not worth going on with.
-const GLANCE_MS: u32 = 60000
-/// A place under this and a key says until when that entry is off the row of what was begun; under this alone, all of them.
-/// It travels like any other place, so the box and the other devices need to know nothing new.
-const OFF: str = "-"
-
-/// A series is remembered by its title and year; "3" stands where entries have their kind.
-fn show_key(c: liste.Catalog, show: u32) -> str {
-    let x = c.show(show)
-    "3:${x.year}:0:0:${x.title}"
-}
-
 fn State.wall_now(s: State) -> u64 { s.wall + s.now }
 
 fn State.set_fav(mut s: State, key: str, on: bool) {
@@ -36,7 +24,7 @@ fn State.turn_mine(mut s: State, rec: u32) {
         return
     }
     let show: Option<u32> = if s.cat.rec(rec).kind == .Episode { s.cat.show_of(rec) } else { .None }
-    s.set_fav(if show is .Some(w) { show_key(s.cat, w) } else { key_text(s.cat.key(rec)) }, true)
+    s.set_fav(if show is .Some(w) { s.cat.show_key(w) } else { liste.key_text(s.cat.key(rec)) }, true)
     s.toast("added_to_your_list")
 }
 
@@ -47,10 +35,10 @@ priv fn State.drop_mine(mut s: State, rec: u32) {
     let keys: Vec<liste.Key> = []
     let from: Vec<u64> = []
     for i in 0..kept.len() {
-        if read_key(kept[i]) is .Some(k) {
+        if liste.read_key(kept[i]) is .Some(k) {
             keys.push(k.clone())
             from.push(i)
-        } else if show.is_some() && s.show_of_key(kept[i]) == show { s.house.fav(kept[i], false) }
+        } else if show.is_some() && s.cat.show_of_key(kept[i]) == show { s.house.fav(kept[i], false) }
     }
     let all = s.cat.find_all(keys)
     for n in 0..all.len() {
@@ -63,7 +51,7 @@ priv fn State.drop_mine(mut s: State, rec: u32) {
 }
 
 /// "40 dk kaldı"
-fn left_text(w: Seen, k: Tongue) -> str { k.count("minutes_left", ((w.dur - w.pos + 59999) / 60000).to_u64()) }
+fn left_text(w: liste.Seen, k: Tongue) -> str { k.count("minutes_left", ((w.dur - w.pos + 59999) / 60000).to_u64()) }
 
 fn State.set_hidden(mut s: State, kind: liste.Kind, groups: [u32], on: bool) {
     let names: Vec<str> = []
@@ -99,116 +87,31 @@ fn State.wish_groups(mut s: State) {
 fn State.resolve(mut s: State) {
     s.near = liste.NONE
     if s.status != .Ready { return }
-    let keys: Vec<liste.Key> = []
-    // Favourites and what a new list brought: films, channels and series mixed.
-    let mixed = s.house.favs.clone()
-    for x in s.house.list.arrived { mixed.push(x.clone()) }
-    let what: Vec<u32> = []
-    for i in 0..mixed.len() {
-        if read_key(mixed[i]) is .Some(k) {
-            keys.push(k.clone())
-            what.push(i.to_u32())
-        }
-    }
-    let favs = keys.len()
-    for x in s.house.recents { if read_key(x) is .Some(k) { keys.push(k.clone()) } }
-    let recents = keys.len()
-    let places: Vec<Place> = []
+    // Favourites and what a new list brought: films, channels and series mixed. Then the channels of late.
+    let texts = s.house.favs.clone()
+    for x in s.house.list.arrived { texts.push(x.clone()) }
+    for x in s.house.recents { texts.push(x.clone()) }
+    let places: Vec<liste.Left> = []
     let names = s.house.places.keys_view()
-    let gone: Vec<liste.Key> = []
-    let gone_at: Vec<u64> = []
-    s.off_all = if s.house.places.lookup(OFF) is .Some(p) { p.at } else { 0 }
     for i in 0..names.len() {
-        if names[i].len() > 1 && names[i].starts_with(OFF) {
-            if read_key(names[i][1..names[i].len()]) is .Some(k) {
-                gone.push(k.clone())
-                gone_at.push(s.house.places.values_view()[i].at)
-            }
-        } else if read_key(names[i]) is .Some(k) {
-            keys.push(k.clone())
-            places.push(s.house.places.values_view()[i].clone())
-        }
+        let p = s.house.places.values_view()[i]
+        places.push(liste.Left { key: names[i].clone(), pos: p.pos, dur: p.dur, at: p.at })
     }
-    let all = s.cat.find_all(keys)
-    // Films and channels by their entry, series by an episode that stands for them; in the order of the favourites.
-    let mine: Vec<u32> = []
-    let arrived: Vec<u32> = []
-    let n: u64 = 0
-    for i in 0..mixed.len() {
-        let r = if n < favs && what[n] == i.to_u32() {
-            n += 1
-            if all[n - 1] is .Some(r) { if s.hidden.has(s.cat.rec(r).group) { liste.NONE } else { r } } else { liste.NONE }
-        } else if s.show_of_key(mixed[i]) is .Some(w) { s.show_picture(w) } else { liste.NONE }
-        if r == liste.NONE { continue }
-        if i < s.house.favs.len() { mine.push(r) } else { arrived.push(r) }
-    }
-    s.arrived_ = move arrived
-    s.mine_ = move mine
-    let channels: Vec<u32> = []
-    for i in favs..recents { if all[i] is .Some(r) { if !s.hidden.has(s.cat.rec(r).group) { channels.push(r) } } }
-    s.recent_ = move channels
-    let seen: Map<u32, Seen> = Map.new()
-    for i in recents..keys.len() {
-        let .Some(r) = all[i] else { continue }
-        let p = places[i - recents].clone()
-        seen.insert(r, Seen { pos: small(p.pos), dur: small(p.dur), at: p.at, done: p.dur > 0 && p.pos * 100 >= p.dur * 95 })
-    }
-    s.seen = move seen
-    let off: Map<u32, u64> = Map.new()
-    let which = s.cat.find_all(gone)
-    for i in 0..which.len() { if which[i] is .Some(r) { off.insert(r, gone_at[i]) } }
-    s.off = move off
+    let (all, begun) = s.cat.recall(texts, places, s.hidden)
+    let favs = s.house.favs.len()
+    let new = favs + s.house.list.arrived.len()
+    s.mine_ = liste.found_of(all[0..favs])
+    s.arrived_ = liste.found_of(all[favs..new])
+    s.recent_ = liste.found_of(all[new..all.len()])
+    s.begun = move begun
     s.rows_due = true
 }
 
 priv fn small(ms: u64) -> u32 { std.num.min<u64>(ms, 4294967295).to_u32() }
 
-priv fn State.show_of_key(s: State, key: str) -> Option<u32> {
-    if !key.starts_with("3:") { return .None }
-    let f = key.split(":")
-    if f.len() < 5 { return .None }
-    let year = std.num.parse_u64(f[1]) catch { _ => return .None }
-    let at = 2 + f[1].len() + 1 + 4
-    if at > key.len() || !key.is_char_boundary(at) { return .None }
-    s.cat.find_show(key[at..key.len()], small(year))
-}
-
 fn State.mine(s: State) -> Vec<u32> { s.mine_.clone() }
 
-@derive(Copy)
-struct Going { rec: u32, at: u64 }
-
-/// Films and series that were begun and not finished, the last one first. A series goes on with its next episode.
-fn State.going_on(s: State) -> Vec<u32> {
-    let all: Vec<Going> = []
-    let shows: Map<u32, Going> = Map.new()
-    // A series was taken off with all its episodes, whichever stands for it.
-    let off: Map<u32, u64> = Map.new()
-    for i in 0..s.off.keys_view().len() {
-        let t = s.off.values_view()[i]
-        if s.cat.show_of(s.off.keys_view()[i]) is .Some(show) { if t > (off.lookup(show) ?? 0) { off.insert(show, t) } }
-    }
-    let recs = s.seen.keys_view()
-    for i in 0..recs.len() {
-        let r = recs[i]
-        let w = s.seen.values_view()[i]
-        if s.hidden.has(s.cat.rec(r).group) || w.pos < GLANCE_MS || w.at <= s.off_all { continue }
-        if s.cat.show_of(r) is .Some(show) {
-            if off.lookup(show) is .Some(t) { if w.at <= t { continue } }
-            let newer = if shows.lookup(show) is .Some(g) { w.at > g.at } else { true }
-            if newer { shows.insert(show, Going { rec: r, at: w.at }) }
-        } else if !w.done && w.at > (s.off.lookup(r) ?? 0) { all.push(Going { rec: r, at: w.at }) }
-    }
-    for g in shows.values_view() {
-        let done = if s.seen.lookup(g.rec) is .Some(w) { w.done } else { false }
-        if !done { all.push(g.clone()) }
-        else if s.cat.after(g.rec, s.hidden) is .Some(next) { all.push(Going { rec: next, at: g.at }) }
-    }
-    all.sort_by { a, b => if a.at > b.at { Ordering.Less } else if a.at < b.at { Ordering.Greater } else { Ordering.Equal } }
-    let out: Vec<u32> = []
-    for g in all { if out.len() < ROW_ITEMS { out.push(g.rec) } }
-    out
-}
+fn State.going_on(s: State) -> Vec<u32> { s.begun.going_on(s.cat, s.hidden, ROW_ITEMS) }
 
 /// Watched on this phone.
 fn State.saw(mut s: State, rec: u32, pos: u64, dur: u64) {
@@ -217,7 +120,7 @@ fn State.saw(mut s: State, rec: u32, pos: u64, dur: u64) {
     // Finding the key walks through the list, and this comes every second.
     if s.near != rec {
         s.near = rec
-        s.near_key = key_text(s.cat.key(rec))
+        s.near_key = liste.key_text(s.cat.key(rec))
     }
     if live {
         s.house.seen(s.near_key)
@@ -225,27 +128,27 @@ fn State.saw(mut s: State, rec: u32, pos: u64, dur: u64) {
     }
     let at = s.wall_now()
     s.house.place(s.near_key, pos, dur, at)
-    s.seen.insert(rec, Seen { pos: small(pos), dur: small(dur), at, done: pos * 100 >= dur * 95 })
+    s.begun.seen.insert(rec, liste.Seen.of(pos, dur, at))
 }
 
 /// Now, but never before anything that was watched: the box's clock may be ahead.
 priv fn State.off_now(s: State) -> u64 {
     let t = s.wall_now()
-    for w in s.seen.values_view() { t = std.num.max<u64>(t, w.at) }
+    for w in s.begun.seen.values_view() { t = std.num.max<u64>(t, w.at) }
     t
 }
 
 /// Off the row; its place stays, and watching it again brings it back.
 fn State.take_off(mut s: State, rec: u32) {
     if s.editing == .Some(.Channels) {
-        s.house.unseen(key_text(s.cat.key(rec)))
+        s.house.unseen(liste.key_text(s.cat.key(rec)))
         s.off_sure = false
         s.after_off()
         return
     }
     let t = s.off_now()
-    s.house.place("$OFF${key_text(s.cat.key(rec))}", 0, 0, t)
-    s.off.insert(rec, t)
+    s.house.place("${liste.OFF}${liste.key_text(s.cat.key(rec))}", 0, 0, t)
+    s.begun.off.insert(rec, t)
     s.off_sure = false
     s.after_off()
 }
@@ -256,8 +159,8 @@ fn State.take_all_off(mut s: State) {
         s.after_off()
         return
     }
-    s.off_all = s.off_now()
-    s.house.place(OFF, 0, 0, s.off_all)
+    s.begun.off_all = s.off_now()
+    s.house.place(liste.OFF, 0, 0, s.begun.off_all)
     s.after_off()
 }
 
@@ -396,6 +299,9 @@ fn State.house_opened(mut s: State, body: str) {
     s.house = House.read(body[end + 1..body.len()])
     s.house.list.sha = sha.clone()
     s.house.guide.sha = guide.clone()
+    s.guide.shift = s.house.guide.shift * 60
+    s.house_read = true
+    s.place_known()
     s.spoken()
     if s.house.away {
         s.tv_on = s.house.tv_on

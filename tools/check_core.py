@@ -26,6 +26,9 @@ def split(n):
         season, show, rest = int(m[1]), n[:m.start()], n[m.end():].lstrip(' -|:')
         e = re.match(r'(?:%s[ \-|:]*(\d{1,5})(?!\d)|[Ee](\d{1,5})(?!\w)|(\d{1,5})\.?[ \-|:]*%s(?!\w))' % (B, B), rest)
         number = int(next(x for x in e.groups() if x)) if e else None
+        if number is None: # the usual servers write "Dizi S01 Dizi S01E05"
+            for k in re.finditer(r'(?<![\w\'])[Ss](\d{1,3})(?!\d)[ \-|:]*(?:%s[ \-|:]*(\d{1,5})(?!\d)|[Ee](\d{1,5})(?!\w)|(\d{1,5})\.?[ \-|:]*%s(?!\w))' % (B, B), rest):
+                if int(k[1]) == season: number = int(next(x for x in k.groups()[1:] if x)); break
     show = show.rstrip(' -|:'); t = re.sub(r'[ \-|:]TR$', '', show).rstrip(' -|:'); show = t or show
     y = re.search(r'\(((?:19|20)\d\d)\)$', show); year = 0
     if y and show[:y.start()].strip(' -|:'): year = int(y[1]); show = show[:y.start()].rstrip(' -|:')

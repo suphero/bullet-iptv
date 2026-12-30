@@ -131,7 +131,7 @@ fn State.cast_fresh(mut s: State) {
 
 fn State.cast_film(s: State, address: str, from: u64) -> CastFilm {
     let x = s.link.state.clone()
-    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" }, key: if s.on_tv is .Some(rec) { key_text(s.cat.key(rec)) } else { "" } }
+    CastFilm { address: address.clone(), live: x.live, from, title: x.title.clone(), sub: x.sub.clone(), on: if s.air_there() is .Some(a) { a.0.title } else { "" }, key: if s.on_tv is .Some(rec) { liste.key_text(s.cat.key(rec)) } else { "" } }
 }
 
 fn State.cast_open(mut s: State, address: str, from: u64) {
@@ -144,6 +144,7 @@ fn State.cast_on(mut s: State, move ev: CastEvent) {
     for o in s.cast.on(s.now, move ev) { s.orders.push(o.clone()) }
     if s.cast.taken && s.own.there && s.own.stage == .Open {
         s.own.stage = .Closing
+        s.own.closing_at = s.now
         s.own.then = .None
         s.link.state = BoxState { size: s.link.state.size }
         s.on_tv = .None
@@ -175,5 +176,9 @@ fn State.served(mut s: State, turn: u32, body: str) {
     else if f[0] == "all" { s.cast_on(.Ran { turn }) }
     else if f[0] == "broke" && f.len() == 2 { s.cast_on(.Broke { turn, why: f[1].clone() }) }
     else if f[0] == "slide" && f.len() == 2 { s.cast_on(.Slid { n: turn, url: f[1].clone() }) }
-    else if f[0] == "dropped" { s.cast_on(.Dropped { turn }) }
+    else if f[0] == "dropped" {
+        s.cast_on(.Dropped { turn })
+        // Another TV may have been chosen since, and its `Cast` knows nothing of the stream that closed.
+        if s.own.there && s.own.stage == .Closing && turn == s.own.turn { s.own_told(turn, .None) }
+    }
 }

@@ -75,7 +75,7 @@ test "the_question_goes_when_the_tv_stops_or_is_left" {
 
 test "the_same_film_on_the_tv_goes_on" {
     let s = joining_with_a_film()
-    let k = std.json.encode<str>(key_text(s.cat.key(0)))
+    let k = std.json.encode<str>(liste.key_text(s.cat.key(0)))
     told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$k,\"title\":\"Film 0\",\"pos\":90000,\"dur\":600000}")
     assert s.notice().is_none() && s.want.is_none() && s.link.state.pos == 90000 && s.on_tv == .Some(0)
 }

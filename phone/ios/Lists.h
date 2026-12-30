@@ -10,13 +10,19 @@ void lists_tell_sha(void);
 void lists_show_guide(void);
 /// Forgets the addresses; for a fresh installation.
 void lists_forget_address(void);
+/// Another place was opened, and this one was before: its guide is shown. Returns at once.
+void lists_change_guide(uint32_t before);
 
 /// From BoxLink: an APP_LINK_LIST text, and how to talk to the box with this fingerprint only.
 void link_list(NSString *text);
 nw_parameters_t link_parameters(NSString *print);
-/// From Shell: takes in a list that came over a network. sure: a much shorter one too. Why not, or "". Waits.
-NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure);
+/// From Keeper: takes in a list that came over a network, for this place. sure: a much shorter one too. Why not, or "". Waits.
+NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure, uint32_t place);
 /// From Keeper: hands the small programme guide to the screens.
 void shell_guide(NSData *small);
 /// Lets the person type an address. The words' keys.
 void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *));
+/// Lets the person change a name.
+void shell_enter_name(NSString *title, NSString *now, void (^done)(NSString *));
+/// Asks for a server, a user name and a password and gives them by line.
+void shell_enter_account(void (^done)(NSString *));

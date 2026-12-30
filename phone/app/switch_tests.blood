@@ -322,8 +322,8 @@ test "a_download_of_the_list_ends_before_the_stream_opens" {
 
 test "the_box_is_told_the_place_kept_under_an_older_key" {
     let s = paired()
-    let old = key_text(s.cat.key(0))
-    s.seen.insert(0, Seen { pos: 90000, dur: 600000, at: 5, done: false })
+    let old = liste.key_text(s.cat.key(0))
+    s.begun.seen.insert(0, liste.Seen { pos: 90000, dur: 600000, at: 5, done: false })
     s.house.places.clear()
     assert s.place_for_box(0) == .Some(90000)
     s.house.places.insert(old, Place { pos: 90000, dur: 600000, at: 5 })

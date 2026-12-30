@@ -42,13 +42,24 @@ fn State.seek(mut s: State) {
     s.places.insert(FIND, 0.0)
     if s.status != .Ready || s.query.trim().is_empty() { return }
     s.cat.search(s.query, s.hidden, mut s.found)
+    let first = s.numbered()
+    if first is .Some(rec) { s.lines_found.push(.Channel { rec }) }
     if s.found.show_total > 0 { s.lines_found.push(.Head { kind: .Episode, total: s.found.show_total }) }
     for i in 0..s.found.shows.len() { s.lines_found.push(.Show { show: s.found.shows[i] }) }
     if s.found.film_total > 0 { s.lines_found.push(.Head { kind: .Film, total: s.found.film_total }) }
     for i in 0..s.found.films.len() { s.lines_found.push(.Film { rec: s.found.films[i] }) }
-    if s.found.live_total > 0 { s.lines_found.push(.Head { kind: .Live, total: s.found.live_total }) }
-    for i in 0..s.found.live.len() { s.lines_found.push(.Channel { rec: s.found.live[i] }) }
+    let live = s.found.live.filter { r => first != .Some(r) }
+    if !live.is_empty() { s.lines_found.push(.Head { kind: .Live, total: s.found.live_total }) }
+    for r in live { s.lines_found.push(.Channel { rec: r }) }
     for i in 0..s.lines_found.len() { s.find_ladder.add(s.lines_found[i].h()) }
+}
+
+/// The channel whose number in the list was typed.
+priv fn State.numbered(s: State) -> Option<u32> {
+    let n = std.num.parse_u64(s.query.trim()) catch { std.Malformed => return .None, std.Overflow => return .None }
+    if n > 0xFFFFFFFF { return .None }
+    let .Some(rec) = s.cat.numbered(n.to_u32(), s.hidden) else { return .None }
+    if s.cat.rec(rec).kind == .Live { .Some(rec) } else { .None }
 }
 
 /// What tells two entries of one name apart: the group.

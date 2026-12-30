@@ -1,0 +1,18 @@
+namespace liste
+
+test "an_account_leads_to_a_list_and_a_guide" {
+    let .Some(a) = account(" example.com:8080 ", "ali", "p&s 1") else { assert false }
+    assert a.list == "http://example.com:8080/get.php?username=ali&password=p%26s%201&type=m3u_plus&output=ts"
+    assert a.guide == "http://example.com:8080/xmltv.php?username=ali&password=p%26s%201"
+    for (given, base) in [("HTTPS://example.com/", "https://example.com"), ("http://h:80/player_api.php?username=x", "http://h:80"), ("h#c", "http://h")] {
+        let .Some(b) = account(given, "u", "p") else { assert false }
+        assert b.guide == "$base/xmltv.php?username=u&password=p"
+    }
+}
+
+test "what_cannot_be_an_account_is_none" {
+    for bad in ["", "  ", "ftp://h", "http://", "a b", "me@h", "/x"] { assert account(bad, "u", "p").is_none() }
+    assert account("h", "", "p").is_none() && account("h", "u", " ").is_none()
+    assert account_lines("h\nu\np") == "http://h/get.php?username=u&password=p&type=m3u_plus&output=ts\nhttp://h/xmltv.php?username=u&password=p"
+    assert account_lines("h\nu") == "" && account_lines("\nu\np") == ""
+}

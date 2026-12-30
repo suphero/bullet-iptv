@@ -131,7 +131,7 @@ priv fn slide_names(s: State) -> Vec<str> {
 
 test "the_films_of_the_home_page_are_shown_one_row_after_the_other" {
     let s = slide_app()
-    s.seen.insert(3, Seen { pos: 300000, dur: 600000, at: 5, done: false })
+    s.begun.seen.insert(3, liste.Seen { pos: 300000, dur: 600000, at: 5, done: false })
     s.recent_ = [7]
     slide_up(mut s)
     // Not what was watched, no channels, and nothing without a picture.
@@ -256,7 +256,7 @@ test "the_app_opened_anew_does_not_take_the_tv" {
     slide_said(mut s, "receiver", SLIDE_IDLE)
     s.linked(text_event(LINK_TICK, 0, ""))
     let o = slide_orders(mut s)
-    assert !slid_has(o, "LAUNCH") && !slid_has(o, "slide") && !slid_has(o, "STOP") && slid_has(o, "hang") && s.cast.phase == .Off
+    assert !slid_has(o, "LAUNCH") && !slid_has(o, "slide") && !slid_has(o, "STOP") && !slid_has(o, "hang") && s.cast.idle
 }
 
 test "the_switch_is_remembered_and_on_for_older_files" {

@@ -8,34 +8,34 @@ fn series() -> liste.Catalog {
     list(t)
 }
 
-fn seen(done: bool, at: u64) -> Seen { Seen { pos: 60, dur: 3000, at, done } }
+fn seen(done: bool, at: u64) -> liste.Seen { liste.Seen { pos: 60, dur: 3000, at, done } }
 
 test "next_up_is_the_first_episode_of_an_unwatched_show" {
     let c = series()
-    assert next_up(c, 0, liste.Hidden.nothing(), Map.new()) == .Some(0)
+    assert liste.next_up(c, 0, liste.Hidden.nothing(), Map.new()) == .Some(0)
 }
 
 test "next_up_prefers_the_unfinished_episode" {
     let c = series()
-    let w: Map<u32, Seen> = Map.new()
+    let w: Map<u32, liste.Seen> = Map.new()
     w.insert(0, seen(true, 5))
     w.insert(1, seen(false, 7))
     w.insert(2, seen(true, 6))
-    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(1)
+    assert liste.next_up(c, 0, liste.Hidden.nothing(), w) == .Some(1)
 }
 
 test "next_up_after_a_watched_season_end" {
     let c = series()
-    let w: Map<u32, Seen> = Map.new()
+    let w: Map<u32, liste.Seen> = Map.new()
     w.insert(2, seen(true, 9))
-    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(3)
+    assert liste.next_up(c, 0, liste.Hidden.nothing(), w) == .Some(3)
 }
 
 test "next_up_after_everything_starts_over" {
     let c = series()
-    let w: Map<u32, Seen> = Map.new()
+    let w: Map<u32, liste.Seen> = Map.new()
     w.insert(4, seen(true, 9))
-    assert next_up(c, 0, liste.Hidden.nothing(), w) == .Some(0)
+    assert liste.next_up(c, 0, liste.Hidden.nothing(), w) == .Some(0)
 }
 
 test "a_season_without_numbers_keeps_list_order" {
@@ -54,7 +54,7 @@ test "a_show_page_lists_the_season_of_the_next_episode" {
     let s = turkish()
     s.resize(390.0, 844.0)
     let _ = s.attach(series(), 1)
-    s.seen.insert(2, seen(true, 9))
+    s.begun.seen.insert(2, seen(true, 9))
     apply(mut s, .Show { show: 0 })
     assert s.season == 2
     assert s.episodes_shown().len() == 2
@@ -78,5 +78,5 @@ test "the_big_picture_plays_a_film_or_the_episode_that_is_next" {
     let t = ready()
     let _ = t.attach(series(), 2)
     let show = t.cat.show_of(0) ?? 0
-    assert t.first_play(0) == next_up(t.cat, show, t.hidden, t.seen)
+    assert t.first_play(0) == liste.next_up(t.cat, show, t.hidden, t.begun.seen)
 }

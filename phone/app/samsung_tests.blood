@@ -229,7 +229,8 @@ test "a_channel_that_ran_out_is_opened_again" {
     let c = tv_plays(true)
     let _ = c.on(15000, .Ran { turn: 1 })
     let o = tv_is(mut c, 20000, "STOPPED", "0:00:15")
-    assert !c.taken && tv_holds(o, "serve 1 open\n")
+    assert !c.taken && !tv_holds(o, "open")
+    assert tv_holds(tv_told(c.on(21000, .Tick)), "serve 1 open\n")
 }
 
 test "the_end_of_a_film_is_its_end" {

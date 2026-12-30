@@ -1,0 +1,203 @@
+namespace liste
+
+/// What few entries have. number 0: none. shift is in minutes. headers are "Name=value&Name=value" for the player that opens
+/// the stream, their values escaped as in an address.
+pub struct Extra { rec: u32, number: u32, shift: i64, headers: str, past: Catchup }
+
+const MOST_SHIFT: i64 = 1440
+
+fn Catalog.extra(c: Catalog, r: u32) -> Option<u64> {
+    let a: u64 = 0
+    let b = c.extras.len()
+    while a < b {
+        let m = (a + b) / 2
+        if c.extras[m].rec < r { a = m + 1 } else { b = m }
+    }
+    if a < c.extras.len() && c.extras[a].rec == r { .Some(a) } else { .None }
+}
+
+/// The number the list gives a channel, or 0.
+pub fn Catalog.number(c: Catalog, r: u32) -> u32 { if c.extra(r) is .Some(i) { c.extras[i].number } else { 0 } }
+
+/// By how many minutes the guide's programmes are moved for a channel.
+pub fn Catalog.shift(c: Catalog, r: u32) -> i64 { if c.extra(r) is .Some(i) { c.extras[i].shift } else { 0 } }
+
+/// What a stream's server wants to be told, empty for nearly all. It may hold the subscription: never show or log it.
+pub fn Catalog.headers(c: Catalog, r: u32) -> str { if c.extra(r) is .Some(i) { c.extras[i].headers.clone() } else { "" } }
+
+/// What a player is given to open: the address, and behind a bar the headers.
+pub fn Catalog.stream(c: Catalog, r: u32, address: str) -> str {
+    let h = c.headers(r)
+    if h.is_empty() || address.is_empty() { address.clone() } else { "$address|$h" }
+}
+
+/// The first channel with a number that is not in a hidden group.
+pub fn Catalog.numbered(c: Catalog, number: u32, hidden: Hidden) -> Option<u32> {
+    for i in 0..c.extras.len() {
+        if c.extras[i].number == number && number > 0 && !hidden.has(c.recs[c.extras[i].rec.to_u64()].group) { return .Some(c.extras[i].rec) }
+    }
+    .None
+}
+
+// The lines between an entry's first line and its address.
+@derive(Copy)
+struct More { group: Piece, agent: Piece, referer: Piece, json: Piece }
+
+fn More.none() -> More { More { group: Piece.none(), agent: Piece.none(), referer: Piece.none(), json: Piece.none() } }
+
+const MARKS: [[u8]; 5] = [b"#EXTGRP:", b"#EXTVLCOPT:http-user-agent=", b"#EXTVLCOPT:http-referrer=", b"#EXTVLCOPT:http-referer=", b"#EXTHTTP:"]
+
+fn More.take(mut m: More, d: [u8], line: Piece) {
+    for i in 0..MARKS.len() {
+        if !starts(d, line.from, line.to, MARKS[i]) { continue }
+        let after = trimmed(d, line.from + MARKS[i].len(), line.to)
+        match i { 0 => m.group = after, 1 => m.agent = after, 2 => m.referer = after, 3 => m.referer = after, _ => m.json = after }
+    }
+}
+
+// Only these go out: another one, as Host or Range, would change what the player itself asks for.
+const HEADERS: [[u8]; 5] = [b"User-Agent", b"Referer", b"Origin", b"Cookie", b"Authorization"]
+
+fn hex(c: u8) -> Option<u8> {
+    if digit(c) { return .Some(c - '0') }
+    let s = c | 32
+    if s >= 'a' && s <= 'f' { .Some(s - 'a' + 10) } else { .None }
+}
+
+fn unescaped(d: [u8]) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] == '%' && i + 2 < d.len() {
+            if hex(d[i + 1]) is .Some(a) { if hex(d[i + 2]) is .Some(b) {
+                out.push(a * 16 + b)
+                i += 3
+                continue
+            } }
+        }
+        out.push(d[i])
+        i += 1
+    }
+    out
+}
+
+// Adds a header unless it is unknown, there already, empty, or holds a line end that would begin another one.
+fn put_header(mut out: str, name: [u8], value: [u8]) {
+    let p = trimmed(value, 0, value.len())
+    if p.from == p.to { return }
+    for i in p.from..p.to { if value[i] < ' ' || value[i] == 0x7F { return } }
+    for h in HEADERS {
+        if h.len() != name.len() { continue }
+        let same = true
+        for i in 0..h.len() { if (h[i] | 32) != (name[i] | 32) { same = false } }
+        if !same { continue }
+        let key = "${text_of(h)}="
+        if out.starts_with(key) || out.contains("&$key") { return }
+        let v = std.bytes.Bytes.new()
+        for i in p.from..p.to {
+            match value[i] { ' ' => v.push_str("%20"), '%' => v.push_str("%25"), '&' => v.push_str("%26"), '=' => v.push_str("%3D"), _ => v.push_byte(value[i]) }
+        }
+        if !out.is_empty() { out.push("&") }
+        out.push(key)
+        out.push(text_of(v.view_of()))
+        return
+    }
+}
+
+fn headers_of(d: [u8], url: Piece, line: Piece, more: More) -> str {
+    let out = ""
+    if url.to < line.to && d[url.to] == '|' {
+        let at = url.to + 1
+        while at < line.to {
+            let end = std.bytes.find_byte(d, at, line.to, '&')
+            let eq = std.bytes.find_byte(d, at, end, '=')
+            if eq < end { put_header(mut out, d[at..eq], unescaped(d[eq + 1..end])) }
+            at = end + 1
+        }
+    }
+    json_headers(mut out, d[more.json.from..more.json.to])
+    put_header(mut out, b"User-Agent", d[more.agent.from..more.agent.to])
+    put_header(mut out, b"Referer", d[more.referer.from..more.referer.to])
+    out
+}
+
+// {"Name":"value"} without anything inside it. A value with an escape other than \" \\ \/ is left out.
+fn json_headers(mut out: str, d: [u8]) {
+    let name: Vec<u8> = []
+    let named = false
+    let i: u64 = 0
+    while i < d.len() {
+        if d[i] != '"' {
+            // Only a colon and blanks stand between a name and its value.
+            if named && d[i] != ':' && d[i] > ' ' { named = false }
+            i += 1
+            continue
+        }
+        let v: Vec<u8> = []
+        let good = true
+        i += 1
+        while i < d.len() && d[i] != '"' {
+            if d[i] == '\\' {
+                i += 1
+                if i == d.len() { return }
+                if d[i] != '"' && d[i] != '\\' && d[i] != '/' { good = false }
+            }
+            v.push(d[i])
+            i += 1
+        }
+        if i == d.len() { return }
+        i += 1
+        if named {
+            if good { put_header(mut out, name, v) }
+            named = false
+        } else {
+            name = move v
+            named = good
+        }
+    }
+}
+
+fn channel_number(d: [u8]) -> u32 {
+    if d.len() == 0 || d.len() > 5 { return 0 }
+    let n = num(d, 0, 5)
+    if n.to == d.len() { n.value } else { 0 }
+}
+
+// "-1.5" hours are -90 minutes; 0 for what is no number or more than a day.
+fn minutes(d: [u8]) -> i64 {
+    let at: u64 = if d.len() > 0 && (d[0] == '-' || d[0] == '+') { 1 } else { 0 }
+    let n = num(d, at, 2)
+    if n.to == at { return 0 }
+    let m = n.value.to_i64() * 60
+    if n.to < d.len() {
+        if d[n.to] != '.' { return 0 }
+        for i in n.to + 1..d.len() {
+            if !digit(d[i]) { return 0 }
+            // Tenths, then hundredths: 0.75 is 42 + 3.
+            m += if i == n.to + 1 { (d[i] - '0').to_i64() * 6 } else if i == n.to + 2 { ((d[i] - '0').to_i64() * 6 + 5) / 10 } else { 0 }
+        }
+    }
+    if m > MOST_SHIFT { return 0 }
+    if d[0] == '-' { 0 - m } else { m }
+}
+
+const WAYS: [[u8]; 7] = [b"http://", b"https://", b"rtsp://", b"rtmp://", b"rtp://", b"udp://", b"mms://"]
+
+// A line that is an address and nothing else.
+fn is_address(d: [u8], line: Piece) -> bool {
+    for i in line.from..line.to { if d[i] <= ' ' || d[i] == '"' || d[i] == '<' { return false } }
+    for w in WAYS { if starts(d, line.from, line.to, w) { return line.to > line.from + w.len() } }
+    false
+}
+
+// The name of the file an address leads to, without its ending.
+fn name_in(d: [u8], url: Piece) -> str {
+    let end = std.bytes.find_byte(d, url.from, url.to, '?')
+    let from = end
+    while from > url.from && d[from - 1] != '/' { from -= 1 }
+    let to = end
+    for i in from + 1..end { if d[i] == '.' { to = i } }
+    let v = unescaped(d[from..to])
+    let p = trimmed(v, 0, v.len())
+    if p.from == p.to { "Adsız" } else { text_of(v[p.from..p.to]) }
+}

@@ -17,6 +17,12 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - Shared favorites, continue watching and hidden groups across devices paired with the Mi Box
 - Refreshing the list from its address at set intervals
 - What is on now and next on a live channel, from the XMLTV guide that the list names (`url-tvg`) or from up to four addresses of your own. No guide comes with the app
+- A programme guide by time for a group of channels, and a channel's day with short texts. On a channel whose provider keeps its past (`catchup` in the list), what is over can be watched again
+- Sign in with a server, a user name and a password instead of an address, when the provider gave you those
+- Up to five lists, one of them in use. Changing back to one that was there before is immediate; favorites and continue watching are common to all
+- A PIN of four digits before hidden groups are shown again, on each device by itself. It stops somebody who holds the remote or the phone, not somebody who pairs another phone
+- Channel numbers from the list: search by number, or the digit keys of the TV's remote
+- A sleep timer on the phones: 30, 60 or 90 minutes
 - Casting to a Chromecast straight from the iPhone or tablet. The phone converts what the Chromecast cannot play while it streams, so the phone must stay on the home Wi-Fi; its screen may be off
 - Casting to a Samsung TV the same way, over DLNA and without an app on the TV. Tried on one TV only, a UE40H5500 of 2014: films, channels, seeking, pause, volume, the sound track and subtitles work. Subtitles need a Matroska film with text (SRT) subtitles in it, H.264 and a sound the TV knows; such a film goes to the TV as it is
 - Several phones and one TV: a phone that chooses a TV sees what another one plays there, can pause or stop it, and asks before it puts its own film in its place. On a Chromecast or a Samsung TV, jumping, tracks and the next channel stay with the phone that feeds it
@@ -52,6 +58,8 @@ Times measured with a list of 97,794 entries:
 
 Requirements: an Apple silicon Mac, Blood 0.0.23, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358. The Mi Box app also needs `brew install wabt simde`.
 
+The host files of the UI toolkit that Bullet IPTV did not change are not in the repository. `phone/run.sh build` copies them from Blood's package cache; run `tools/host.py` yourself after a fresh clone if you want to open the Xcode projects or check `phonedroid` before a first build.
+
 The files below contain device and account information, so they are not committed to Git and are created by hand:
 
 | File | Contents |
@@ -85,8 +93,8 @@ The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/
 ## Tests
 
 ```sh
-blood test phoneapp --timeout 5   # screens and behavior
-blood test liste                  # list core
+blood test phoneapp --all-reaching --timeout 5   # screens and behavior
+blood test core --timeout 5       # list core
 blood test tvlist                 # list core as the Mi Box uses it
 core/native/test.sh               # storage and corrupt files
 (cd box && ./utest.sh)            # Mi Box app

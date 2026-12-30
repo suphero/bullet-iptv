@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import zlib
 
 /// The list as the provider gave it. A new one takes the place of the old one only when it is whole. The file may vanish:
 /// tvOS clears an app's folder when it needs room. The list holds the subscription: nothing of it is ever logged.
@@ -23,25 +24,61 @@ final class ListFile {
     var asked: Int? { next?.count }
 
     /// Judges a file and uses it when it is good; the file is gone afterwards. `announced` is the length its sender gave, or -1.
-    func take(_ f: URL, announced: Int64) -> Outcome {
-        defer { try? FileManager.default.removeItem(at: f) }
-        discard()
-        guard let size = Self.size(f) else { return .io }
-        if size > Self.roof || announced > Self.roof { return .tooBig }
-        guard let d = try? Data(contentsOf: f, options: .alwaysMapped) else { return .io }
-        let l = Self.lines(d)
-        if announced >= 0 && size != announced { return .cut }
-        if l.count == 0 { return size > 0 && !l.isList ? .notAList : .empty }
-        if l.open { return .cut }
-        let m = Meta(version: meta.version + 1, count: l.count, size: size, sha: SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
-        if m.sha == meta.sha && current != nil { return .same }
-        if current != nil && (m.count * 2 < meta.count || announced < 0 && m.count * 100 < meta.count * 95) {
-            guard move(f, waiting) else { return .io }
-            next = m; return .ask
+    /// A list packed with gzip is kept unpacked.
+    /// Reading a long list takes a while and may be done on any thread; `home` runs what looks at the list in use or changes it where its readers are.
+    func take(_ f: URL, announced: Int64, home: (() -> Outcome) -> Outcome = { $0() }) -> Outcome {
+        let open = f.appendingPathExtension("open"), packed = Self.packed(f), all = Self.size(f)
+        defer { for x in [f, open] { try? FileManager.default.removeItem(at: x) } }
+        if packed, announced >= 0, all != announced { return home { discard(); return .cut } }
+        if packed, let bad = Self.unpack(f, to: open) { return home { discard(); return bad } }
+        let f = packed ? open : f, announced = packed ? Self.size(f) ?? -1 : announced // gzip knows its own end
+        var before = 0; _ = home { before = count; return .same }
+        let (bad, ask, found, size, sha) = Self.judge(f, announced, before)
+        return home {
+            discard()
+            if let bad { return bad }
+            let m = Meta(version: meta.version + 1, count: found, size: size, sha: sha)
+            if m.sha == meta.sha && current != nil { return .same }
+            if ask {
+                guard move(f, waiting) else { return .io }
+                next = m; return .ask
+            }
+            return use(f, m) ? .taken : .io
         }
-        return use(f, m) ? .taken : .io
+    }
+    private static func packed(_ f: URL) -> Bool { (try? FileHandle(forReadingFrom: f).read(upToCount: 2)) == Data([0x1f, 0x8b]) }
+    /// nil when all of it is there.
+    private static func unpack(_ f: URL, to: URL) -> Outcome? {
+        guard FileManager.default.createFile(atPath: to.path, contents: nil), let out = try? FileHandle(forWritingTo: to), let g = gzopen(f.path, "rb") else { return .io }
+        gzbuffer(g, 128 << 10); defer { try? out.close() }
+        var part = [UInt8](repeating: 0, count: 1 << 20), sum: Int64 = 0, bad: Outcome?
+        while bad == nil {
+            let n = Int(gzread(g, &part, UInt32(part.count)))
+            if n < 0 { var why: Int32 = 0; gzerror(g, &why); bad = why == Z_ERRNO ? .io : .cut }
+            if n <= 0 { break }
+            sum += Int64(n)
+            if sum > roof { bad = .tooBig } else if (try? out.write(contentsOf: part[..<n])) == nil { bad = .io }
+        }
+        return gzclose_r(g) == Z_OK || bad != nil ? bad : .cut // zlib says only here that the file stops too early
+    }
+    /// Why the file cannot be a list, or whether a person has to be asked first, and its entries, length and sum. The rules are the core's.
+    private static func judge(_ f: URL, _ announced: Int64, _ before: Int) -> (bad: Outcome?, ask: Bool, count: Int, size: Int64, sha: String) {
+        func no(_ o: Outcome) -> (Outcome?, Bool, Int, Int64, String) { (o, false, 0, 0, "") }
+        guard let size = size(f) else { return no(.io) }
+        if size > roof || announced > roof { return no(.tooBig) }
+        guard let d = try? Data(contentsOf: f, options: .alwaysMapped), blood_thread_enter() == 0 else { return no(.io) }
+        defer { blood_thread_leave() }
+        if announced >= 0 && size != announced { return no(.cut) }
+        let h = liste_count_open(); defer { if blood_last_trap_code() == 0 { liste_count_close(h) } }
+        _ = d.withUnsafeBytes { liste_count_feed(h, $0.bindMemory(to: UInt8.self).baseAddress, $0.count, true) }
+        let n = Int(liste_count_of(h)), v = liste_count_judge(h, UInt64(before), announced >= 0)
+        if blood_last_trap_code() != 0 { return no(.io) }
+        if v > 1 { return no(v == 2 ? .empty : v == 3 ? .notAList : .cut) }
+        return (nil, v == 1, n, size, SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
     }
     func accept() -> Bool { guard let m = next else { return false }; next = nil; return use(waiting, m) }
+    /// Its file goes to make room; what comes next is judged like a first one.
+    func clear() { discard(); try? FileManager.default.removeItem(at: file(meta)) }
     func discard() { next = nil; try? FileManager.default.removeItem(at: waiting) }
 
     private func use(_ f: URL, _ m: Meta) -> Bool {
@@ -55,22 +92,4 @@ final class ListFile {
         return (try? FileManager.default.moveItem(at: a, to: b)) != nil
     }
     private static func size(_ f: URL) -> Int64? { ((try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? NSNumber)?.int64Value }
-
-    /// Counts the entries, and looks at the first line and at whether the last entry has its address.
-    private static func lines(_ d: Data) -> (count: Int, isList: Bool, open: Bool) {
-        let mark = Array("#EXTINF".utf8), web = Array("://".utf8)
-        var head = String(decoding: d.prefix(64), as: UTF8.self); if head.hasPrefix("\u{FEFF}") { head.removeFirst() }
-        var count = 0, open = false
-        d.withUnsafeBytes { (b: UnsafeRawBufferPointer) in
-            guard var p = b.baseAddress else { return }
-            let end = p + b.count
-            while p < end {
-                let stop = memchr(p, 10, end - p).map { UnsafeRawPointer($0) } ?? end; let n = stop - p
-                if n > 0, p.load(as: UInt8.self) == 35 { if n >= mark.count, memcmp(p, mark, mark.count) == 0 { count += 1; open = true } }
-                else if open, n > 3, memmem(p, n, web, 3) != nil { open = false }
-                p = stop + 1
-            }
-        }
-        return (count, head.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("#EXTM3U"), open)
-    }
 }

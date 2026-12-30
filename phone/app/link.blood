@@ -53,6 +53,8 @@ pub enum Order {
     CastHangUp { gen: u32 }
     /// Looks for them on the network, for as long as the app is in front.
     CastFind
+    /// A tick after so many milliseconds, for what cannot wait for the next second.
+    Later { ms: u32 }
     /// A text for the system's own sheet, where the person says whom to give it.
     Share { body: str }
     /// The language of the shell's own texts, like "en".
@@ -106,6 +108,8 @@ pub struct Link {
     pub shared: Vec<str> = []
     pub places: Vec<str> = []
     pub lists: Vec<str> = []
+    /// The lists it can choose from, as they came.
+    pub choices: Vec<str> = []
     /// What the box said of its programme guide.
     pub guides: Vec<str> = []
     pending: Vec<u32> = []
@@ -360,10 +364,10 @@ priv fn Link.message(mut l: Link, now: u64, body: [u8], mut out: Vec<Order>) fai
         l.state_at = now
         l.heard_state = true
         l.tv = l.state.phase
-    } else if t == "shared" || t == "positions" || t == "list_info" || t == "guide_info" {
+    } else if t == "shared" || t == "positions" || t == "list_info" || t == "lists" || t == "guide_info" {
         let _ = l.answered(now, c.u64_or("n", 0)?.to_u32())
         let text = std.text.from_utf8_slice(body) catch { std.Malformed => return }
-        if t == "shared" { l.shared.push(text) } else if t == "positions" { l.places.push(text) } else if t == "list_info" { l.lists.push(text) } else { l.guides.push(text) }
+        if t == "shared" { l.shared.push(text) } else if t == "positions" { l.places.push(text) } else if t == "list_info" { l.lists.push(text) } else if t == "lists" { l.choices.push(text) } else { l.guides.push(text) }
     } else if t == "invited" {
         let link = c.str_or("link", "")?
         if l.answered(now, c.u64_or("n", 0)?.to_u32()) && link.starts_with("iptvbox://pair?") { out.push(.Share { body: link }) }

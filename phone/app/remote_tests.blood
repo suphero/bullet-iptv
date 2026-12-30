@@ -47,7 +47,7 @@ test "a_film_is_played_alone_and_a_channel_with_its_neighbours" {
 test "a_key_leads_back_to_its_entry" {
     let c = sample()
     let keys = c.keys([0, 3, 6])
-    for i in 0..3u64 { assert entry_of(c, key_text(keys[i])) == .Some([0u32, 3, 6][i]) }
+    for i in 0..3u64 { assert entry_of(c, liste.key_text(keys[i])) == .Some([0u32, 3, 6][i]) }
     assert entry_of(c, "boxed nonsense").is_none() && entry_of(c, "").is_none() && entry_of(c, "1:2:1:999:x").is_none()
 }
 
@@ -197,7 +197,7 @@ test "keys_outside_the_app_press_the_same_buttons" {
 test "the_next_episode_is_told_by_its_own_name" {
     let s = paired()
     let _ = s.attach(series(), 2)
-    let k = std.json.encode<str>(key_text(s.cat.key(1)))
+    let k = std.json.encode<str>(liste.key_text(s.cat.key(1)))
     told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$k,\"title\":\"Gece Treni\",\"next\":\"Gece Treni\"}")
     assert s.on_tv == .Some(1) && s.next_name() == "3. bölüm"
 }

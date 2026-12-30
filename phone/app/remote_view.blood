@@ -127,7 +127,10 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                 slider(s.tongue, mut v, "level", w - 36.0, x.vol.to_f32() / 100.0, .Loudness)
             }
             v.col("space", ui.Box { h: .Fill }) { mut v => told_toast(s, mut v) }
-            button(mut v, "stop", s.say("stop_on_the_tv"), false, .Command { what: "stop" })
+            v.row("end", ui.Box { h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+                v.col("stop", ui.Box { w: .Fill, h: .Hug }) { mut v => button(mut v, "stop", s.say("stop_on_the_tv"), false, .Command { what: "stop" }) }
+                timer_button(s, mut v)
+            }
         }
     }
 }
@@ -188,7 +191,6 @@ fn State.tracks_open(s: State) -> Option<bool> {
 }
 
 fn State.track_lines(s: State) -> u64 {
-    if s.day_open() is .Some(rec) { return s.day_lines(rec).len() }
     if s.tracks_open() is .Some(audio) { if audio { s.link.state.audio.len() } else { s.link.state.subs.len() + 1 } } else { 0 }
 }
 

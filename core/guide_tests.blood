@@ -303,3 +303,127 @@ test "guide_lands_do_not_mix" {
     assert now_of(g, c, 5) == "tr"
     assert now_of(g, c, 6) == ""
 }
+
+test "guide_too_large_keeps_what_is_on_soon_for_every_channel" {
+    let xml = "<tv>"
+    for c in 0..3000u64 {
+        for h in 0..48u64 {
+            let day = 29 + (16 + h) / 24
+            let hour = (16 + h) % 24
+            let hh = if hour < 10 { "0$hour" } else { "$hour" }
+            let date = if day == 31 { "20261231" } else { "202612$day" }
+            xml.push("<programme start=\"$date${hh}0000 +0000\" stop=\"$date${hh}5900 +0000\" channel=\"c$c\"><title>Programme title $h</title></programme>")
+        }
+    }
+    xml.push("</tv>")
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed(xml, true)
+    // A second guide has room as well.
+    m.next_source()
+    let _ = m.feed(on("other", "20261229160000 +0000", "20261229170000 +0000", "Son"), true)
+    let d = m.finish()
+    assert d.len() > 0 && d.len() <= GUIDE_ROOF
+    let g = Guide.read(d.view_of())?
+    assert g.channels.len() == 3001
+    for c in 0..3000u32 { assert g.slots(c).len() >= 12 && g.title(g.slots(c)[0]) == "Programme title 0" }
+}
+
+test "guide_takes_the_first_title_that_says_something" {
+    let g = Guide.read(make_in("<tv><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"a\"><title lang=\"en\"></title><title lang=\"tr\">Haber</title></programme></tv>", 1000).view_of())?
+    assert g.title(g.slots(0)[0]) == "Haber"
+}
+
+test "guide_times_with_names_and_impossible_days" {
+    let utc = seconds("20261229160000 +0000")
+    assert seconds("20261229180000 EET") == utc && seconds("20261229190000 TRT") == utc && seconds("20261229170000 CET") == utc && seconds("20261229160000 GMT") == utc
+    assert seconds("20260729190000 EEST") == seconds("20260729160000 +0000")
+    assert seconds("20260230190000 +0000").is_none() && seconds("20260229190000 +0000").is_none() && seconds("20260431190000 +0000").is_none()
+    assert seconds("20240229190000 +0000").is_some()
+}
+
+test "what_a_programme_is_about_is_kept_for_a_day" {
+    let one = "<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"a\"><title>Dizi</title><sub-title>Kar</sub-title><desc>Uzun &amp; soğuk\n bir gece.</desc></programme>"
+    let same = "<programme start=\"20261229170000\" stop=\"20261229180000\" channel=\"a\"><title>Haber</title><desc>Haber</desc></programme>"
+    let late = "<programme start=\"20261230180000\" stop=\"20261230190000\" channel=\"a\"><title>Film</title><desc>Yarın</desc></programme>"
+    let g = Guide.read(make_in("$one$same$late", 50).view_of())?
+    let s = g.slots(0)
+    assert g.title(s[0]) == "Dizi" && g.about(s[0]) == "Kar. Uzun & soğuk bir gece."
+    assert g.title(s[1]) == "Haber" && g.about(s[1]) == "" && g.title(s[2]) == "Film" && g.about(s[2]) == ""
+}
+
+test "a_long_text_is_cut_between_letters" {
+    let long = ""
+    for i in 0..400u64 { long.push("ş") }
+    let g = Guide.read(make_in("<programme start=\"20261229160000\" stop=\"20261229170000\" channel=\"a\"><title>D</title><desc>$long</desc></programme>", 5000).view_of())?
+    let a = g.about(g.slots(0)[0])
+    assert a.len() <= MAX_ABOUT && a.ends_with("ş…")
+}
+
+test "without_room_the_texts_go_before_the_hours" {
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed("${on("a", "20261229160000", "20261229170000", "Bir")}${on("a", "20261230190000", "20261230200000", "Sonra")}", true)
+    let before = m.weight
+    m.nearer()
+    assert m.span == GUIDE_SPAN && m.weight < before
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 2 && g.about(g.slots(0)[0]) == ""
+}
+
+test "a_guide_without_those_texts_is_still_read" {
+    let d = make_in(on("a", "20261229160000", "20261229170000", "Bir"), 5000)
+    // As an older app wrote it: it ended behind the titles.
+    let v = d.view_of()[0..d.len() - 6].to_vec()
+    let old = std.bytes.Bytes.from_vec(v)
+    let len = old.len()
+    old.put_u64_le(16, len)
+    let sum = checksum(old.view_of()[HEAD..len], NOW ^ len)
+    old.put_u64_le(24, sum)
+    let g = Guide.read(old.view_of())?
+    assert g.title(g.slots(0)[0]) == "Bir" && g.about(g.slots(0)[0]) == ""
+}
+
+test "hours_that_are_over_are_kept_only_when_asked_for" {
+    let src = "${on("a", "20261229100000", "20261229110000", "Eski")}${on("a", "20261229160000", "20261229170000", "Bir")}${on("a", "20261227100000", "20261227110000", "Dünden önce")}"
+    assert Guide.read(make_in(src, 5000).view_of())?.slots(0).len() == 1
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, src, 50)
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 2 && g.title(g.slots(0)[0]) == "Eski"
+}
+
+test "without_room_what_is_over_goes_first" {
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, "${on("a", "20261229100000", "20261229110000", "Eski")}${on("a", "20261229160000", "20261229170000", "Bir")}", 5000)
+    m.nearer()
+    let g = Guide.read(m.finish().view_of())?
+    assert g.slots(0).len() == 1 && g.title(g.slots(0)[0]) == "Bir" && !g.about(g.slots(0)[0]).is_empty()
+}
+
+test "a_channel_that_only_says_its_own_name_makes_room_for_one_that_says_more" {
+    let junk = "<channel id=\"TELE1.tr\"><display-name>TELE1 HD</display-name></channel>${hour_of("TELE1.tr", "TELE 1")}"
+    let good = "<channel id=\"TELE.1.tr\"><display-name>TELE 1</display-name></channel>${hour_of("TELE.1.tr", "Ekonomi")}"
+    let c = catalog("${channel_line("", "TR: TELE1 HD")}${channel_line("", "TR: ATV")}")
+    assert now_of(guide("<tv>$junk$good${hour_of("atv.tr", "Haber")}</tv>"), c, 0) == "Ekonomi"
+    let alone = guide("<tv>$junk${hour_of("atv.tr", "Haber")}</tv>")
+    assert now_of(alone, c, 0) == "" && now_of(alone, c, 1) == "Haber"
+    // A later guide may know more.
+    let m = GuideMaker.new(NOW)
+    pour(mut m, "<tv>$junk</tv>", 100)
+    m.next_source()
+    pour(mut m, "<tv>$good</tv>", 100)
+    assert now_of(opened(m.finish()), c, 0) == "Ekonomi"
+}
+
+test "a_programme_with_the_name_of_its_channel_stays_among_others" {
+    let g = guide("<tv>${hour_of("NTV.tr", "NTV")}${on("NTV.tr", "20261229170000", "20261229180000", "Haber")}</tv>")
+    assert plan(g, "NTV.tr").len() == 2
+}
+
+test "hours_to_watch_again_need_no_name" {
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, hour_of("HALK.TV.tr", "Halk Tv"), 5000)
+    assert Guide.read(m.finish().view_of())?.slots(0).len() == 1
+}

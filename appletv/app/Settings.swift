@@ -40,6 +40,8 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         Home.one.book.ask({ k in (0..<3).map { kind in k.ask(.allGroups, UInt32(kind)).map { (k.text(.group, $0), k.ask(.group, $0)[2] == 1) } } }) { [weak self] in self?.groups = $0.map { $0.map { (name: $0.0, hidden: $0.1) } }; self?.again() }
     }
     override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); refresh(false) }
+    /// The PIN counts for the page it was entered on or that it opened, until that is left.
+    override func viewWillDisappear(_ a: Bool) { super.viewWillDisappear(a); if !head.isEmpty, presentedViewController == nil { Home.one.gate.close() } }
     /// Rows change in place, so that the focus stays where it is.
     func again() {
         let old = rows.count; rows = make(self)
@@ -58,7 +60,11 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             let hidden = groups[kind].filter(\.hidden).count
             all.append(Row(name: Said.say(k), value: Said.say("shown_hidden", "\(groups[kind].count - hidden)", "\(hidden)")) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
         }
+        all.append(Row(name: Said.say("tv.pin"), value: Said.say(h.gate.on ? "tv.pin_on" : "tv.pin_off")) { [unowned self] in
+            if h.gate.on { h.gate.through { h.afterPin { self.go(Said.say("tv.pin")) { $0.pinRows() } } } } else { h.gate.choose { [weak self] in self?.again() } }
+        })
         all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
+        if let u = h.lists.shown.first(where: \.used) { all.append(Row(name: Said.say("tv.lists"), value: Said.say("tv.list_n", "\(u.id)")) { [unowned self] in go(Said.say("tv.lists")) { $0.listsRows() } }) }
         if !h.ofList.isEmpty { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_from_list"))) }
         else if !h.guide.hasUrl { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }) }
         else { all.append(Row(name: Said.say("guide_address"), value: guideLately()) { [unowned self] in go(Said.say("guide_address")) { $0.guideRows() } }) }
@@ -74,31 +80,57 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
     }
     private func toggles(_ kind: Int) -> [Row] {
         let g = groups[kind], any = g.contains { !$0.hidden }
-        func set(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
+        func put(_ names: Set<String>, _ hide: Bool) { groups[kind] = g.map { (name: $0.name, hidden: names.contains($0.name) ? hide : $0.hidden) }; again(); Home.one.house.hide(kind, Array(names), hide) }
+        func set(_ names: Set<String>, _ hide: Bool) { if hide { put(names, true) } else { Home.one.gate.through { put(names, false) } } }
         return g.isEmpty ? [] : [Row(name: Said.say(any ? "hide_all" : "show_all")) { set(Set(g.map(\.name)), any) }] + g.map { x in Row(name: x.name, on: !x.hidden) { set([x.name], !x.hidden) } }
+    }
+    private func pinRows() -> [Row] {
+        let g = Home.one.gate
+        func leave() { navigationController?.popViewController(animated: true) }
+        return [Row(name: Said.say("tv.pin_change")) { if g.passed { g.choose {} } else { leave() } }, Row(name: Said.say("tv.pin_remove")) { _ = g.remove(); leave() }]
     }
     private func guideRows() -> [Row] {
         let h = Home.one; guard h.guide.hasUrl else { return [Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }] }
         return [Row(name: Said.say("guide_address"), value: Said.say("atv.saved")) { h.askGuide() },
                 Row(name: Said.say("refresh_now"), value: guideLately()) { _ = h.guide.refresh() },
-                Row(name: Said.say("forget_the_address")) { h.guide.forget() }]
+                Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(nil) { h.guide.forget() } }]
+    }
+    /// An address cannot be read again anywhere, so one press is not enough.
+    private func askForget(_ note: String?, _ act: @escaping () -> Void) {
+        let a = UIAlertController(title: Said.say("forget_the_address"), message: note, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: Said.say("forget_the_address"), style: .destructive) { _ in act() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
     }
     private func guideLately() -> String {
         let r = Home.one.guide!, why = r.why.isEmpty ? Home.one.guideFile.partly : r.why
         return r.busy ? Said.say("guide_getting") : ["not_a_guide", "not_found", "too_big"].contains(why) ? Said.say("guide_not_a_guide") : lately(why, r.last)
     }
+    private func listsRows() -> [Row] {
+        let h = Home.one, l = h.lists!
+        func state(_ x: Lists.Shown) -> String { x.coming ? Said.say("getting_the_list") : x.count > 0 ? Said.say("tv.entries", "\(x.count)") : x.why.isEmpty ? "" : lately(x.why, 0) }
+        var all = l.shown.map { x in Row(name: Said.say("tv.list_n", "\(x.id)"), value: state(x), on: x.used) { if let no = l.use(x.id) { h.say(Said.say(no == "playing" ? "close_the_stream_first_your_subscription_plays" : "tv.list_empty")) } } }
+        if l.canAdd { all.append(Row(name: Said.say("tv.add_list")) { [unowned self] in go(Said.say("tv.add_list")) { s in let back = { [weak s] in _ = s?.navigationController?.popViewController(animated: true) }; return [
+            Row(name: Said.say("list_address"), value: Said.say("paste_the_address_from_your_provider")) { h.askAddress(added: back) },
+            Row(name: Said.say("sign_in"), value: Said.say("sign_in_help")) { h.askAccount(added: back) }] } }) }
+        if l.shown.count > 1 { all.append(Row(name: Said.say("tv.remove_list")) { [unowned self] in go(Said.say("tv.remove_list")) { $0.removeRows() } }) }
+        return all
+    }
+    private func removeRows() -> [Row] {
+        Home.one.lists.shown.filter { !$0.used }.map { x in let name = Said.say("tv.list_n", "\(x.id)"); return Row(name: name, value: x.count > 0 ? Said.say("tv.entries", "\(x.count)") : "") { [unowned self] in
+            let a = UIAlertController(title: Said.say("tv.remove_ask", name), message: nil, preferredStyle: .alert)
+            a.addAction(UIAlertAction(title: Said.say("tv.remove"), style: .destructive) { [weak self] _ in _ = Home.one.lists.drop(x.id); if Home.one.lists.shown.count < 2 { self?.navigationController?.popViewController(animated: true) } })
+            a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
+        } }
+    }
     private func listRows() -> [Row] {
         let h = Home.one, r = h.renewal!; var all: [Row] = []
         if h.list.asked != nil { all.append(Row(name: Said.say("this_list_is_much_shorter")) { h.askShorter() }) }
         all.append(Row(name: Said.say("list_address"), value: Said.say(r.hasUrl ? "atv.saved" : "paste_the_address_from_your_provider")) { h.askAddress() })
+        if !r.hasUrl { all.append(Row(name: Said.say("sign_in"), value: Said.say("sign_in_help")) { h.askAccount() }) }
         if r.hasUrl {
             all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
             func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }
             all.append(Row(name: Said.say("how_often_to_refresh"), value: often(r.every)) { [unowned self] in go(Said.say("how_often_to_refresh")) { s in Renewal.choices.map { x in s.pick(often(x), x == r.every) { r.each(x) } } } })
-            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in
-                let a = UIAlertController(title: Said.say("forget_the_address"), message: Said.say("the_current_list_stays_and_is_not"), preferredStyle: .alert)
-                a.addAction(UIAlertAction(title: Said.say("forget_the_address"), style: .destructive) { _ in r.forget() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
-            })
+            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(Said.say("the_current_list_stays_and_is_not")) { r.forget() } })
         }
         return all
     }

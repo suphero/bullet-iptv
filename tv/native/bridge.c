@@ -10,7 +10,7 @@ enum { PIECE = 512 * 1024, HOUSE = 4 << 20, TEXT = 256 * 1024, GUIDE = 10 << 20 
 
 typedef struct {
   w2c_tvlist core;
-  u64 tv, guide; // guide: the one that is being made, 0 without one
+  u64 tv, guide, count; // guide: the one that is being made, count: the list that is being judged; 0 without one
   u32 in, in_len, out, out_len;
   int dead;
 } Tv;
@@ -105,11 +105,45 @@ JNIEXPORT jbyteArray JNICALL J(text)(JNIEnv *env, jobject self, jlong h, jint wh
   return r;
 }
 
-JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s) {
+JNIEXPORT jint JNICALL J(countFeed)(JNIEnv *env, jobject self, jlong h, jbyteArray piece, jint len, jboolean last) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (!t->count) t->count = w2c_tvlist_liste_count_open(&t->core);
+  if (put(env, t, piece, len)) return 0;
+  return (jint)w2c_tvlist_liste_count_feed(&t->core, t->count, t->in, len, last);
+}
+
+// How many entries were counted, and the verdict, once the last piece was given.
+JNIEXPORT jintArray JNICALL J(countEnd)(JNIEnv *env, jobject self, jlong h, jlong before, jboolean sized) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (!t->count) t->count = w2c_tvlist_liste_count_open(&t->core);
+  jint v[2] = {w2c_tvlist_liste_count_of(&t->core, t->count), w2c_tvlist_liste_count_judge(&t->core, t->count, before, sized)};
+  w2c_tvlist_liste_count_close(&t->core, t->count);
+  t->count = 0;
+  jintArray r = (*env)->NewIntArray(env, 2);
+  if (r) (*env)->SetIntArrayRegion(env, r, 0, 2, v);
+  return r;
+}
+
+JNIEXPORT jbyteArray JNICALL J(account)(JNIEnv *env, jobject self, jlong h, jbyteArray text) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (put(env, t, text, (*env)->GetArrayLength(env, text))) return 0;
+  if (!room(t, &t->out, &t->out_len, TEXT)) { fail(env, "out of memory"); return 0; }
+  u32 n = w2c_tvlist_tv_account(&t->core, t->in, (*env)->GetArrayLength(env, text), t->out, t->out_len);
+  if (n > t->out_len) n = 0;
+  jbyteArray r = (*env)->NewByteArray(env, n);
+  if (r) (*env)->SetByteArrayRegion(env, r, 0, n, (jbyte *)at(t, t->out));
+  return r;
+}
+
+JNIEXPORT void JNICALL J(guideOpen)(JNIEnv *env, jobject self, jlong h, jlong now_s, jlong past_s) {
   Tv *t = (Tv *)(intptr_t)h;
   GUARD()
   if (t->guide) w2c_tvlist_liste_guide_close(&t->core, t->guide);
   t->guide = w2c_tvlist_liste_guide_open(&t->core, now_s);
+  if (past_s) w2c_tvlist_liste_guide_past(&t->core, t->guide, past_s);
 }
 
 JNIEXPORT jint JNICALL J(guideFeed)(JNIEnv *env, jobject self, jlong h, jbyteArray piece, jint len, jboolean last) {

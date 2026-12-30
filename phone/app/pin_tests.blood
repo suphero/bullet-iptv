@@ -1,0 +1,180 @@
+namespace phoneapp
+
+/// The page of the channels' groups at 16:00 UTC, "TR SPOR" hidden.
+fn locked(pin: str) -> State {
+    let s = wide(390.0, 844.0)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    apply(mut s, .Tab { page: .Live })
+    apply(mut s, .EditGroups { kind: .Live })
+    apply(mut s, .Hide { group: spor(s), on: true })
+    if !pin.is_empty() {
+        apply(mut s, .PinSet)
+        typed_pin(mut s, pin)
+        typed_pin(mut s, pin)
+    }
+    s
+}
+
+fn spor(s: State) -> u32 { s.cat.find_group(.Live, "TR SPOR") ?? 99 }
+
+fn typed_pin(mut s: State, pin: str) { for b in std.bytes.of_str(pin) { apply(mut s, .Digit { n: b.to_u32() - 48 }) } }
+
+/// The app begins anew with the file it wrote, `ms` later.
+fn started_again(s: State, ms: u64) -> State {
+    let t = wide(390.0, 844.0)
+    t.linked(text_event(LINK_HOUSE, 0, "${s.day_ms() + ms} 180\n${s.house.write()}"))
+    apply(mut t, .Tab { page: .Live })
+    apply(mut t, .EditGroups { kind: .Live })
+    t
+}
+
+test "without_a_pin_nothing_is_asked" {
+    let s = locked("")
+    apply(mut s, .Hide { group: spor(s), on: false })
+    assert !s.hidden.has(spor(s)) && s.nav.page() == .Groups { kind: .Live }
+}
+
+test "a_pin_is_typed_twice_and_kept_as_a_hash" {
+    let s = locked("")
+    apply(mut s, .Settings)
+    apply(mut s, .PinSet)
+    assert s.nav.page() == .Pin
+    typed_pin(mut s, "1234")
+    typed_pin(mut s, "1235")
+    assert !s.house.pin.is_set() && s.nav.page() == .Pin && names(s).contains(s.say("tv.pin_new"))
+    typed_pin(mut s, "4071")
+    s.orders.clear()
+    typed_pin(mut s, "4071")
+    assert s.house.pin.is_set() && s.nav.page() == .Settings
+    // In this device's own file at once, and nothing in it or for the box gives the digits away.
+    let kept = ""
+    for o in s.orders { if o is .House { body } { kept = body.clone() } }
+    assert kept.contains(s.house.pin.hash) && !kept.contains("4071") && s.house.pin.hash.len() == 64
+    let t = ready()
+    t.now = 77
+    t.house.pin.keep("4071", 5)
+    assert t.house.pin.hash != s.house.pin.hash
+}
+
+test "a_hidden_group_comes_back_only_with_the_pin" {
+    let s = locked("4071")
+    let g = spor(s)
+    apply(mut s, .Hide { group: g, on: false })
+    assert s.hidden.has(g) && s.nav.page() == .Pin
+    typed_pin(mut s, "4072")
+    assert s.hidden.has(g) && s.nav.page() == .Pin && names(s).contains(s.say("tv.pin_wrong"))
+    typed_pin(mut s, "4071")
+    assert !s.hidden.has(g) && s.nav.page() == .Groups { kind: .Live }
+    // Hiding asks for nothing, and as long as the page is open the next group needs no PIN either.
+    apply(mut s, .Hide { group: g, on: true })
+    apply(mut s, .Hide { group: g, on: false })
+    assert !s.hidden.has(g)
+    apply(mut s, .Hide { group: g, on: true })
+    apply(mut s, .Back)
+    apply(mut s, .EditGroups { kind: .Live })
+    apply(mut s, .HideAll { kind: .Live, on: false })
+    assert s.hidden.has(g) && s.nav.page() == .Pin
+    // Going back gives up, and what was typed is gone.
+    apply(mut s, .Digit { n: 4 })
+    apply(mut s, .Back)
+    assert s.asking.is_none() && s.hidden.has(g)
+    // Asleep and awake again the page is locked.
+    apply(mut s, .Hide { group: g, on: false })
+    typed_pin(mut s, "4071")
+    apply(mut s, .Hide { group: g, on: true })
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    apply(mut s, .Hide { group: g, on: false })
+    assert s.hidden.has(g)
+}
+
+test "five_wrong_tries_wait_a_minute_also_after_a_restart" {
+    let s = locked("4071")
+    let g = spor(s)
+    apply(mut s, .Hide { group: g, on: false })
+    for _ in 0..3 { typed_pin(mut s, "0000") }
+    // A restart does not give the tries back.
+    let t = started_again(s, 1000)
+    apply(mut t, .Hide { group: g, on: false })
+    typed_pin(mut t, "0000")
+    assert t.pin_wait() == 0
+    typed_pin(mut t, "0000")
+    assert t.pin_wait() == 60
+    assert names(t).contains(t.say_with("tv.pin_wait", ["60"]))
+    typed_pin(mut t, "4071")
+    assert t.hidden.has(g)
+    let u = started_again(t, 59000)
+    apply(mut u, .Hide { group: g, on: false })
+    typed_pin(mut u, "4071")
+    assert u.hidden.has(g) && u.pin_wait() == 1
+    u.now += 1000
+    typed_pin(mut u, "4071")
+    assert !u.hidden.has(g) && u.house.pin.wrong == 0
+    // A clock that was set back does not lock for longer than the minute.
+    let v = started_again(t, 0)
+    v.linked(text_event(LINK_WAKE, 0, "${DAY0 - 86400000} 180"))
+    assert v.pin_wait() == 60
+    v.now += 60000
+    assert v.pin_wait() == 0
+}
+
+test "changing_and_removing_ask_for_the_pin" {
+    let s = locked("4071")
+    apply(mut s, .Settings)
+    let old = s.house.pin.hash.clone()
+    apply(mut s, .PinSet)
+    typed_pin(mut s, "1111")
+    assert s.house.pin.hash == old && s.house.pin.wrong == 1
+    typed_pin(mut s, "4071")
+    typed_pin(mut s, "5555")
+    typed_pin(mut s, "5555")
+    assert s.house.pin.hash != old && s.house.pin.fits("5555") && s.nav.page() == .Settings
+    apply(mut s, .PinRemove)
+    typed_pin(mut s, "4071")
+    assert s.house.pin.is_set()
+    apply(mut s, .Rub)
+    typed_pin(mut s, "5555")
+    assert !s.house.pin.is_set() && s.nav.page() == .Settings
+    let t = started_again(s, 0)
+    apply(mut t, .Hide { group: spor(t), on: false })
+    assert !t.hidden.has(spor(t))
+}
+
+test "the_last_digit_can_be_taken_back" {
+    let s = locked("4071")
+    apply(mut s, .Hide { group: spor(s), on: false })
+    typed_pin(mut s, "409")
+    apply(mut s, .Rub)
+    typed_pin(mut s, "71")
+    assert !s.hidden.has(spor(s))
+    apply(mut s, .Rub) // nobody asks any more
+    apply(mut s, .Digit { n: 1 })
+}
+
+test "the_pin_is_not_the_house's" {
+    let s = locked("4071")
+    let _ = s.house.take_shared("{\"fav\":[],\"recent\":[],\"hidden\":[{\"kind\":0,\"name\":\"TR SPOR\",\"on\":true}]}")
+    assert s.house.pin.is_set()
+    s.house.offer_all()
+    for c in s.house.changes { assert !c.key.contains(s.house.pin.hash) }
+}
+
+test "the_group_is_found_again_in_a_new_list" {
+    let s = locked("4071")
+    apply(mut s, .Hide { group: spor(s), on: false })
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 group-title=\"NEU\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 group-title=\"TR SPOR\",B\nhttp://h/live/u/p/2.ts\n"), 9)
+    typed_pin(mut s, "4071")
+    assert spor(s) == 1 && !s.hidden.has(1) && !s.hidden.has(0)
+}
+
+test "the_digits_fit_every_screen" {
+    for size in [(320.0f32, 568.0f32), (390.0, 844.0), (844.0, 390.0), (667.0, 375.0), (1180.0, 760.0), (380.0, 420.0)] {
+        let s = locked("4071")
+        s.resize(size.0, size.1)
+        apply(mut s, .Hide { group: spor(s), on: false })
+        let k = s.pin_keys()
+        assert k.h >= 44.0 && k.w >= 44.0
+        assert k.tall() <= s.frame().main.h - s.under()
+        let on = names(s)
+        for n in 0..10u64 { assert on.contains("\n$n, button") }
+    }
+}

@@ -1,0 +1,60 @@
+namespace phoneapp
+
+// A timer that ends what plays: 30, 60 or 90 minutes. It goes by the clock on the wall, because the app's own stands still while it sleeps.
+
+const MINUTE_MS: u64 = 60000
+/// So long nothing may play before the timer is forgotten; a change of the device takes a moment.
+const NAP_IDLE_MS: u64 = 60000
+/// A box that is out of reach is stopped when it is back, but not hours later, when somebody else may be watching.
+const NAP_LATE_MS: u64 = 600000
+
+/// Whether this device can keep the promise. What it plays itself and what it feeds to a TV keeps it awake or closes with it.
+/// The Mi Box plays alone: only an Android phone stays awake for it; an iPhone sleeps and a Mac may.
+fn State.nap_here(s: State) -> bool { !s.on_box() || (s.keys_here && !s.mac) }
+
+fn State.nap_on(s: State) -> bool { s.nap_at > 0 }
+
+/// The minutes left, begun ones whole; 0 without a timer.
+fn State.nap_left(s: State) -> u64 { if s.nap_at <= s.day_ms() { 0 } else { (s.nap_at - s.day_ms() + MINUTE_MS - 1) / MINUTE_MS } }
+
+/// Off, 30, 60, 90 and off again.
+fn State.nap_step(mut s: State) {
+    if !s.nap_here() { return }
+    s.nap_min = if s.nap_on() { if s.nap_min >= 90 { 0 } else { s.nap_min + 30 } } else { 30 }
+    s.nap_seen = s.day_ms()
+    s.nap_at = if s.nap_min == 0 { 0 } else { s.day_ms() + s.nap_min * MINUTE_MS }
+    if s.nap_min == 0 { s.toast("timer_off") } else { s.toast_text(s.say_with("timer_set", ["${s.nap_min}"])) }
+}
+
+/// Something plays, or is about to.
+priv fn State.nap_needed(s: State) -> bool {
+    let x = s.link.state
+    x.phase != .Idle || x.countdown > 0 || s.own.then.is_some() || s.want.is_some() || s.own.bring.is_some() || (s.on_box() && s.link.phase != .Up)
+}
+
+fn State.nap_tick(mut s: State) {
+    if !s.nap_on() { return }
+    let now = s.day_ms()
+    if !s.nap_here() {
+        s.nap_at = 0
+        s.toast("timer_lost")
+        return
+    }
+    if s.nap_needed() { s.nap_seen = now }
+    else if now >= s.nap_seen + NAP_IDLE_MS {
+        s.nap_at = 0
+        return
+    }
+    if now < s.nap_at { return }
+    if s.on_box() && s.link.phase != .Up && now < s.nap_at + NAP_LATE_MS { return }
+    let late = s.on_box() && now >= s.nap_at + NAP_LATE_MS
+    s.nap_at = 0
+    if late { return }
+    s.want = .None
+    if s.on_box() { s.tell("stop", "") }
+    else {
+        s.own_stop()
+        s.nav.over.retain { p => p != .Watch }
+    }
+    s.toast("timer_done")
+}

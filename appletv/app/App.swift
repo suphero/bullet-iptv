@@ -1,43 +1,59 @@
+import TVUIKit
 import UIKit
 
 /// Everything there is, joined together. On the main thread.
 final class Home {
     static let one = Home()
-    let house = House(Defaults(), now: clock), book = Book(), player = Mpv(), list: ListFile, session: Session
-    private(set) var renewal: Renewal!, guide: Renewal!
-    let guideFile: GuideFile
+    let house = House(Defaults(), now: clock), book = Book(), player = Mpv(), session: Session
+    private(set) var lists: Lists!
+    // Those of the list in use.
+    var list: ListFile { lists.now.list }; var renewal: Renewal! { lists.now.renewal }; var guide: Renewal! { lists.now.guide }; var guideFile: GuideFile { lists.now.guideFile }
     /// The addresses that the list names itself; entered ones are not used then.
-    private(set) var ofList = ""
-    private let fetch: Fetch
+    var ofList: String { lists.now.own.mine }
+    /// Showing hidden groups again, and the PIN itself.
+    private(set) lazy var gate = Gate(Lock(Defaults(), now: clock), say: { Said.say($0) }) { [unowned self] in askPin($0, $1, $2, $3) }
     private(set) var size = UserDefaults.standard.object(forKey: "size") as? Int ?? 1
     /// Pages that show the list or what is remembered.
     var pages: [Weak] = []
     final class Weak { weak var page: Page?; init(_ p: Page) { page = p } }
 
     private init() {
-        list = ListFile(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("list"), Defaults())
-        guideFile = GuideFile(FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("guide"))
         session = Session(player, house, later: after)
-        var arrived: (ListFile.Outcome) -> Void = { _ in }
-        fetch = Fetch(list.fetched { arrived($0) })
-        renewal = Renewal(Defaults(), vault: Vault(), now: clock, playing: { [unowned self] in session.status.item != nil }, missing: { [unowned self] in list.current == nil }, wait: { [unowned self] in guide.busy }, fetch: fetch.start)
-        let guides = GuideFetch(guideFile)
-        guide = Renewal(Defaults(), vault: Vault(), name: "guide-", now: clock, playing: { [unowned self] in session.status.item != nil },
-            missing: { [unowned self] in guideFile.current == nil && guide.last > 0 && guide.why.isEmpty }, // tvOS throws files away
-            good: GuideFile.good, own: { [unowned self] in ofList }, wait: { [unowned self] in renewal.busy }, insist: false) { [unowned self] a, done in
-                guides.start(a) { [unowned self] why in if why == nil { showGuide() }; done(why); renewal.beat() } }
-        arrived = { [unowned self] o in if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } }
+        lists = Lists(Defaults(), playing: { [unowned self] in session.status.item != nil }, free: { (try? Self.caches.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init) ?? .max },
+            wipe: Self.wipe, later: { _ = after($0, $1) }) { [unowned self] in shelf($0) }
+        lists.onChange = { [unowned self] in tell(false, settingsOnly: true) }
+        lists.onUse = { [unowned self] in book.other(); showGuide(); read() }
         player.news = session.heard
         house.onChange = { [unowned self] in stir() }
         book.onNews = { [unowned self] in house.arrivedNow($0) }
         book.onChange = { [unowned self] in tell($0) }
-        book.onGuides = { [unowned self] in ofList = GuideFile.own($0); guide.beat() }
-        renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in guide.beat() } }
+        book.onGuides = { [unowned self] in UserDefaults.standard.set($1, forKey: "past" + Lists.tail(lists.use)); let o = lists.now.own; o.addresses = GuideFile.own($0); o.unread = false; guide.beat() } // the past also counts before the list is read again
+    }
+    private static var caches: URL { FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0] }
+    private static func wipe(_ id: Int) {
+        for d in ["list", "guide"] { try? FileManager.default.removeItem(at: caches.appendingPathComponent(d + Lists.tail(id))) }
+        for k in ["list", "renewal", "guide-renewal", "past"] { UserDefaults.standard.removeObject(forKey: k + Lists.tail(id)) }
+        for k in ["address", "own-guide"] { Vault().write(k + Lists.tail(id), "") }
+    }
+    private func shelf(_ id: Int) -> Lists.Shelf {
+        let kept = Named(Defaults(), id), list = ListFile(Self.caches.appendingPathComponent("list" + Lists.tail(id)), kept), file = GuideFile(Self.caches.appendingPathComponent("guide" + Lists.tail(id))), own = Lists.Own(Named(Vault(), id))
+        let playing = { [unowned self] in session.status.item != nil }, used = { [unowned self] in lists.use == id }
+        let fetch = Fetch(list.fetched { [unowned self] o in if !used() { return }; if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } })
+        let renewal = Renewal(kept, vault: Named(Vault(), id), now: clock, playing: playing, missing: { list.current == nil }, wait: { [unowned self] in lists.busyBeside(id, guide: false) }) { [unowned self] a, done in
+            fetch.start(a) { [unowned self] why in done(why); lists.landed(id, why) } }
+        let guides = GuideFetch(file, past: { UserDefaults.standard.bool(forKey: "past" + Lists.tail(id)) ? Hours.day : 0 })
+        func get(_ a: String, _ look: Bool, _ done: @escaping (String?) -> Void) -> () -> Void { guides.start(a, look: look) { [unowned self] why in if why == nil, used() { showGuide() }; done(why); lists.beat() } }
+        let guide = Renewal(kept, vault: Vault(), name: "guide-", now: clock, playing: playing,
+            missing: { [unowned self] in lists.all[id].map { file.current == nil && $0.guide.last > 0 && $0.guide.why.isEmpty } ?? false }, // tvOS throws files away
+            good: GuideFile.good, own: { own.mine }, wait: { [unowned self] in own.unread && own.given.isEmpty || lists.busyBeside(id, guide: true) }, look: { get($0, true, $1) }, fetch: { get($0, false, $1) })
+        renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in lists.beat() } }
+        renewal.onMove = { own.give("") }
         guide.onChange = { [unowned self] in tell(false, settingsOnly: true) }
+        return Lists.Shelf(list, renewal, file, guide, own)
     }
     func start() { showGuide(); read(); beat(); Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [self] _ in beat() } }
     /// The list goes first when both are due.
-    func beat() { renewal.beat(); guide.beat() }
+    func beat() { lists.beat() }
     private func showGuide() { if let f = guideFile.current { book.guide(f) } }
     func read() { book.read(list.current, house: house.json) }
 
@@ -54,7 +70,7 @@ final class Home {
             let all = c.ask(.plays, rec), keys = c.text(.playKeys, rec).split(separator: "\n", omittingEmptySubsequences: false).map(String.init); var names: [UInt32: String] = [:]
             var items: [Item] = [], at = 0
             for n in 1..<max(1, all.count) {
-                guard n - 1 < keys.count, let x = c.card(all[n]), let u = c.address(x.url) else { continue }
+                guard n - 1 < keys.count, let x = c.card(all[n]), let u = c.stream(x) else { continue }
                 if n - 1 == Int(all[0]) { at = items.count }
                 let g = names[x.group] ?? c.text(.group, x.group); names[x.group] = g
                 items.append(Item(key: keys[n - 1], title: x.title, sub: x.under(g), url: u, live: x.kind == .live))
@@ -62,14 +78,33 @@ final class Home {
             return (items, at)
         }) { [self] items, at in if !items.isEmpty { Watching.show(over: top); session.watch(items, at, from: from) } }
     }
+    /// A programme of a channel that is over.
+    func again(_ rec: UInt32, _ s: Slot) {
+        let now: Int64 = clock() / 1000, east = TimeZone.current.secondsFromGMT() / 60
+        book.ask({ $0.again(rec, s, now: now, east: east) }) { [self] i in if let i { Watching.show(over: top); session.watch([i], 0, from: nil) } else { say(Said.say("past_is_gone")) } }
+    }
     func mine(_ rec: UInt32, _ on: Bool) { book.ask({ c in on ? [c.text(.listKey, rec)] : c.text(.keptKeys, rec).split(separator: "\n").map(String.init) }) { [self] in house.mine($0, on) } }
     func off(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.off($0) } }
     func unseen(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.unseen($0) } }
     func resize(_ s: Int) { size = s; UserDefaults.standard.set(s, forKey: "size"); player.size(s) }
 
     var top: UIViewController { var v = (UIApplication.shared.connectedScenes.first as? UIWindowScene)?.keyWindow?.rootViewController ?? UIViewController(); while let p = v.presentedViewController { v = p }; return v }
-    func askAddress() { ask("list_address", "atv.type_help") { [self] in renewal.set($0, every: renewal.every) } }
+    /// `added`: it is for another list, not for the one in use, and that one is on its way.
+    func askAddress(added: (() -> Void)? = nil) { ask("list_address", "atv.type_help") { [self] in give($0, added) } }
+    private func give(_ a: String, _ added: (() -> Void)?, guide: String = "") -> Bool { guard let added else { return renewal.set(a, every: renewal.every) }; let ok = lists.add(a, guide: guide); if ok { added() }; return ok }
     func askGuide() { ask("guide_address", "guide_help") { [self] in GuideFile.addresses($0).map { guide.set($0, every: 24) } ?? false } }
+    func askAccount(added: (() -> Void)? = nil) {
+        let a = UIAlertController(title: Said.say("sign_in"), message: Said.say("sign_in_long"), preferredStyle: .alert)
+        let kinds: [(String, UITextContentType)] = [("server", .URL), ("user_name", .username), ("password", .password)]
+        for (name, kind) in kinds { a.addTextField { f in f.placeholder = Said.say(name); f.textContentType = kind; f.keyboardType = kind == .URL ? .URL : .default; f.isSecureTextEntry = kind == .password; f.autocorrectionType = .no; f.autocapitalizationType = .none } }
+        a.addAction(UIAlertAction(title: Said.say("save"), style: .default) { [self, unowned a] _ in
+            guard let (list, epg) = Core.account((a.textFields ?? []).map { $0.text ?? "" }) else { say(Said.say("check_the_account")); return }
+            guard give(list, added, guide: epg), added == nil else { return }
+            if lists.use != 1 { lists.now.own.give(epg); lists.beat(); tell(false, settingsOnly: true) } // the guide of a further list is its own
+            else if !guide.hasUrl { _ = GuideFile.addresses(epg).map { guide.set($0, every: 24) } }
+        })
+        a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); top.present(a, animated: true)
+    }
     private func ask(_ title: String, _ help: String, _ take: @escaping (String) -> Bool) {
         let a = UIAlertController(title: Said.say(title), message: Said.say(help), preferredStyle: .alert)
         func save(_ t: String) { if !t.isEmpty, !take(t) { say(Said.say("the_address_must_begin_with_http_or")) } }
@@ -80,6 +115,26 @@ final class Home {
         }
         a.addAction(UIAlertAction(title: Said.say("save"), style: .default) { [unowned a] _ in save(a.textFields?.first?.text ?? "") })
         a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); top.present(a, animated: true)
+    }
+    /// The digits of a PIN. What is asked next while they are there comes in the same place.
+    private weak var pin: TVDigitEntryViewController?; private var asks = 0, then: (() -> Void)?
+    /// A page that opens while the digits are still going away would lose the focus to the tabs.
+    func afterPin(_ act: @escaping () -> Void) { if pin?.presentingViewController != nil { then = act } else { act() } }
+    private func askPin(_ title: String, _ note: String, _ waits: @escaping () -> Int, _ take: @escaping (String) -> String?) {
+        let old = pin.flatMap { $0.presentingViewController == nil || $0.isBeingDismissed ? nil : $0 }, v = old ?? TVDigitEntryViewController(); asks += 1; let mine = asks
+        v.numberOfDigits = 4; v.isSecureDigitEntry = true; v.titleText = title
+        func tell(_ t: String) {
+            guard mine == asks else { return }
+            let w = waits(); v.promptText = w > 0 ? Said.say("tv.pin_wait", "\(w)") : t
+            if w > 0, v.presentingViewController != nil { _ = after(1000) { [weak v] in if v != nil { tell("") } } }
+        }
+        v.entryCompletionHandler = { [weak self, weak v] typed in
+            guard let self, let v else { return }
+            let no = take(typed); if mine != asks { return }
+            if let no { v.clearEntry(animated: true); tell(no) } else { v.presentingViewController?.dismiss(animated: true) { let t = self.then; self.then = nil; t?() } }
+        }
+        if old == nil { pin = v; then = nil; v.modalPresentationStyle = .fullScreen; top.present(v, animated: true) { tell(note) } } else { v.clearEntry(animated: true) }
+        tell(note)
     }
     func say(_ text: String) { let a = UIAlertController(title: text, message: nil, preferredStyle: .alert); a.addAction(UIAlertAction(title: Said.say("close"), style: .cancel)); top.present(a, animated: true) }
     /// A list that became much shorter may have been cut; a person decides.
@@ -114,7 +169,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let w = UIWindow(windowScene: s); w.overrideUserInterfaceStyle = .dark; w.tintColor = Look.amber; w.backgroundColor = Look.ground; window = w
         w.rootViewController = Tabs(); w.makeKeyAndVisible(); Home.one.start()
     }
-    func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left() }
+    func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left(); Home.one.gate.close() }
     func sceneWillEnterForeground(_ s: UIScene) { Home.one.beat() }
 }
 

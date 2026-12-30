@@ -23,19 +23,45 @@ static unsigned long long memory(void) {
 
 static __weak BloodViewController *the_screen;
 
-void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
+/// `name`: what is there now when it is a name; nil for an address.
+static void enter(NSString *title, NSString *help, NSString *name, void (^done)(NSString *)) {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:words(title)
-        message:words(help) preferredStyle:UIAlertControllerStyleAlert];
+        message:help ? words(help) : nil preferredStyle:UIAlertControllerStyleAlert];
     [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.clearButtonMode = UITextFieldViewModeWhileEditing;
+        if (name) { f.text = name; f.autocapitalizationType = UITextAutocapitalizationTypeSentences; return; }
         f.placeholder = @"http://…";
         f.keyboardType = UIKeyboardTypeURL;
         f.autocorrectionType = UITextAutocorrectionTypeNo;
         f.autocapitalizationType = UITextAutocapitalizationTypeNone;
-        f.clearButtonMode = UITextFieldViewModeWhileEditing;
     }];
     [a addAction:[UIAlertAction actionWithTitle:words(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
     __weak UIAlertController *w = a;
     UIAlertAction *keep = [UIAlertAction actionWithTitle:words(@"save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) { (void)x; done(w.textFields.firstObject.text ?: @""); }];
+    [a addAction:keep];
+    a.preferredAction = keep;
+    if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];
+}
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) { enter(title, help, nil, done); }
+void shell_enter_name(NSString *title, NSString *now, void (^done)(NSString *)) { enter(title, nil, now, done); }
+
+void shell_enter_account(void (^done)(NSString *)) {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:words(@"sign_in") message:words(@"sign_in_long") preferredStyle:UIAlertControllerStyleAlert];
+    NSArray<NSString *> *names = @[@"server", @"user_name", @"password"];
+    for (NSUInteger i = 0; i < names.count; i++) [a addTextFieldWithConfigurationHandler:^(UITextField *f) {
+        f.placeholder = words(names[i]);
+        f.keyboardType = i ? UIKeyboardTypeDefault : UIKeyboardTypeURL;
+        f.textContentType = i == 0 ? UITextContentTypeURL : i == 1 ? UITextContentTypeUsername : UITextContentTypePassword;
+        f.secureTextEntry = i == 2;
+        f.autocorrectionType = UITextAutocorrectionTypeNo;
+        f.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [a addAction:[UIAlertAction actionWithTitle:words(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    __weak UIAlertController *w = a;
+    UIAlertAction *keep = [UIAlertAction actionWithTitle:words(@"save") style:UIAlertActionStyleDefault handler:^(UIAlertAction *x) {
+        (void)x;
+        done([[w.textFields valueForKey:@"text"] componentsJoinedByString:@"\n"]);
+    }];
     [a addAction:keep];
     a.preferredAction = keep;
     if (!the_screen.presentedViewController) [the_screen presentViewController:a animated:YES completion:nil];

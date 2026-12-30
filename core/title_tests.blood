@@ -33,3 +33,32 @@ test "episode_nought_is_a_number" {
     assert split("Örnek TR S01 E00").number == .Some(0)
     assert split("Örnek TR S01 Pilot").number.is_none()
 }
+
+test "split_other_forms" {
+    assert cut_line("Örnek 1x02") == "Örnek|0|1|2|"
+    assert cut_line("Örnek (2020) 1x02 Pilot") == "Örnek|2020|1|2|Pilot"
+    assert cut_line("Örnek 1. Sezon 2. Bölüm") == "Örnek|0|1|2|"
+    assert cut_line("Örnek Sezon 3 Bölüm 12") == "Örnek|0|3|12|"
+    assert cut_line("Örnek Season 1 Episode 2") == "Örnek|0|1|2|"
+    assert cut_line("Örnek - 5. Bölüm") == "Örnek|0|1|5|"
+    assert cut_line("Örnek S01E02E03") == "Örnek|0|1|2|"
+    assert cut_line("Örnek S01E02-E03 Ad") == "Örnek|0|1|2|Ad"
+    assert cut_line("Örnek S01.E02") == "Örnek|0|1|2|"
+    assert cut_line("Örnek S1 Ep2") == "Örnek|0|1|2|"
+    assert cut_line("Örnek S1 Ep. 2 Ad") == "Örnek|0|1|2|Ad"
+}
+
+test "split_leaves_films_alone" {
+    for name in ["Ocean's11", "Ocean’s 11", "Film 1920x1080", "Film 2 x 3", "Film 4x4", "1x02", "Üçüncü Sezon", "Bir Sezon 2", "Season 1", "Yıldız 5. Bölüm: Dönüş", "Episode 5", "Film - 5. Bölüm Dönüş"] {
+        assert cut_line(name) == "$name|0|0|0|"
+    }
+}
+
+test "a_second_tag_of_the_same_season_has_the_number" {
+    assert cut_line("Örnek Dizi (2020) TR S01 Örnek Dizi S01E05") == "Örnek Dizi|2020|1|5|"
+    assert cut_line("Örnek Dizi S02 Örnek Dizi S02E11 Bir Ad") == "Örnek Dizi|0|2|11|Bir Ad"
+    assert cut_line("Örnek TR S01 ÖRNEK S01 E07") == "Örnek|0|1|7|"
+    // A name of its own between the two is not lost.
+    assert cut_line("Örnek TR S01 Pilot S01E01") == "Örnek|0|1|1|Pilot"
+    assert cut_line("Örnek TR S01 Örnek S10E00") == "Örnek|0|1|0|Örnek S10E00"
+}

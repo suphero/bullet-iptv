@@ -10,12 +10,16 @@ final class Book {
     private(set) var state = State.none
     /// The keys of what a new list brought.
     var onNews: ([String]) -> Void = { _ in }
-    /// The guide addresses that a list names itself, by line; they may hold the subscription.
-    var onGuides: (String) -> Void = { _ in }
+    /// The guide addresses that a list names itself, by line, which may hold the subscription, and whether channels of it can be watched after the hour.
+    var onGuides: (String, _ past: Bool) -> Void = { _, _ in }
     /// Another list is there, or what is remembered changed: ask again.
     var onChange: (_ newList: Bool) -> Void = { _ in }
     private var turn = 0
-    private var core: Core?, guide: URL? // only on the thread
+    /// Grows with `other`: what was read before is not heard any more.
+    private var era = 0
+    /// There is a programme guide to show.
+    private(set) var guided = false
+    private var core: Core?, guide: URL?, shown = false // only on the thread
     private var tiles: [UInt32: Tile] = [:], waiting: [UInt32: [(Tile) -> Void]] = [:]
 
     private var jobs: [() -> Void] = []; private let lock = NSCondition()
@@ -25,23 +29,32 @@ final class Book {
     }
     private func own(_ j: @escaping () -> Void) { lock.lock(); jobs.append(j); lock.signal(); lock.unlock() }
 
+    /// Another list comes into use; `read` follows. The old one goes first: that needs less memory, nothing counts as new, and its guide belongs to it.
+    func other() {
+        era += 1; turn += 1; tiles = [:]; waiting = [:]; guided = false; state = .reading
+        own { [self] in core = nil; guide = nil; shown = false }
+        onChange(true)
+    }
     /// nil when there is no list.
     func read(_ from: URL?, house: String) {
         if state != .ready { state = from == nil ? .none : .reading; onChange(true) }
+        let e0 = era
         own { [self] in
             let t0 = DispatchTime.now().uptimeNanoseconds
-            var ok = false, news = "", guides = ""
-            if let from { let c = core ?? Core(); core = c; ok = c.read(from, house: house); if ok { if let guide { _ = c.guide(guide) }; news = c.text(.news); guides = c.text(.guideUrls); note("list ready in \((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000) ms, \(c.ask(.count).first ?? 0) entries") } else { note("list broken") } }
+            var ok = false, news = "", guides = "", past = false
+            if let from { let c = core ?? Core(); core = c; ok = c.read(from, house: house); if ok { if let guide, c.guide(guide) { shown = true }; news = c.text(.news); guides = c.text(.guideUrls); past = c.keepsPast; note("list ready in \((DispatchTime.now().uptimeNanoseconds - t0) / 1_000_000) ms, \(c.ask(.count).first ?? 0) entries") } else { note("list broken") } }
+            let has = ok && shown
             DispatchQueue.main.async { [self] in
-                turn += 1; tiles = [:]; waiting = [:]; state = ok ? .ready : from == nil ? .none : .broken
+                if e0 != era { return }
+                guided = has; turn += 1; tiles = [:]; waiting = [:]; state = ok ? .ready : from == nil ? .none : .broken
                 if !news.isEmpty { onNews(news.split(separator: "\n").map(String.init)) }
-                if ok { onGuides(guides) }
+                if ok { onGuides(guides, past) }
                 onChange(true)
             }
         }
     }
     /// Another programme guide.
-    func guide(_ from: URL) { own { [self] in guide = from; if let c = core, !c.broken { _ = c.guide(from) }; DispatchQueue.main.async { [self] in if state == .ready { onChange(false) } } } }
+    func guide(_ from: URL) { let e0 = era; own { [self] in guide = from; if let c = core, !c.broken, c.guide(from) { shown = true }; let has = shown; DispatchQueue.main.async { [self] in if e0 == era, state == .ready { guided = has; onChange(false) } } } }
     /// What the channel with this key shows; nil when the guide does not know.
     func onAir(_ key: String, _ then: @escaping (OnAir?) -> Void) { ask({ $0.onAir(key, clock() / 1000) }, then) }
     func house(_ json: String) {

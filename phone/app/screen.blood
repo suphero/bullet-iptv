@@ -69,12 +69,16 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
                 .Remote => { remote_page(s, mut v) }
                 .Tracks { audio } => { tracks_page(s, mut v, audio) }
                 .Day { rec } => { guide_page(s, mut v, rec) }
+                .Hours { group } => { hours_page(s, mut v, group) }
+                .Pin => { pin_page(s, mut v) }
+                .NewList => { new_list_page(s, mut v) }
+                .ListOf { id } => { list_page(s, mut v, id) }
                 _ => { if alone { page_alone(s, mut v) } else { browse(s, mut v) } }
             }
         }
         if s.floats() {
             // These do not scroll, so their lower end stays above the glass.
-            if page == .Remote || page == .Device { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
+            if page == .Remote || page == .Device || page == .Pin { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
             return
         }
         if s.strip_shown() { tv_strip(s, mut v) }
@@ -98,6 +102,9 @@ fn title(p: Page, k: Tongue) -> str {
         .Remote => k.say("remote")
         .Tracks { audio } => if audio { k.say("sound") } else { k.say("subtitles") }
         .Day { .. } => k.say("rest_of_day")
+        .Hours { .. } => k.say("tv.guide")
+        .Pin => k.say("pin")
+        .NewList => k.say("tv.add_list")
         _ => ""
     }
 }
@@ -125,7 +132,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
     let e = s.edges
     let pad = ui.Insets { left: e.left + if f.tabs_below { SIDE } else { 12.0 }, top: e.top, right: e.right + 8.0, bottom: 0.0 }
     v.row("bar", ui.Box { h: .Fixed(BAR_H + e.top), align: .Center, gap: 4.0, pad }) { mut v =>
-        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. }
+        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
         if page == .Find && f.tabs_below {
             find_bar(s, mut v, field)
             return
@@ -135,7 +142,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
         }
         if f.tabs_below || over {
             let big = v.style(words(if over { 22.0 } else { 30.0 }, TITLE, ink()))
-            v.text_box("title", title(page, s.tongue), .Fill, .Hug, big)
+            v.text_box("title", if page is .Hours { .. } && s.hours_names() == 0.0 { s.say("guide_short") } else if page is .Day { rec } { s.day_title(rec) } else if page is .ListOf { id } { if s.choice(id) is .Some(c) { c.name.clone() } else { "" } } else { title(page, s.tongue) }, .Fill, .Hug, big)
             v.describe_heading()
             if page != .Device { tools(s, mut v) }
             return

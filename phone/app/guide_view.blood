@@ -48,34 +48,95 @@ fn State.open_day(mut s: State, rec: u32) {
         s.own.panel = .Some(true)
         s.own.day = .Some(rec)
     } else { s.nav.open(.Day { rec }) }
-    s.places.insert(TRACKS, 0.0)
+    s.places.insert(TRACKS, s.day_from(rec))
 }
 
-/// What a channel shows from now until midnight here: when it begins, and its title.
-fn State.day_lines(s: State, rec: u32) -> Vec<(u32, str)> {
-    let out: Vec<(u32, str)> = []
+/// How far down the day what is on now begins.
+fn State.day_from(s: State, rec: u32) -> f32 {
+    let all = s.day_lines(rec)
+    let l = ladder_of(all, s.day_w())
+    for i in 0..all.len() { if !all[i].over { return l.tops[i] } }
+    0.0
+}
+
+/// A programme on the day's page: when it begins, its title, what it is about if the guide says, whether it is over and can be watched again, and whether it began yesterday.
+struct DayLine { from: u32, title: str, about: str, over: bool, before: bool }
+
+/// What the words have beside the mark of what can be played again.
+priv fn DayLine.room(d: DayLine, w: f32) -> f32 { if d.over { w - 34.0 } else { w } }
+
+/// What a channel shows until midnight here, from now on or, when its past can be watched, from yesterday on.
+fn State.day_lines(s: State, rec: u32) -> Vec<DayLine> {
+    let out: Vec<DayLine> = []
     if s.wall == 0 || rec.to_u64() >= s.cat.count() { return out }
     let now = (s.day_ms() / 1000).to_i64()
     let here = now + s.east * 60
     let midnight = here - here % 86400 + 86400 - s.east * 60
-    for x in s.guide.rest(s.cat, rec, now.to_u64(), midnight.to_u64()) { out.push((x.from, s.guide.title(x))) }
+    for x in s.guide.rest(s.cat, rec, s.past_from(rec), midnight.to_u64()) { out.push(DayLine { from: x.from, title: s.guide.title(x), about: s.guide.about(x), over: x.to.to_i64() <= now, before: x.from.to_i64() < midnight - 86400 }) }
     out
 }
 
+const TIME_W: f32 = 48.0
+
+/// What the titles of a day have beside the times.
+fn State.day_w(s: State) -> f32 {
+    let w = if s.nav.page() == .Watch { if s.panel_beside() { s.panel_w() } else { s.view_w } } else { s.frame().main.w }
+    w - 2.0 * SIDE - TIME_W - 14.0
+}
+
+/// The page's name: with what is over it is more than the rest of the day.
+fn State.day_title(s: State, rec: u32) -> str { s.say(if s.wall > 0 && rec.to_u64() < s.cat.count() && s.cat.catchup_days(rec) > 0 { "two_days" } else { "rest_of_day" }) }
+
+/// How many lines a text takes, two at most.
+priv fn lines_in(say: str, w: f32, size: f32) -> f32 { if say.is_empty() { 0.0 } else if lines_of(say, w, size, 1) == say { 1.0 } else { 2.0 } }
+
+/// Only a row with something to tell is higher than the others.
+priv fn day_h(title: str, about: str, w: f32) -> f32 {
+    if about.is_empty() { TRACK_H } else { 2.0 * DAY_PAD + 21.0 * lines_in(title, w, 16.0) + 2.0 + 19.0 * lines_in(about, w, 14.0) }
+}
+
+const DAY_PAD: f32 = 12.0
+
+priv fn ladder_of(all: [DayLine], w: f32) -> Ladder {
+    let l = Ladder.new()
+    for i in 0..all.len() { l.add(day_h(all[i].title, all[i].about, all[i].room(w))) }
+    l
+}
+
+fn State.day_ladder(s: State, rec: u32) -> Ladder { ladder_of(s.day_lines(rec), s.day_w()) }
+
 fn guide_page(s: State, mut v: ui.View<Msg>, rec: u32) {
     let all = s.day_lines(rec)
-    let w = if s.nav.page() == .Watch { if s.panel_beside() { s.panel_w() } else { s.view_w } } else { s.frame().main.w }
+    let w = s.day_w()
     let now = s.day_ms() / 1000
-    let at = s.track_window(all.len())
+    let l = ladder_of(all, w)
+    let at = l.window(s.y_of(TRACKS), s.room(TRACKS))
     v.list("day", ui.Box { h: .Fill }, at) { mut v =>
         for i in at.first..at.end {
-            let on = all[i].0.to_u64() <= now
+            let over = all[i].over
+            let wide = all[i].room(w)
+            let on = !over && all[i].from.to_u64() <= now
+            let tells = !all[i].about.is_empty()
             let back = v.style(ui.Style { bg: if on { .Some(raised_more()) } else { .None }, clip_children: true })
-            v.row_ix(i, ui.Box { h: .Fixed(TRACK_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: back }) { mut v =>
+            v.row_ix(i, ui.Box { h: .Fixed(day_h(all[i].title, all[i].about, wide)), align: if tells { .Start } else { .Center }, gap: 14.0, pad: ui.Insets.xy(SIDE, if tells { DAY_PAD } else { 0.0 }), style: back }) { mut v =>
+                if over { v.on_click(.PlayPast { rec, from: all[i].from }) }
                 let time = v.style(words(15.0, SEMIBOLD, if on { amber() } else { muted() }))
                 let name = v.style(words(16.0, if on { SEMIBOLD } else { REGULAR }, ink()))
-                v.text_box("time", s.hour(all[i].0), .Fixed(48.0), .Hug, time)
-                v.text_box("title", lines_of(all[i].1, w - 2.0 * SIDE - 62.0, 16.0, 2), .Fill, .Hug, name)
+                v.col("when", ui.Box { w: .Fixed(TIME_W), h: .Hug }) { mut v =>
+                    v.text("time", s.hour(all[i].from), time)
+                    if all[i].before {
+                        let day = v.style(words(12.0, REGULAR, muted()))
+                        v.text("day", s.say("yesterday"), day)
+                    }
+                }
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text_box("title", lines_of(all[i].title, wide, 16.0, 2), .Fill, .Hug, name)
+                    if tells {
+                        let quiet = v.style(words(14.0, REGULAR, muted()))
+                        v.text_box("about", lines_of(all[i].about, wide, 14.0, 2), .Fill, .Hug, quiet)
+                    }
+                }
+                if over { icon(mut v, "again", .Again, 20.0, muted()) }
             }
         }
     }

@@ -40,6 +40,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     val lists = Lists(context, ::context) { text -> post(LIST, 0, text.toByteArray()) }
     private val cast = Cast(context, ::post)
     private var ticking = false
+    private var counting = false
 
     private inner class Line(val gen: Int, val host: String, val port: Int, val print: String) {
         val raw = Socket()
@@ -103,7 +104,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
         val kept = try { house.readFully() } catch (_: IOException) { ByteArray(0) }
         post(HOUSE, 0, "${clock()}\n".toByteArray() + kept)
         out.execute { post(OPEN, 0, vault.get() ?: ByteArray(0)) } // empty: there is no box
-        minute()
+        if (!counting) { counting = true; minute() } // every new screen comes through here
     }
     fun code(text: String) = post(CODE, 0, ((if ('\n' in text) "" else text) + "\n" + name()).toByteArray())
     /** The same for a code that a link brought: Blood asks the person first. */
@@ -149,6 +150,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, String(data))
                 context.startActivity(Intent.createChooser(send, Said.say("send_to_mac")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
+            LATER -> { ticks(); main.postDelayed({ post(TICK) }, gen.toLong()) }
             NOW -> String(data).let { t -> main.post { RemoteService.show(context, t) } }
         }
     }
@@ -190,6 +192,6 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     private companion object {
         const val TICK = 0; const val CONNECTED = 1; const val BYTES = 2; const val CLOSED = 3; const val FOUND = 4
         const val OPEN = 5; const val CODE = 6; const val SLEEP = 7; const val WAKE = 8; const val NO_CAMERA = 9; const val PRESS = 10; const val OWN = 11; const val ASK = 12; const val HOUSE = 13; const val LIST = 14; const val LISTS = 11; const val KEEP_HOUSE = 10
-        const val DIAL = 1; const val SEND = 2; const val HANG_UP = 3; const val BROWSE = 4; const val KEEP = 5; const val FORGET = 6; const val NOW = 7; const val SHARE = 17; const val SPEAK = 18; const val PLAYER = 8
+        const val DIAL = 1; const val SEND = 2; const val HANG_UP = 3; const val BROWSE = 4; const val KEEP = 5; const val FORGET = 6; const val NOW = 7; const val SHARE = 17; const val SPEAK = 18; const val PLAYER = 8; const val LATER = 20
     }
 }

@@ -8,7 +8,7 @@ final class Defaults: Kept {
     func write(_ name: String, _ text: String) { UserDefaults.standard.set(text, forKey: name) }
 }
 
-/// The keychain, for the address of the list.
+/// The keychain, for the addresses of the lists.
 final class Vault: Kept {
     private func item(_ name: String) -> [CFString: Any] { [kSecClass: kSecClassGenericPassword, kSecAttrService: "com.bulletiptv.app", kSecAttrAccount: name] }
     func read(_ name: String) -> String {

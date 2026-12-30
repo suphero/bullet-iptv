@@ -10,7 +10,7 @@ priv fn two_films(order: [u32]) -> liste.Catalog {
 priv fn film_on_tv() -> State {
     let s = paired()
     let _ = s.attach(two_films([1, 2, 3]), 2)
-    let key = std.json.encode<str>(key_text(s.cat.key(2)))
+    let key = std.json.encode<str>(liste.key_text(s.cat.key(2)))
     told(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"key\":$key,\"title\":\"Film 3\",\"pos\":1000,\"dur\":600000}")
     s
 }

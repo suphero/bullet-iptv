@@ -23,9 +23,14 @@ class RenewalTest {
         playing = true; r.set("http://h/a", 24); assertEquals(0, asked.size); assertEquals("playing", r.refresh())
         playing = false; r.beat(); assertEquals(1, asked.size)
     }
-    @Test fun playingStopsADownloadAndItIsDoneLater() {
-        r.set("http://h/a", 24); playing = true; r.beat(); assertEquals(1, stopped); finish("io"); playing = false; r.beat(); assertEquals(2, asked.size)
+    /** Channel after channel would fetch the list anew each time. */
+    @Test fun aDownloadThatPlayingStoppedWaitsTheUsualHour() {
+        r.set("http://h/a", 24); playing = true; r.beat(); assertEquals(1, stopped); finish("stopped"); playing = false; r.beat(); assertEquals(1, asked.size); assertEquals("", r.why)
+        t += hour - 1; r.beat(); assertEquals(1, asked.size); t += 1; r.beat(); assertEquals(2, asked.size)
     }
+    @Test fun aPersonNeedNotWaitForThatHour() { r.set("http://h/a", 0); playing = true; r.beat(); finish("stopped"); playing = false; assertNull(r.refresh()); assertEquals(2, asked.size) }
+    @Test fun askedForAgainWhileItRunsItIsStillOnce() { r.set("http://h/a", 24); assertNull(r.refresh()); finish(null); r.beat(); assertEquals(1, asked.size) }
+    @Test fun aNewAddressGivenWhilePlayingIsFetchedRightAfterwards() { r.set("http://h/a", 24); playing = true; r.beat(); finish("stopped"); r.set("http://h/b", 24); assertEquals(1, asked.size); playing = false; r.beat(); assertEquals("http://h/b", asked.last()); assertEquals(2, asked.size) }
     @Test fun aFailureIsToldAndTriedAgainAfterAnHour() {
         r.set("http://h/a", 24); finish("refused"); assertEquals("refused", r.why); assertEquals(0L, r.last)
         t += hour - 1; r.beat(); assertEquals(1, asked.size); t += 1; r.beat(); assertEquals(2, asked.size); finish(null); assertEquals("", r.why); assertEquals(t, r.last)

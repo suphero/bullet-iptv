@@ -23,15 +23,39 @@ pub enum Msg {
     TakeAllOff
     EditGroups { kind: liste.Kind }
     ListAddress
+    ListAccount
     ListEvery
     ListNow
     ListForget
     ListTake { yes: bool }
+    /// The page with the ways to add a list; New: by its address, an account or a file. Of: the page of one list.
+    ListAdd
+    ListNew { how: u32 }
+    ListOf { id: u32 }
+    ListUse { id: u32 }
+    ListName
+    ListDrop { id: u32 }
     GuideAddress
     GuideNow
     GuideForget
     /// The rest of a channel's day.
     DayOf { rec: u32 }
+    /// Sets the guide's times an hour later, or back.
+    GuideShift
+    /// Plays the programme that began then and is over.
+    PlayPast { rec: u32, from: u32 }
+    /// The guide by time for a group of channels; its hours earlier (-1), later (1) or from now on (0); what one programme is about.
+    Hours { group: u32 }
+    HoursBy { by: i64 }
+    About { rec: u32, from: u32 }
+    Unabout
+    /// Sets the PIN for hidden groups or another one; takes it away; a digit of it; takes the last digit back.
+    PinSet
+    PinRemove
+    Digit { n: u32 }
+    Rub
+    /// The timer that ends what plays goes on to its next length.
+    Nap
     /// Opens the page for choosing a group; Lands shows the lands in it, or its groups again.
     ChooseGroup
     /// What looks like the search field was touched: its page opens and the keyboard with it.
@@ -132,6 +156,12 @@ pub struct State {
     /// The programme guide, and how many minutes east of UTC this device's clock is.
     guide: liste.Guide
     east: i64 = 0
+    guide_there: bool = false
+    /// The guide by time: from when on, 0 from now on, and the programme whose text is shown, by its channel and its beginning.
+    hours_from: u32 = 0
+    /// They were moved back before now.
+    hours_past: bool = false
+    about: Option<(u32, u32)> = .None
     hidden: liste.Hidden
     /// Which list the addresses in `cat` belong to.
     version: u32 = 0
@@ -140,6 +170,13 @@ pub struct State {
     rows: Vec<Row> = []
     /// The chosen group of each kind, or NONE for the first one.
     chosen: Vec<u32>
+    /// The PIN that is being typed, and whether it was right since the page with the groups is open.
+    asking: Option<Asking> = .None
+    pin_open: bool = false
+    /// When the timer ends what plays, on the clock of the wall (0: never), its length in minutes, and when something last played.
+    nap_at: u64 = 0
+    nap_min: u64 = 0
+    nap_seen: u64 = 0
     /// How far each part is scrolled down, by its number.
     places: Map<u32, f32>
     /// The groups side by side on a narrow screen.
@@ -151,12 +188,12 @@ pub struct State {
     told_bars: str
     /// The first of two touches that forget the box.
     sure: bool
+    /// The address, "list" or "guide", that the next touch forgets if it is the same one again.
+    forgets: str
     /// The row that is being cleared up, of what was begun or of recent channels, and the first of two touches that empty it.
     editing: Option<RowOf>
     off_sure: bool
     /// Up to when each entry was taken off that row, and all of them.
-    off: Map<u32, u64>
-    off_all: u64
     /// When the box was lost while something played.
     lost_at: Option<u64>
     /// A code that a link or the camera app brought: nobody chose it here yet.
@@ -172,7 +209,7 @@ pub struct State {
     seasons: Strip
     alike: Row
     /// How far entries were watched.
-    seen: Map<u32, Seen>
+    begun: liste.Begun
     house: House
     /// The TV had a stream open when it was last heard of.
     tv_on: bool = false
@@ -183,6 +220,13 @@ pub struct State {
     wall: u64 = 0
     /// The vault has said whether there is a box.
     vault_read: bool = false
+    /// This phone's own file was read.
+    house_read: bool = false
+    /// Which of the shell's places is open, and whether another is about to be; see lists.blood.
+    place: Option<u32> = .None
+    turning: bool = false
+    /// Of the list on the screen: its place, and the box's number for it.
+    filled: Option<(u32, u32)> = .None
     /// The favourites and the last channels that this list has, and whether the home page has to follow.
     mine_: Vec<u32> = []
     recent_: Vec<u32> = []
@@ -213,8 +257,8 @@ pub fn State.new() -> State {
     let cat = liste.finish(liste.Builder.new())
     State {
         hidden: liste.Hidden.nothing(), cat: move cat, guide: liste.Guide.none(), nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
-        land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, off: Map.new(), off_all: 0, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
-        seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, seen: Map.new(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
+        land: "", land_list: false, glass: false, told_bars: "", sure: false, forgets: "", editing: .None, off_sure: false, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
+        seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, begun: liste.Begun.nothing(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
     }
 }
 
@@ -256,10 +300,11 @@ pub fn boxed_list(index: [u8], source_len: u64) -> u64 {
 pub fn State.attach(mut s: State, move cat: liste.Catalog, version: u32) -> Vec<ui.ImageId> {
     let kept = s.remember()
     let playing = s.remember_played()
-    s.note_arrivals(cat)
+    if s.place_filled() { s.house.list.arrived = if s.open_place() == BOX_PLACE { [] } else { s.house.list.arrived.clone() } } else { s.note_arrivals(cat) }
     s.cat = move cat
     s.version = version
     s.status = .Ready
+    s.place_known()
     s.wish_groups()
     s.news = .Nothing
     s.detailed = .None
@@ -283,7 +328,10 @@ pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.Windo
     if code == POSTER { poster(mut s, data, host) }
     else if code == LIST_READY && data.len() == 12 {
         for old in s.take_list(u64_at(data, 0), u32_at(data, 8)) { let _ = ui.WindowHost.release_image(host, old.raw.to_u64()) }
-    } else if code == LIST_MISSING { s.status = .Missing }
+    } else if code == LIST_MISSING {
+        s.status = .Missing
+        s.turning = false
+    }
     else if code == LIST_NEWS { s.hear(data) }
     else if code == LINK { s.linked(data) }
     else if code == GUIDE_READY { s.take_guide(data) }
@@ -448,6 +496,7 @@ pub const ALIKE: u32 = 1000002
 pub const FIND: u32 = 41
 pub const DEVICE: u32 = 42
 pub const TRACKS: u32 = 43
+pub const HOURS: u32 = 44
 
 pub fn kind_ix(k: liste.Kind) -> u64 { match k { .Live => 0, .Film => 1, .Episode => 2 } }
 fn kind_at(i: u64) -> liste.Kind { match i { 0 => .Live, 1 => .Film, _ => .Episode } }
@@ -465,7 +514,7 @@ fn State.put(mut s: State, part: u32, y: f32) {
 
 fn State.hold_all(mut s: State) {
     if s.status != .Ready { return }
-    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS] { s.put(p, s.y_of(p)) }
+    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS, HOURS] { s.put(p, s.y_of(p)) }
 }
 
 /// Height of everything in a part.
@@ -478,8 +527,9 @@ fn State.tall(s: State, part: u32) -> f32 {
         GRID => s.grid_h()
         EDIT => EDIT_HEAD_H + s.cat.groups(s.kind()).len().to_f32() * EDIT_H + SIDE
         FIND => s.find_ladder.tall() + SIDE
+        HOURS => if s.hours_group() is .Some(g) { s.cat.items(g).len().to_f32() * s.hours_row_h() + SIDE } else { 0.0 }
         DETAIL => s.detail_ladder().tall() + SIDE
-        TRACKS => s.track_lines().to_f32() * TRACK_H + SIDE
+        TRACKS => if s.day_open() is .Some(rec) { s.day_ladder(rec).tall() + SIDE } else { s.track_lines().to_f32() * TRACK_H + SIDE }
         _ => 0.0
     }
 }
@@ -490,6 +540,7 @@ fn State.room(s: State, part: u32) -> f32 {
     match part {
         HOME => if s.floats() { s.view_h } else if f.tabs_below { s.view_h - TABS_H - s.edges.bottom - s.strip_h() } else { f.main.h }
         CHOOSER => std.num.max<f32>(0.0, f.main.h - s.choose_head())
+        HOURS => std.num.max<f32>(0.0, f.main.h - HOURS_HEAD)
         GRID => if f.tabs_below { f.main.h - PILLS_H } else { f.main.h }
         // Alone on the screen it runs under the status bar.
         DETAIL => if s.beside().is_some() { f.main.h } else if s.floats() { s.view_h } else { s.view_h - s.strip_h() - if f.tabs_below { TABS_H + s.edges.bottom } else { 0.0 } }
@@ -520,6 +571,10 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Groups { .. } => (EDIT, .None)
         .Choose { .. } => (CHOOSER, .None)
         .Settings => (SETTINGS, .None)
+        .Pin => (DEVICE, .None)
+        .NewList => (DEVICE, .None)
+        .ListOf { .. } => (DEVICE, .None)
+        .Hours { .. } => (HOURS, .None)
         .Home => (HOME, s.row_at(y))
         .Find => (FIND, .None)
         .Device => (DEVICE, .None)
@@ -563,11 +618,20 @@ pub fn apply(mut s: State, msg: Msg) {
 /// After anything that may have changed the page, also a key: what is no longer seen ends.
 fn State.after_act(mut s: State) {
     s.own_left()
+    s.pin_left()
     s.refresh_rows()
     s.settle()
 }
 
+/// True at the second of two touches in a row on what cannot be brought back.
+fn State.twice(mut s: State, what: str) -> bool {
+    let again = s.forgets == what
+    s.forgets = if again { "" } else { what.clone() }
+    again
+}
+
 fn State.act(mut s: State, msg: Msg) {
+    if !(msg is .ListForget) && !(msg is .GuideForget) { s.forgets = "" }
     match msg {
         .Tab { page } => {
             // The tab that is open already goes back to its top.
@@ -577,6 +641,7 @@ fn State.act(mut s: State, msg: Msg) {
         }
         .Back => {
             if s.editing.is_some() && s.nav.page() == .Home { s.edit_row(.None) }
+            else if s.nav.page() is .Hours { .. } && s.about.is_some() { s.about = .None }
             // What is open beside the picture goes first, not the stream.
             else if s.nav.page() == .Watch && s.own.panel.is_some() { s.own.panel = .None }
             else { let _ = s.nav.back() }
@@ -644,7 +709,7 @@ fn State.act(mut s: State, msg: Msg) {
             s.link.trouble = .None
             s.wishes.push(ASK_SCAN)
         }
-        .ChooseList => { s.wishes.push(ASK_CHOOSE) }
+        .ChooseList => { s.choose_file() }
         .Privacy => { s.wishes.push(ASK_PRIVACY) }
         .Licences => { s.wishes.push(ASK_LICENCES) }
         .TakeList => {
@@ -661,11 +726,12 @@ fn State.act(mut s: State, msg: Msg) {
             if s.nav.page() is .Choose { .. } { let _ = s.nav.back() }
         }
         .Hide { group, on } => {
-            s.set_hidden(s.cat.group(group).kind, [group], on)
+            let kind = s.cat.group(group).kind
+            if on { s.set_hidden(kind, [group], true) } else { s.show_groups(kind, [group]) }
         }
         .HideAll { kind, on } => {
             let all = s.cat.groups(kind)
-            s.set_hidden(kind, all, on)
+            if on { s.set_hidden(kind, all, true) } else { s.show_groups(kind, all) }
         }
         .Mine { rec } => { s.turn_mine(rec) }
         .RowEdit { what } => { s.edit_row(if s.editing == .Some(what) { .None } else { .Some(what) }) }
@@ -673,14 +739,32 @@ fn State.act(mut s: State, msg: Msg) {
         .TakeAllOff => { if s.off_sure { s.take_all_off() } else { s.off_sure = true } }
         .EditGroups { kind } => { s.nav.open(.Groups { kind }) }
         .ListAddress => { s.list_act(msg) }
+        .ListAccount => { s.list_act(msg) }
         .ListEvery => { s.list_act(msg) }
         .ListNow => { s.list_act(msg) }
         .ListForget => { s.list_act(msg) }
         .ListTake { .. } => { s.list_act(msg) }
+        .ListAdd => { s.lists_act(msg) }
+        .ListNew { .. } => { s.lists_act(msg) }
+        .ListOf { .. } => { s.lists_act(msg) }
+        .ListUse { .. } => { s.lists_act(msg) }
+        .ListName => { s.lists_act(msg) }
+        .ListDrop { .. } => { s.lists_act(msg) }
         .GuideAddress => { s.guide_act(msg) }
         .GuideNow => { s.guide_act(msg) }
         .GuideForget => { s.guide_act(msg) }
         .DayOf { rec } => { s.open_day(rec) }
+        .GuideShift => { s.shift_guide() }
+        .PlayPast { rec, from } => { s.play_past(rec, from) }
+        .Hours { group } => { s.hours_open(group) }
+        .HoursBy { by } => { s.hours_by(by) }
+        .About { rec, from } => { s.about = .Some((rec, from)) }
+        .Unabout => { s.about = .None }
+        .PinSet => { s.ask_pin(.Set) }
+        .PinRemove => { if s.house.pin.is_set() { s.ask_pin(.Remove) } }
+        .Digit { n } => { s.digit(n) }
+        .Rub => { s.rub() }
+        .Nap => { s.nap_step() }
         .ChooseGroup => { s.choose_open(false) }
         .AskField => { apply(mut s, .Tab { page: .Find }) }
         .TakeOffer => {
@@ -696,7 +780,10 @@ fn State.act(mut s: State, msg: Msg) {
             s.nav.open(.Settings)
         }
         .Unpair => {
-            if s.sure { s.forget_box() }
+            if s.sure {
+                s.forget_box()
+                s.renew() // its own lists are there again
+            }
             s.sure = !s.sure
         }
         .Lands => {

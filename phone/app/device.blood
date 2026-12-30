@@ -105,10 +105,13 @@ fn State.linked(mut s: State, data: [u8]) {
         return
     }
     if kind == LINK_TICK {
+        s.pin_clock()
+        s.nap_tick()
         s.house_tick()
         s.happen(.Tick)
         s.speak_to_tv()
         if s.cast.phase != .Off { s.cast_on(.Tick) }
+        s.look_on()
         s.own_tick()
     } else if kind == LINK_CONNECTED { s.happen(.Connected { gen }) }
     else if kind == LINK_CLOSED { s.happen(.Closed { gen }) }
@@ -128,14 +131,18 @@ fn State.linked(mut s: State, data: [u8]) {
     else if kind == LINK_SLEEP {
         // A phone goes on feeding the TV; a Mac that sleeps cannot, and would keep the subscription's one stream.
         if s.mac && s.own.there { s.own_stop() }
+        s.pin_sleeps()
         s.house_write()
         s.own_sleep()
+        s.look_sleeps()
         s.slides_sleep()
         s.happen(.Sleep)
     }
     else if kind == LINK_WAKE {
         // The clock `now` comes from may have stood still meanwhile.
         s.tell_time(body)
+        s.pin_clock()
+        s.nap_tick()
         s.happen(.Wake)
         s.slides_wake()
         s.look_quietly()
@@ -171,6 +178,7 @@ fn order_wire(o: Order) -> (u32, u32, Vec<u8>) {
         .CastHangUp { gen } => (14, gen, [])
         .Serve { turn, body } => (15, turn, std.bytes.of_str(body))
         .CastFind => (16, 0, [])
+        .Later { ms } => (20, ms, [])
         .Share { body } => (17, 0, std.bytes.of_str(body))
         .Slide { n, body } => (19, n, std.bytes.of_str(body))
         .Speak { code } => (18, 0, std.bytes.of_str(code))
@@ -183,7 +191,7 @@ pub fn State.flush(mut s: State) needs { Shell } {
     for t in std.mem.take(mut s.times) { Shell.note(std.bytes.of_str(t)) }
     s.send_want()
     if s.own_opening() is .Some(w) {
-        let url = s.address(w.rec)
+        let url = s.own_address(w, s.address(w.rec))
         let body = s.own_open(w, url)
         if !body.is_empty() { Shell.link(8, s.own.turn, std.bytes.of_str(body)) }
     }

@@ -1,38 +1,6 @@
 /// The page of a film or a series.
 namespace phoneapp
 
-/// How far an entry was watched, in seconds. `at` tells which was watched last.
-@derive(Copy, Eq)
-pub struct Seen { pub pos: u32, pub dur: u32, pub at: u64, pub done: bool }
-
-/// The episode to go on with: the last one watched if it was left in the middle, else the one after it.
-/// The first one when nothing was watched yet, or everything.
-pub fn next_up(c: liste.Catalog, show: u32, h: liste.Hidden, seen: Map<u32, Seen>) -> Option<u32> {
-    let first: Option<u32> = .None
-    let last: Option<u32> = .None
-    let half: Option<u32> = .None
-    let last_at: u64 = 0
-    let half_at: u64 = 0
-    for season in c.seasons(show, h) {
-        for e in c.episodes(show, season, h) {
-            if first.is_none() { first = .Some(e) }
-            let .Some(w) = seen.lookup(e) else { continue }
-            if !w.done && w.at >= half_at {
-                half = .Some(e)
-                half_at = w.at
-            }
-            if w.at >= last_at {
-                last = .Some(e)
-                last_at = w.at
-            }
-        }
-    }
-    if half.is_some() { return half }
-    let .Some(e) = last else { return first }
-    let after = c.after(e, h)
-    if after.is_some() { after } else { first }
-}
-
 /// "4. Kar altında" from an episode's whole name.
 pub fn episode_name(name: str, k: Tongue) -> str {
     let t = liste.split(name)
@@ -53,7 +21,7 @@ pub fn State.beside(s: State) -> Option<Page> {
     if columns(s.view_w) < 3 || s.status != .Ready || !(s.nav.tab == .Films || s.nav.tab == .Shows) { return .None }
     let p = s.nav.page()
     if is_detail(p) { return .Some(p) }
-    if p is .Groups { .. } || p == .Device || p == .Remote || p is .Tracks { .. } { return .None }
+    if p is .Groups { .. } || p == .Device || p == .Remote || p == .Pin || p == .NewList || p is .ListOf { .. } || p is .Tracks { .. } { return .None }
     let items = s.items()
     if items.is_empty() { return .None }
     .Some(if s.nav.tab == .Shows { Page.Show { show: items[0] } } else { Page.Film { rec: items[0] } })
@@ -74,7 +42,7 @@ fn State.settle(mut s: State) {
     s.alike.strip.x = 0.0
     if now is .Some(.Show { show }) {
         let seasons = s.cat.seasons(show, s.hidden)
-        s.season = if next_up(s.cat, show, s.hidden, s.seen) is .Some(e) { s.season_of(show, e) } else { 0 }
+        s.season = if liste.next_up(s.cat, show, s.hidden, s.begun.seen) is .Some(e) { s.season_of(show, e) } else { 0 }
         s.seasons = Strip { x: 0.0, item: 108.0, gap: 8.0, pad: SIDE, count: seasons.len().to_u32() }
     } else if now is .Some(.Film { rec }) {
         let group = s.cat.items(s.cat.rec(rec).group)
@@ -160,7 +128,7 @@ priv fn detail_head(s: State, mut v: ui.View<Msg>, page: Page, w: f32) {
         .Film { rec } => (rec, s.cat.name(rec).to_owned(), s.about(rec))
         _ => (liste.NONE, "", "")
     }
-    let next: Option<u32> = if page is .Show { show } { next_up(s.cat, show, s.hidden, s.seen) } else { .Some(rec) }
+    let next: Option<u32> = if page is .Show { show } { liste.next_up(s.cat, show, s.hidden, s.begun.seen) } else { .Some(rec) }
     v.stack_ix(0, ui.Box { h: .Fixed(h), style: clip }) { mut v =>
         ground_picture(s, mut v, rec, w, h, if s.beside().is_some() { raised() } else { ground() })
         let pad = ui.Insets { left: SIDE, top: h - 436.0, right: SIDE, bottom: 0.0 }
@@ -212,7 +180,7 @@ priv fn episode(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32) {
     let press = v.style(ui.Style { pressed_bg: .Some(raised_more()) })
     v.row_ix(ix, ui.Box { h: .Fixed(EPISODE_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
         v.on_click(.Play { rec })
-        let seen = s.seen.lookup(rec)
+        let seen = s.begun.seen.lookup(rec)
         v.stack("still", ui.Box { w: .Fixed(124.0), h: .Fixed(70.0) }) { mut v =>
             picture(s, mut v, rec, .Wide, 124.0, 70.0, "")
             if seen is .Some(w) { if !w.done && w.dur > 0 { v.col("at", ui.Box { h: .Fixed(70.0), justify: .End, pad: ui.Insets.xy(7.0, 6.0) }) { mut v => progress(mut v, 110.0, w.pos.to_f32() / w.dur.to_f32()) } } }

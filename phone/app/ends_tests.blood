@@ -82,3 +82,12 @@ test "a_page_tells_how_far_it_was_pulled_past_its_end" {
     s.scroll(-50.0)
     assert s.take_past() == 0.0
 }
+
+test "the_settings_show_the_size_the_tv_has" {
+    let s = watching(FILM)
+    s.house.size = 0
+    s.link.state.size = 2
+    let shown = false
+    for l in s.setting_lines() { if l.name == s.say("subtitle_size") { shown = l.about == s.say("large") } }
+    assert shown
+}

@@ -48,18 +48,44 @@ void app_ask(uint32_t what) {
     });
 }
 
-void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) {
+/// `name`: what is there now when it is a name; nil for an address.
+static void enter(NSString *title, NSString *help, NSString *name, void (^done)(NSString *)) {
     NSAlert *a = [NSAlert new];
     a.messageText = words(title);
-    a.informativeText = words(help);
+    a.informativeText = help ? words(help) : @"";
     [a addButtonWithTitle:words(@"save")];
     [a addButtonWithTitle:words(@"cancel")];
     NSTextField *f = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 340, 24)];
-    f.placeholderString = @"http://…";
+    if (name) f.stringValue = name; else f.placeholderString = @"http://…";
     f.usesSingleLineMode = YES;
     a.accessoryView = f;
     a.window.initialFirstResponder = f;
     [a beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) { if (r == NSAlertFirstButtonReturn) done(f.stringValue); }];
+}
+void shell_enter_address(NSString *title, NSString *help, void (^done)(NSString *)) { enter(title, help, nil, done); }
+void shell_enter_name(NSString *title, NSString *now, void (^done)(NSString *)) { enter(title, nil, now, done); }
+void shell_enter_account(void (^done)(NSString *)) {
+    NSAlert *a = [NSAlert new];
+    a.messageText = words(@"sign_in");
+    a.informativeText = words(@"sign_in_long");
+    [a addButtonWithTitle:words(@"save")];
+    [a addButtonWithTitle:words(@"cancel")];
+    NSView *all = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 340, 88)];
+    NSArray<NSString *> *names = @[@"server", @"user_name", @"password"];
+    NSMutableArray<NSTextField *> *fields = [NSMutableArray new];
+    for (NSUInteger i = 0; i < names.count; i++) {
+        NSTextField *f = [[(i == 2 ? NSSecureTextField.class : NSTextField.class) alloc] initWithFrame:NSMakeRect(0, 64 - 32.0 * i, 340, 24)];
+        f.placeholderString = words(names[i]);
+        f.usesSingleLineMode = YES;
+        [all addSubview:f];
+        if (i) fields.lastObject.nextKeyView = f;
+        [fields addObject:f];
+    }
+    a.accessoryView = all;
+    a.window.initialFirstResponder = fields.firstObject;
+    [a beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) {
+        if (r == NSAlertFirstButtonReturn) done([[fields valueForKey:@"stringValue"] componentsJoinedByString:@"\n"]);
+    }];
 }
 // The Mac has neither the phone's glass bars nor its lock screen.
 void bars_show(NSData *json) { (void)json; }

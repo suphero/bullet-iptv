@@ -10,6 +10,15 @@ NSString *keeper_support(void);
 NSString *keeper_vault(NSString *what);
 /// Opens the list in use, takes in one that was put beside it, and hands it to the screen. In the background; both blocks come on the main thread.
 void keeper_open(void (^tell)(int code, NSData *data), void (^done)(void));
+/// Every list of this device has a place with a number: a folder, an address and a guide. The one that is open now.
+uint32_t keeper_place(void);
+/// The name of something in this place; the first place has the names from before there were several.
+NSString *keeper_named(NSString *name, uint32_t place);
+/// Opens the list of another place: why not, or "". Waits; nothing is fetched.
+NSString *keeper_use(uint32_t place);
+void keeper_drop(uint32_t place);
+/// Where the next file goes that a person gives.
+void keeper_put_next(uint32_t place);
 /// Judges a file and uses it when it is good; the file is removed.
 void keeper_take(NSString *file);
 /// What the person said about a list that was asked about.

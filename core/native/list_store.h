@@ -1,5 +1,6 @@
 /* Keeps the list in use and its index on disk, and replaces them without ever losing the old ones.
-   One owner per folder. Call list_open once, then offer/accept/discard from one background thread.
+   One owner per folder. Several lists have a folder each, and one is in use; a new one may be offered to any folder and is
+   judged by what was last in that one only. Call list_open once, then use/offer/accept/discard from one background thread.
    list_url and list_index may be called from any thread at any time.
    Nothing here logs: lists hold the subscription. */
 #pragma once
@@ -18,6 +19,10 @@ struct list_offer { enum list_verdict verdict; uint64_t before, now; };
 /* Opens the list in use. LIST_NONE: there is none yet. LIST_IO: there is one, but it cannot be opened now;
    its files stay. Leftovers of an interrupted change are removed. */
 enum list_result list_open(const char *dir);
+
+/* Changes to the list of another folder, which was opened by the same owner. The one before stays readable as after an
+   accept, and the new one gets a number above it. Not LIST_OK: the list in use stays. */
+enum list_result list_use(const char *dir);
 
 /* Copies the file in, makes its index and judges it. After LIST_TAKE and LIST_ASK the new list waits
    for list_accept or list_discard (LIST_ASK: under half of the old one, maybe cut, or the old one cannot be opened); after the others nothing is kept. The list in use does not change. */

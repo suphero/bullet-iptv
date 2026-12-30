@@ -1,0 +1,197 @@
+namespace phoneapp
+
+/// A keeps two days and shows news from 15:00 and a series from 16:00 UTC on, which is now; B keeps nothing.
+fn keeps() -> State {
+    let s = ready()
+    let _ = s.attach(list("#EXTM3U\n#EXTINF:-1 tvg-id=\"a.tr\" catchup=\"shift\" catchup-days=\"2\" group-title=\"TR\",A\nhttp://h/live/u/p/1.ts\n#EXTINF:-1 tvg-id=\"b.tr\" group-title=\"TR\",B\nhttp://h/live/u/p/2.ts\n"), 3)
+    s.linked(text_event(LINK_HOUSE, 0, "$DAY0 180\n"))
+    s.orders.clear()
+    s.linked(text_event(LINK_OPEN, 0, ""))
+    let m = liste.GuideMaker.new(DAY0 / 1000)
+    m.keep_past(86400)
+    let all = ""
+    for c in ["a.tr", "b.tr"] {
+        all.push("<programme start=\"20261229150000 +0000\" stop=\"20261229160000 +0000\" channel=\"$c\"><title>Eski</title></programme><programme start=\"20261229160000 +0000\" stop=\"20261229170000 +0000\" channel=\"$c\"><title>Haber</title></programme>")
+    }
+    let _ = m.feed(std.bytes.of_str(all), true)
+    s.take_guide(m.finish())
+    s
+}
+
+const OLD: u32 = 1798556400
+
+test "past_is_on_the_day_page_of_a_channel_that_keeps_it" {
+    let s = keeps()
+    assert s.day_lines(0).len() == 2 && s.day_lines(0)[0].title == "Eski" && s.day_lines(0)[0].over && !s.day_lines(0)[1].over
+    assert s.day_lines(1).len() == 1 && s.day_lines(1)[0].title == "Haber"
+    // It opens at what is on now.
+    apply(mut s, .DayOf { rec: 0 })
+    assert s.day_from(0) == TRACK_H
+}
+
+test "past_plays_here_like_a_film" {
+    let s = keeps()
+    apply(mut s, .PlayPast { rec: 0, from: OLD })
+    assert s.nav.page() == .Watch && s.link.state.title == "Eski" && s.link.state.sub == "A" && !s.link.state.live
+    let .Some(w) = s.own_opening() else { assert false; return }
+    assert s.address_of(w, "http://h/live/u/p/1.ts|User-Agent=x") == "http://h/live/u/p/1.ts?utc=$OLD&lutc=${DAY0 / 1000}|User-Agent=x"
+    assert s.own_open(w, "x").contains("\"live\":false")
+    // Its place is not the channel's.
+    let before = s.house.places.len()
+    let recents = s.house.recents.clone()
+    let favs = s.house.favs.len()
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":90000,\"dur\":3600000}"))
+    assert s.house.places.len() == before && s.air_there().is_none()
+    assert s.house.recents == recents && !recents.contains(liste.key_text(s.cat.key(0))) && s.house.favs.len() == favs
+    // The channel itself is live again.
+    apply(mut s, .Play { rec: 0 })
+    assert s.link.state.live && s.link.state.title == "A"
+}
+
+test "past_too_old_is_told_and_nothing_is_opened" {
+    let s = keeps()
+    apply(mut s, .PlayPast { rec: 0, from: OLD - 7200 })
+    assert s.nav.page() != .Watch && s.own.then.is_none()
+    apply(mut s, .PlayPast { rec: 1, from: OLD })
+    assert s.nav.page() != .Watch && s.own.then.is_none()
+}
+
+test "past_has_a_name_that_older_apps_leave_alone" {
+    let p = Past { from: 5, to: 9 }
+    let t = p.text("0:1:0:0:A")
+    assert liste.read_key(t).is_none()
+    let (q, key) = read_past(t)
+    assert q == .Some(p) && key == "0:1:0:0:A"
+    let (none, same) = read_past("0:1:0:0:A")
+    assert none.is_none() && same == "0:1:0:0:A" && read_past("past:x-9:a").0.is_none()
+}
+
+test "past_goes_to_the_box_as_one_film" {
+    let s = keeps()
+    let text = s.past_fields(Want { rec: 0, from: .None, past: .Some(Past { from: OLD, to: OLD + 3600 }) }, "http://x")
+    assert text.contains("\"index\":0") && text.contains("\"title\":\"Eski\"") && text.contains("\"live\":false") && text.contains("\"key\":\"past:$OLD-") && text.contains("\"url\":\"http://x\"")
+}
+
+test "past_hours_are_only_asked_for_when_a_channel_keeps_them" {
+    let s = keeps()
+    s.house.guide.has_url = true
+    apply(mut s, .GuideNow)
+    let t = lone("")
+    t.house.guide.has_url = true
+    apply(mut t, .GuideNow)
+    assert bodies(s) == ["past 86400\n"] && bodies(t) == [""]
+}
+
+test "a_tv_app_that_cannot_come_to_the_front_says_so" {
+    assert failure_text("behind", false, EN) == "Another app is open on the TV. Open Bullet IPTV there, then try again."
+}
+
+/// News of the player here about the programme that is over: how far it is and how long the player takes it for.
+priv fn plays(mut s: State, phase: str, pos: u64, dur: u64) { s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"$phase\",\"pos\":$pos,\"dur\":$dur}")) }
+
+/// Closes what is open and hands over what waits: its address and the order.
+priv fn opened_next(mut s: State) -> (str, str) {
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    s.now += 1000
+    let .Some(w) = s.own_opening() else { return ("", "") }
+    let url = s.own_address(w, "http://h/1.ts")
+    let body = s.own_open(w, url)
+    s.orders.clear()
+    (url, body)
+}
+
+/// The old programme from a server that does not say how long it is; 40 seconds have arrived, 30 are seen.
+priv fn flowing() -> State {
+    let s = keeps()
+    apply(mut s, .PlayPast { rec: 0, from: OLD })
+    let _ = opened_next(mut s)
+    plays(mut s, "playing", 30000, 40000)
+    s
+}
+
+test "past_without_a_length_has_the_programmes_own" {
+    let s = flowing()
+    assert s.link.state.dur == 3600000 && s.link.state.pos == 30000
+    // One that says its length is believed.
+    let t = keeps()
+    apply(mut t, .PlayPast { rec: 0, from: OLD })
+    let _ = opened_next(mut t)
+    plays(mut t, "playing", 30000, 3580000)
+    assert t.link.state.dur == 3580000
+    s.orders.clear()
+    apply(mut t, .Slide { what: .Position, part: 0.5, done: true })
+    assert t.own.stage == .Open
+}
+
+test "past_jumps_by_opening_at_that_second_once" {
+    let s = flowing()
+    // What has arrived already needs no new connection.
+    s.orders.clear()
+    apply(mut s, .Slide { what: .Position, part: 0.01, done: true })
+    assert s.own.stage == .Open && s.orders.filter { o => o is .Own { body, .. } && body.contains("\"seek\",\"pos\":36000") }.len() == 1
+    apply(mut s, .Slide { what: .Position, part: 0.5, done: true })
+    assert s.own.stage == .Closing && s.link.state.pos == 1800000 && s.link.state.dur == 3600000 && s.nav.page() == .Watch
+    // More touches while it closes: only the last one opens.
+    apply(mut s, .Skip { by: 10000 })
+    apply(mut s, .Skip { by: 10000 })
+    let (url, body) = opened_next(mut s)
+    assert url == "http://h/1.ts?utc=${OLD + 1820}&lutc=${s.day_ms() / 1000}" && body.contains("\"from\":0")
+    plays(mut s, "playing", 5000, 9000)
+    assert s.link.state.pos == 1825000 && s.link.state.dur == 3600000
+    // Back before what was opened: again from there, never before the beginning and never at the very end.
+    apply(mut s, .Slide { what: .Position, part: 0.0, done: true })
+    assert opened_next(mut s).0.contains("utc=$OLD&")
+    plays(mut s, "playing", 5000, 9000)
+    apply(mut s, .Slide { what: .Position, part: 1.0, done: true })
+    assert opened_next(mut s).0.contains("utc=${OLD + 3590}&")
+}
+
+test "past_that_breaks_off_goes_on_from_there" {
+    let s = flowing()
+    // The player takes the end of what arrived for the end of the programme.
+    plays(mut s, "ended", 0, 40000)
+    assert s.link.state.phase == .Paused && s.link.state.pos == 40000 && s.toast_now() == .Some(s.say("past_broke_off")) && s.own.stage == .Open
+    apply(mut s, .Toggle)
+    assert opened_next(mut s).0.contains("utc=${OLD + 40}&")
+    // The real end is one, and playing it again begins at the beginning.
+    plays(mut s, "ended", 0, 3550000)
+    assert s.link.state.phase == .Ended
+    s.tell("resume", "")
+    assert opened_next(mut s).0.contains("utc=$OLD&")
+}
+
+test "past_of_another_programme_begins_anew" {
+    let s = flowing()
+    apply(mut s, .Slide { what: .Position, part: 0.5, done: true })
+    let _ = opened_next(mut s)
+    apply(mut s, .PlayPast { rec: 0, from: OLD })
+    assert opened_next(mut s).0.contains("utc=$OLD&")
+    plays(mut s, "playing", 1000, 3580000)
+    assert s.link.state.pos == 1000 && s.link.state.dur == 3580000
+    apply(mut s, .Play { rec: 0 })
+    assert opened_next(mut s).0 == "http://h/1.ts"
+}
+
+test "past_day_says_which_day_a_row_belongs_to" {
+    let s = keeps()
+    apply(mut s, .DayOf { rec: 0 })
+    assert !names(s).contains("\nYesterday, text") && !s.day_lines(0)[0].before
+    // 16:00 UTC is 19:00 here. Eleven hours later the news of before midnight are yesterday's.
+    s.wall += 11 * 3600000
+    let all = s.day_lines(0)
+    assert all.len() > 0 && all[0].title == "Eski" && all[0].before
+    s.put(TRACKS, 0.0)
+    assert names(s).contains("\nYesterday and today, heading") && names(s).contains("\nYesterday, text")
+}
+
+test "past_moves_with_the_guides_clock" {
+    let s = keeps()
+    // An hour later: what the guide says is over is on now, and the page agrees with the list.
+    apply(mut s, .GuideShift)
+    let .Some(a) = s.on_air(0) else { assert false; return }
+    let all = s.day_lines(0)
+    assert a.title == "Eski" && all[0].title == "Eski" && !all[0].over && all[0].from == a.from && a.from == OLD + 3600
+    s.wall += 3600000
+    apply(mut s, .PlayPast { rec: 0, from: OLD + 3600 })
+    assert opened_next(mut s).0.contains("utc=${OLD + 3600}&")
+}

@@ -1,0 +1,98 @@
+namespace liste
+
+fn listed(src: str) -> Catalog {
+    let b = Builder.new()
+    let _ = feed(mut b, src, true)
+    finish(b)
+}
+
+test "headers_of_a_stream" {
+    let c = listed("#EXTM3U\n#EXTINF:-1,Bar\nhttp://h/1.ts|User-Agent=My%20App/1.0&Referer=http://r/\n#EXTINF:-1,Vlc\n#EXTVLCOPT:http-user-agent=A & B=100%\n#EXTVLCOPT:http-referrer=http://r/x\n#EXTVLCOPT:network-caching=1000\nhttp://h/2.ts\n#EXTINF:-1,Json\n#EXTHTTP:{\"User-Agent\":\"J 1\",\"cookie\":\"a=b\"}\nhttp://h/3.ts\n#EXTINF:-1,None\nhttp://h/4.ts\n")
+    assert c.headers(0) == "User-Agent=My%20App/1.0&Referer=http://r/"
+    assert c.headers(1) == "User-Agent=A%20%26%20B%3D100%25&Referer=http://r/x"
+    assert c.headers(2) == "User-Agent=J%201&Cookie=a%3Db"
+    assert c.headers(3) == ""
+    assert c.stream(2, "http://h/3.ts") == "http://h/3.ts|User-Agent=J%201&Cookie=a%3Db" && c.stream(3, "http://h/4.ts") == "http://h/4.ts" && c.stream(2, "") == ""
+}
+
+test "a_header_cannot_bring_another_one" {
+    let c = listed("#EXTINF:-1,A\nhttp://h/1.ts|User-Agent=x%0d%0aHost: y&Referer=ok\n#EXTINF:-1,B\n#EXTHTTP:{\"User-Agent\":\"x\\r\\nHost: y\"}\nhttp://h/2.ts\n#EXTINF:-1,C\nhttp://h/3.ts|Bad Name=x&=y&novalue\n")
+    assert c.headers(0) == "Referer=ok" && c.headers(1) == "" && c.headers(2) == ""
+}
+
+test "number_shift_and_group_of_a_channel" {
+    let c = listed("#EXTINF:-1 tvg-chno=\"7\" tvg-shift=\"-1.5\" group-title=\"G\",Yedi\nhttp://h/1\n#EXTINF:-1 tvg-chno=\"x\",Harf\n#EXTGRP:Spor\nhttp://h/2\n#EXTINF:-1 group-title=\"G\",Yok\n#EXTGRP:Spor\nhttp://h/3\n")
+    assert c.number(0) == 7 && c.number(1) == 0 && c.number(2) == 0
+    assert c.shift(0) == -90 && c.shift(1) == 0
+    assert c.group(c.rec(1).group).name == "Spor" && c.group(c.rec(2).group).name == "G"
+    assert c.numbered(7, Hidden.nothing()) == .Some(0) && c.numbered(8, Hidden.nothing()).is_none()
+    let h = Hidden.nothing()
+    h.set(c.rec(0).group, true)
+    assert c.numbered(7, h).is_none()
+}
+
+test "extras_come_out_the_same_in_pieces_and_from_the_index" {
+    let src = "#EXTM3U tvg-url=\"http://g/a.xml\"\n"
+    for i in 0..40u64 { src.push("#EXTINF:-1 tvg-chno=\"$i\",K$i\n#EXTVLCOPT:http-user-agent=U$i\n#EXTGRP:G${i % 3}\nhttp://h/$i.ts\n") }
+    let c = finish(read_in(src, 90))
+    assert c.guides == ["http://g/a.xml"]
+    let out = std.bytes.Bytes.new()
+    encode(c, src.len(), mut out)
+    let back = decode(out.view_of(), src.len())?
+    for i in 0..40u32 {
+        assert c.headers(i) == "User-Agent=U$i" && back.headers(i) == c.headers(i)
+        assert back.number(i) == i && back.group(back.rec(i).group).name == "G${i % 3}"
+    }
+}
+
+test "a_plain_list_of_addresses" {
+    let src = "http://h/films/Bir%20Film.mkv\nhttps://h/live/iki.ts?x=1\nrtsp://h/3\n"
+    let c = listed(src)
+    assert c.count() == 3 && c.skipped == 0 && judge(0, c) == .Take
+    assert c.name(0) == "Bir Film" && c.rec(0).kind == .Film && c.name(1) == "iki" && c.name(2) == "3"
+    // Neither a page nor a message with an address in it, nor what stands between proper entries.
+    for bad in ["<html>\nhttp://h/x\n", "See http://h/help\n", "http://h/a b\n", "{\"url\":\"http://h/x\"}\n"] { assert listed(bad).count() == 0 }
+    assert listed("#EXTINF:-1,A\nhttp://h/1\nhttp://h/2\n").count() == 1
+}
+
+test "counting_says_the_same_as_reading" {
+    let whole = "#EXTM3U\n"
+    for i in 0..30u64 { whole.push("#EXTINF:-1,K$i\nhttp://h/live/u/p/$i.ts\n") }
+    for src in [whole.clone(), "$whole#EXTINF:-1,Son\n", "$whole#EXTINF:-1,Son\nhttp://h/li", "", "<html></html>", "http://h/1\nhttp://h/2\n"] {
+        let c = listed(src)
+        let n = Counting.new()
+        let d = std.bytes.of_str(src)
+        let at: u64 = 0
+        while at < d.len() {
+            let to = std.num.min<u64>(at + 700, d.len())
+            at += n.feed(d[at..to], to == d.len())
+        }
+        assert n.count() == c.count()
+        for before in [0u64, 31, 100] { assert n.judge(before, true) == judge(before, c) }
+    }
+}
+
+test "a_list_whose_length_was_not_told_may_be_cut" {
+    let n = Counting.new()
+    let src = "#EXTM3U\n"
+    for i in 0..90u64 { src.push("#EXTINF:-1,K$i\nhttp://h/$i\n") }
+    let _ = n.feed(src, true)
+    assert n.judge(100, true) == .Take && n.judge(100, false) == .Ask && n.judge(94, false) == .Take
+    assert n.judge(200, true) == .Ask
+}
+
+test "a_channel_with_a_shift_has_its_programmes_moved" {
+    let c = listed("#EXTINF:-1 tvg-id=\"a\",A\nhttp://h/1\n#EXTINF:-1 tvg-id=\"a\" tvg-shift=\"1\",A artı bir\nhttp://h/2\n")
+    let m = GuideMaker.new(NOW)
+    let _ = m.feed("${on("a", "20261229160000", "20261229170000", "Bir")}${on("a", "20261229170000", "20261229180000", "İki")}", true)
+    let g = Guide.read(m.finish().view_of())?
+    let (a, _) = g.at(c, 0, NOW + 3700)
+    let (b, next) = g.at(c, 1, NOW + 3700)
+    assert a is .Some(x) && g.title(x) == "İki"
+    assert b is .Some(y) && g.title(y) == "Bir" && y.from.to_u64() == NOW + 3600 && next is .Some(z) && z.from.to_u64() == NOW + 7200
+    // A shift for the whole guide comes on top.
+    g.shift = 60
+    let (d, _) = g.at(c, 0, NOW + 3700)
+    assert d is .Some(w) && g.title(w) == "Bir"
+    assert g.rest(c, 0, NOW + 3600, NOW + 7200).len() == 1
+}

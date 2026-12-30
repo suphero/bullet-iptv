@@ -174,3 +174,36 @@ test "nameless_takes_tvg_name" {
     let b = read("#EXTINF:-1 tvg-name=\"Yedek\",\nhttp://h/1\n")
     assert name_at(b, 0) == "Yedek"
 }
+
+test "what_follows_the_address_is_not_its_ending" {
+    let src = "#EXTM3U\n#EXTINF:-1 group-title=\"F\",A\nhttp://h/films/a.mp4|User-Agent=Mozilla/5.0\n#EXTINF:-1 group-title=\"F\",B\nhttp://h/films/c.mkv#t=1\n#EXTINF:-1 group-title=\"F\",C\nhttp://h/x?a=1|2\n"
+    let b = read_in(src, 1000)
+    let urls: Vec<str> = []
+    for r in b.recs { urls.push(src[r.url_at.to_u64()..r.url_at.to_u64() + r.url_len.to_u64()].clone()) }
+    assert urls == ["http://h/films/a.mp4", "http://h/films/c.mkv", "http://h/x?a=1|2"]
+    assert b.recs[0].kind == .Film && b.recs[1].kind == .Film && b.recs[2].kind == .Live
+}
+
+test "attributes_as_careless_lists_write_them" {
+    for line in ["tvg-id=\"a\"\tgroup-title=\"G\",N", "tvg-id='a' group-title='G',N", "group-title=\"G\"tvg-name=\"x\",N", "tvg-name=\"Bir \"Dünya\", yine\" group-title=\"G\",N", "tvg-name='Ocean's 11' group-title='G',N"] {
+        let b = read_in("#EXTINF:-1 $line\nhttp://h/1\n", 1000)
+        assert b.group_names == ["G"] && name_at(b, 0) == "N"
+    }
+    // Quotes in the name behind the comma are the name's.
+    let b = read_in("#EXTINF:-1 group-title=\"G\",Film \"Ad\" 'x'\nhttp://h/1\n", 1000)
+    assert b.group_names == ["G"] && name_at(b, 0) == "Film \"Ad\" 'x'"
+}
+
+test "a_long_line_inside_an_entry_reads_the_same_in_pieces" {
+    let s = entry("A", "G", "http://h/1")
+    s.push("#EXTINF:-1 group-title=\"G\",B\n")
+    s.push("x".repeat(70000))
+    s.push("\nhttp://h/2\n")
+    s.push(entry("C", "G", "http://h/3"))
+    let whole = read_in(s, 2000000)
+    for size in [100u64, 4096, 65536, 70000, 70100, 140000] {
+        let b = read_in(s, size)
+        assert b.recs.len() == whole.recs.len() && b.skipped == whole.skipped
+        assert name_at(b, b.recs.len() - 1) == "C"
+    }
+}

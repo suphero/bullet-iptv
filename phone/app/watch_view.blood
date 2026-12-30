@@ -64,9 +64,9 @@ priv fn panel(s: State, mut v: ui.View<Msg>, audio: bool) {
     let top = if s.panel_beside() { s.edges.top } else { 0.0 }
     v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top, right: 0.0, bottom: s.edges.bottom }, style: back }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(PANEL_HEAD), align: .Center, gap: 8.0, pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
-            if s.day_open().is_some() {
+            if s.day_open() is .Some(rec) {
                 let bold = v.style(words(17.0, SEMIBOLD, ink()))
-                v.text("day", s.say("rest_of_day"), bold)
+                v.text("day", s.day_title(rec), bold)
             } else {
                 pill(mut v, 0, s.say("sound"), 76.0, audio, .Panel { of: .Some(true) })
                 pill(mut v, 1, s.say("subtitles"), 100.0, !audio, .Panel { of: .Some(false) })
@@ -142,10 +142,27 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
             v.row("more", ui.Box { h: .Fixed(52.0), align: .Center, gap: 10.0 }) { mut v =>
                 if x.audio.len() > 1 || x.subs.len() > 0 { word_button(mut v, "tracks", .Subs, s.say("sound_and_subtitles"), .Panel { of: .Some(x.subs.is_empty()) }) }
                 v.rect("space", ui.Box {})
+                timer_button(s, mut v)
                 if !x.next.is_empty() && !x.live { word_button(mut v, "next", .Next, s.say("next_episode"), .Command { what: "next" }) }
             }
         }
     }
+}
+
+/// The timer and the minutes left; without one its picture alone, the line is short on a phone.
+fn timer_button(s: State, mut v: ui.View<Msg>) {
+    if !s.nap_here() { return }
+    if !s.nap_on() {
+        let press = v.style(ui.Style { pressed_bg: .Some(raised_more()), radius: 22.0 })
+        v.row("timer", ui.Box { w: .Fixed(44.0), h: .Fixed(44.0), align: .Center, justify: .Center, style: press }) { mut v =>
+            v.on_click(.Nap)
+            icon(mut v, "icon", .Timer, 22.0, ink())
+            name_it(mut v, s.say("timer"))
+        }
+        return
+    }
+    let left = s.say_with("timer_left", ["${std.num.max<u64>(1, s.nap_left())}"])
+    word_button(mut v, "timer", .Timer, left, .Nap)
 }
 
 priv fn word_button(mut v: ui.View<Msg>, key: str, what: Icon, say: str, msg: Msg) {

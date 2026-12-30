@@ -4,7 +4,7 @@ namespace phoneapp
 const LINE_H: f32 = 62.0
 
 /// A line of the settings; without an icon it is a heading.
-pub struct Setting { pub what: Option<Icon>, pub name: str, pub about: str, pub msg: Option<Msg> }
+pub struct Setting { pub what: Option<Icon>, pub name: str, pub about: str, pub msg: Option<Msg>, pub side: Option<Msg> = .None }
 
 priv fn head(name: str) -> Setting { Setting { what: .None, name: name.clone(), about: "", msg: .None } }
 fn item(move what: Icon, name: str, about: str, msg: Msg) -> Setting { Setting { what: .Some(what), name: name.clone(), about: about.clone(), msg: .Some(msg.clone()) } }
@@ -18,15 +18,25 @@ fn State.setting_lines(s: State) -> Vec<Setting> {
         out.push(item(.Close, if s.sure { s.say("tap_again_to_remove") } else { s.say("unpair_the_mi_box") }, if s.sure { s.say("to_connect_again_you_need_to_scan") } else { s.say("this_device_can_no_longer_control_the") }, .Unpair))
     }
     out.push(item(.Tv, if s.link.known.is_some() { s.say("pair_another_box") } else { s.say("scan_the_code_on_the_tv") }, s.say("open_bullet_on_the_mi_box_and"), .Scan))
-    let big = s.house.size
+    // The box has its own, and it may have been changed from another phone.
+    let big = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
     out.push(item(.Subs, s.say("subtitle_size"), [s.say("small"), s.say("medium"), s.say("large")][big.to_u64()], .SubSize { size: (big + 1) % 3 }))
     if s.casting() || !s.casts.is_empty() { out.push(item(.Tv, s.say("slides_on_the_tv"), s.say(if s.house.slides { "slides_are_on" } else { "slides_are_off" }), .Slides)) }
     if s.casting() || !s.casts.is_empty() { out.push(item(.Live, s.say("channel_buffer"), if s.house.ahead == 0 { s.say("channel_buffer_off") } else { s.say_with("channel_buffer_n", ["${s.house.ahead}"]) }, .Ahead)) }
     out.push(item(.Globe, s.say("app_language"), s.say("language"), .Speak { code: s.tongue.next().code() }))
-    out.push(head(s.say("list")))
+    // With one list there is nothing to choose, and the lines are only about it.
+    let choices = s.choice_lines()
+    let several = choices.len() > 1 || choices.len() == 1 && s.open_place() == BOX_PLACE && !s.on_box()
+    if several {
+        out.push(head(s.say("tv.lists")))
+        for l in choices { out.push(l.clone()) }
+        if s.can_add() { out.push(s.add_line()) }
+        out.push(head(s.say("list_in_use")))
+    } else { out.push(head(s.say("list"))) }
     for l in s.list_lines() { out.push(l.clone()) }
     for l in s.guide_lines() { out.push(l.clone()) }
     out.push(item(.Plus, s.say("load_a_new_list_from_a_file"), s.say_with("current_has", [grouped(s.cat.count().to_u32(), s.tongue)]), .ChooseList))
+    if !several && s.can_add() { out.push(s.add_line()) }
     out.push(head(s.say("groups")))
     for i in 0..3u64 {
         let kind = kind_at(i)
@@ -35,6 +45,7 @@ fn State.setting_lines(s: State) -> Vec<Setting> {
         let name = if kind == .Live { s.say("live_groups") } else if kind == .Film { s.say("film_groups") } else { s.say("show_groups") }
         out.push(item(if kind == .Live { .Live } else if kind == .Film { .Film } else { .Show }, name, s.say_with("shown_hidden", ["$seen", "${all - seen}"]), .EditGroups { kind }))
     }
+    for l in s.pin_lines() { out.push(l.clone()) }
     out.push(head(s.say("about")))
     out.push(item(.Check, s.say("privacy"), s.say("privacy_about"), .Privacy))
     out.push(item(.Globe, s.say("licences"), s.say("licences_about"), .Licences))
@@ -61,7 +72,7 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
         for i in at.first..at.end {
             let l = all[i]
             v.row_ix(i, ui.Box { h: .Fixed(LINE_H), pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 6.0 } }) { mut v =>
-                if l.what is .Some(what) { setting(mut v, what, l.name, l.about, l.msg) }
+                if l.what is .Some(what) { setting(mut v, what, l.name, l.about, l.msg, l.side) }
                 else {
                     v.col("head", ui.Box { h: .Fill, justify: .End, pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
                         let bold = v.style(words(15.0, SEMIBOLD, muted()))
@@ -74,7 +85,17 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Option<Msg>) {
+/// A few lines on a page that does not scroll.
+fn lines(mut v: ui.View<Msg>, all: [Setting]) {
+    for i in 0..all.len() {
+        let l = all[i].clone()
+        v.row_ix(i, ui.Box { h: .Fixed(LINE_H), pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 6.0 } }) { mut v =>
+            if l.what is .Some(what) { setting(mut v, what, l.name, l.about, l.msg, l.side) }
+        }
+    }
+}
+
+priv fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Option<Msg>, side: Option<Msg>) {
     let back = v.style(ui.Style { bg: .Some(raised()), pressed_bg: .Some(raised_more()), radius: 12.0, clip_children: true })
     v.row("in", ui.Box { h: .Fill, align: .Center, gap: 14.0, pad: ui.Insets.xy(14.0, 0.0), style: back }) { mut v =>
         if msg is .Some(m) { v.on_click(m.clone()) }
@@ -84,6 +105,12 @@ priv fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Opt
             let quiet = v.style(words(13.0, REGULAR, muted()))
             v.text("name", name, bold)
             v.text("about", short(about, 52), quiet)
+        }
+        if side is .Some(m) {
+            v.row("side", ui.Box { w: .Fixed(44.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                v.on_click(m.clone())
+                icon(mut v, "icon", .Gear, 20.0, muted())
+            }
         }
     }
 }

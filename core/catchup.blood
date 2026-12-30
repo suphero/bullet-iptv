@@ -1,0 +1,154 @@
+namespace liste
+
+/// How a channel's past is asked for: 0 not at all, then by the number of its kind. source is the list's own pattern.
+pub struct Catchup { kind: u32, days: u32, source: str }
+
+const KINDS: [[u8]; 9] = [b"none", b"default", b"append", b"shift", b"flussonic", b"xc", b"fs", b"flussonic-ts", b"flussonic-hls"]
+const BY_SOURCE: u32 = 1
+const APPEND: u32 = 2
+const SHIFT: u32 = 3
+const FLUSSONIC: u32 = 4
+const PANEL: u32 = 5
+const USUAL_DAYS: u32 = 7
+
+fn Catchup.none() -> Catchup { Catchup { kind: 0, days: 0, source: "" } }
+
+// What an entry's first line says; `usual` is what the list says for all of them.
+fn catchup_of(d: [u8], x: Info, usual: Catchup) -> Catchup {
+    let c = usual.clone()
+    let told = x.past.to > x.past.from
+    if told {
+        c.kind = 0
+        for i in 0..KINDS.len() { if same_letters(d[x.past.from..x.past.to], KINDS[i]) { c.kind = if i > 5 { FLUSSONIC } else { i.to_u32() } } }
+    }
+    if d[x.days.from..x.days.to] == b"0" { return Catchup.none() }
+    let days = channel_number(d[x.days.from..x.days.to])
+    if days > 0 {
+        c.days = days
+        // Only a number of days: the oldest way, and it means this one.
+        if !told && c.kind == 0 { c.kind = SHIFT }
+    }
+    if x.source.to > x.source.from { c.source = text_of(d[x.source.from..x.source.to]) }
+    if c.kind == BY_SOURCE && c.source.is_empty() { c.kind = 0 }
+    if c.kind == 0 { return Catchup.none() }
+    if c.days == 0 { c.days = USUAL_DAYS }
+    c
+}
+
+fn same_letters(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if (a[i] | 32) != (b[i] | 32) { return false } }
+    true
+}
+
+/// For how many days back a channel's programmes can be watched, 0 for not at all.
+pub fn Catalog.catchup_days(c: Catalog, r: u32) -> u32 { if c.extra(r) is .Some(i) { c.extras[i].past.days } else { 0 } }
+
+/// Whether any channel's past can be watched: only then is it worth keeping in the guide.
+pub fn Catalog.has_past(c: Catalog) -> bool {
+    for i in 0..c.extras.len() { if c.extras[i].past.kind > 0 { return true } }
+    false
+}
+
+/// Where a channel's programme that began at `from` can be watched, times in seconds since 1970. `address` is the channel's
+/// own, with its headers. `east` is how many minutes the server is ahead of UTC: some want its own time.
+pub fn Catalog.catchup_address(c: Catalog, r: u32, address: str, from: u64, to: u64, now: u64, east: i64) -> Option<str> {
+    let .Some(i) = c.extra(r) else { return .None }
+    let p = c.extras[i].past.clone()
+    if p.kind == 0 || from >= to || from >= now || from + p.days.to_u64() * 86400 < now { return .None }
+    let bar = address.find("|") catch { _ => address.len() }
+    let url = address[0..bar].clone()
+    let t = When { from, to, now, east }
+    let out = match p.kind {
+        1 => t.fill(p.source)
+        2 => "$url${t.fill(p.source)}"
+        3 => "$url${if url.contains("?") { "&" } else { "?" }}utc=$from&lutc=$now"
+        4 => t.flussonic(url)
+        _ => t.panel(url)
+    }
+    if out.is_empty() { .None } else { .Some("$out${address[bar..address.len()]}") }
+}
+
+@derive(Copy)
+struct When { from: u64, to: u64, now: u64, east: i64 }
+
+fn two(n: u64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+// Year, month, day, hour, minute and second of the beginning, where the server is.
+fn When.parts(t: When) -> [u64; 6] {
+    let s = (t.from.to_i64() + t.east * 60).to_u64()
+    let day = s / 86400
+    // Days since the first of March of the year 0.
+    let z = day + 719468
+    let era = z / 146097
+    let of_era = z % 146097
+    let y = (of_era - of_era / 1460 + of_era / 36524 - of_era / 146096) / 365
+    let of_year = of_era - (365 * y + y / 4 - y / 100)
+    let m = (5 * of_year + 2) / 153
+    let month = if m < 10 { m + 3 } else { m - 9 }
+    [y + era * 400 + (if month <= 2 { 1 } else { 0 }), month, of_year - (153 * m + 2) / 5 + 1, s % 86400 / 3600, s % 3600 / 60, s % 60]
+}
+
+// {name}, ${name} and {name:60}, the last in units of so many seconds. What is not known stays as it is.
+fn When.fill(t: When, pattern: str) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < pattern.len() {
+        let open = pattern.find_from("{", at) catch { _ => pattern.len() }
+        let close = if open < pattern.len() { pattern.find_from("}", open) catch { _ => pattern.len() } } else { open }
+        if close == pattern.len() {
+            out.push(pattern[at..pattern.len()])
+            return out
+        }
+        let inside = pattern[open + 1..close].clone()
+        let body = inside.split(":")
+        let unit: u64 = if body.len() == 2 { std.num.parse_u64(body[1]) catch { _ => 1 } } else { 1 }
+        let p = t.parts()
+        let name = body[0].clone()
+        let value = if unit == 0 { "" }
+            else if name == "utc" || name == "start" { "${t.from}" }
+            else if name == "utcend" || name == "end" { "${t.to}" }
+            else if name == "lutc" || name == "now" || name == "timestamp" { "${t.now}" }
+            else if name == "duration" { "${(t.to - t.from) / unit}" }
+            else if name == "offset" { "${(t.now - t.from) / unit}" }
+            else if name == "Y" { "${p[0]}" } else if name == "m" { two(p[1]) } else if name == "d" { two(p[2]) }
+            else if name == "H" { two(p[3]) } else if name == "M" { two(p[4]) } else if name == "S" { two(p[5]) }
+            else { "" }
+        let begin = if open > at && pattern.byte(open - 1) == '$' && !value.is_empty() { open - 1 } else { open }
+        out.push(pattern[at..begin])
+        out.push(if value.is_empty() { pattern[open..close + 1].clone() } else { value })
+        at = close + 1
+    }
+    out
+}
+
+// The last part of an address's path: where it begins and ends. Both 0 without one.
+fn last_part(url: str) -> (u64, u64) {
+    let scheme = url.find("://") catch { _ => return (0, 0) }
+    let end = url.find("?") catch { _ => url.len() }
+    let at = end
+    while at > scheme + 3 && url.byte(at - 1) != '/' { at -= 1 }
+    if at <= scheme + 3 || at == end { (0, 0) } else { (at, end) }
+}
+
+fn When.flussonic(t: When, url: str) -> str {
+    let (at, end) = last_part(url)
+    if end == 0 { return "" }
+    let name = url[at..end].clone()
+    let rest = url[end..url.len()].clone()
+    let new = if name.ends_with(".m3u8") { "${name[0..name.len() - 5]}-${t.from}-${t.to - t.from}.m3u8" } else { "timeshift_abs-${t.from}.ts" }
+    "${url[0..at]}$new$rest"
+}
+
+// http://host/live/user/password/77.ts, or without "live".
+fn When.panel(t: When, url: str) -> str {
+    let f = url.split("/")
+    let n = f.len()
+    let live = n == 7 && f[3] == "live"
+    if n != 6 && !live { return "" }
+    let id = f[n - 1].split("?")[0].split(".")[0].clone()
+    if id.is_empty() { return "" }
+    let p = t.parts()
+    let minutes = (t.to - t.from + 59) / 60
+    "${f[0]}//${f[2]}/timeshift/${f[n - 3]}/${f[n - 2]}/$minutes/${p[0]}-${two(p[1])}-${two(p[2])}:${two(p[3])}-${two(p[4])}/$id.ts"
+}

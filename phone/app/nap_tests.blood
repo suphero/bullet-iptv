@@ -1,0 +1,129 @@
+namespace phoneapp
+
+/// The clock on the wall goes on by `min` minutes, and the app's second ticks.
+fn later(mut s: State, min: u64) {
+    s.wall += min * 60000
+    s.linked(text_event(LINK_TICK, 0, ""))
+}
+
+/// What went to the player here.
+priv fn to_player(mut s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.own_opening() is .Some(w) { out.push(s.own_open(w, "http://127.0.0.1/${w.rec}")) }
+    for o in std.mem.take(mut s.orders) { if o is .Own { body, .. } { out.push(body.clone()) } }
+    out
+}
+
+priv fn film_here() -> State {
+    let s = ready()
+    s.wall = DAY0
+    apply(mut s, .Play { rec: 0 })
+    let _ = to_player(mut s)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":0,\"dur\":9000000}"))
+    let _ = to_player(mut s)
+    s
+}
+
+test "the_timer_steps_through_its_minutes" {
+    let s = film_here()
+    assert s.nap_left() == 0
+    for m in [30u64, 60, 90, 0] {
+        apply(mut s, .Nap)
+        assert s.nap_left() == m
+    }
+    assert s.toast_now() == .Some(s.say("timer_off"))
+    // What is left counts down in whole minutes, and the next touch goes on from what was chosen.
+    apply(mut s, .Nap)
+    later(mut s, 12)
+    assert s.nap_left() == 18 && names(s).contains("18 dk")
+    apply(mut s, .Nap)
+    assert s.nap_left() == 60
+}
+
+test "the_timer_closes_the_stream_here" {
+    let s = film_here()
+    apply(mut s, .Nap)
+    later(mut s, 29)
+    assert to_player(mut s).is_empty() && s.nav.page() == .Watch
+    later(mut s, 1)
+    assert to_player(mut s) == ["{\"t\":\"close\"}"] && s.link.state.phase == .Idle
+    assert s.nav.page() != .Watch && s.nap_left() == 0 && s.toast_now() == .Some(s.say("timer_done"))
+    // Once: what is started afterwards plays on.
+    apply(mut s, .Play { rec: 1 })
+    later(mut s, 40)
+    assert s.link.state.phase == .Opening
+}
+
+test "a_timer_that_ends_between_two_episodes_opens_no_other" {
+    let s = film_here()
+    apply(mut s, .Nap)
+    // Another one was chosen; the one before is still closing.
+    apply(mut s, .Play { rec: 1 })
+    later(mut s, 30)
+    s.linked(text_event(LINK_OWN, s.own.turn, "{\"t\":\"closed\"}"))
+    for b in to_player(mut s) { assert !b.contains("\"open\"") }
+}
+
+test "a_timer_that_ran_out_while_the_app_slept_lets_nothing_go_on" {
+    let s = film_here()
+    apply(mut s, .Nap)
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    let _ = to_player(mut s)
+    s.linked(text_event(LINK_WAKE, 0, "${DAY0 + 3 * 3600000} 180"))
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.link.state.phase == .Idle && s.nap_left() == 0 && s.nav.page() != .Watch
+}
+
+test "without_anything_playing_the_timer_goes_away" {
+    let s = film_here()
+    apply(mut s, .Nap)
+    apply(mut s, .Back)
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert s.nap_left() == 30 // it may be on its way to another device
+    later(mut s, 2)
+    assert s.nap_left() == 0 && s.toast_ == s.say_with("timer_set", ["30"]) // nothing was stopped, nothing is said
+}
+
+test "the_timer_stops_the_box_from_a_phone_that_stays_awake" {
+    let s = watching("{\"t\":\"state\",\"phase\":\"playing\",\"title\":\"A\",\"pos\":0,\"dur\":9000000}")
+    s.wall = DAY0
+    // An iPhone sleeps while the box plays, and could not stop it: nothing is promised.
+    s.nav.open(.Remote)
+    assert !names(s).contains("Uyku zaman")
+    s.keys_here = true
+    assert names(s).contains("Uyku zaman")
+    apply(mut s, .Nap)
+    let _ = sent(mut s)
+    later(mut s, 29)
+    for b in sent(mut s) { assert !b.contains("\"stop\"") }
+    later(mut s, 1)
+    assert sent(mut s).filter { b => b.contains("\"t\":\"stop\"") }.len() == 1 && s.nap_left() == 0
+}
+
+test "the_timer_waits_for_a_lost_box_but_not_till_morning" {
+    for (away, stops) in [(3u64, 1u64), (300, 0)] {
+        let s = watching("{\"t\":\"state\",\"phase\":\"playing\",\"title\":\"A\",\"pos\":0,\"dur\":9000000}")
+        s.wall = DAY0
+        s.keys_here = true
+        apply(mut s, .Nap)
+        let _ = sent(mut s)
+        s.link.phase = .Off
+        s.wall += 30 * 60000
+        s.nap_tick()
+        assert s.nap_on()
+        s.wall += away * 60000
+        s.link.phase = .Up
+        s.nap_tick()
+        assert sent(mut s).filter { b => b.contains("\"t\":\"stop\"") }.len() == stops && !s.nap_on()
+    }
+}
+
+test "a_timer_does_not_follow_to_a_box_it_cannot_stop" {
+    let s = watching("{\"t\":\"state\",\"phase\":\"playing\",\"title\":\"A\",\"pos\":0,\"dur\":9000000}")
+    s.wall = DAY0
+    s.keys_here = true
+    apply(mut s, .Nap)
+    s.keys_here = false
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert !s.nap_on() && s.toast_now() == .Some(s.say("timer_lost"))
+}

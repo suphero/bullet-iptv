@@ -60,4 +60,30 @@ class DownloadTest {
         val f = CompletableFuture<String?>(); val stop = Download(file.fetched {}).start("http://127.0.0.1:${web.address.port}/slow") { f.complete(it) }
         Thread.sleep(200); stop(); assertEquals("stopped", f.get(1, TimeUnit.SECONDS)); assertEquals(0, file.meta.version)
     }
+
+    private val told = java.util.Collections.synchronizedList(ArrayList<String>()); private var tag: String? = "1"
+    private fun marked(g: GuideFile, look: Boolean, now: Long, vararg path: String): String? {
+        val f = CompletableFuture<String?>(); GuideFetch(g) { now }.start(path.map { "http://127.0.0.1:${web.address.port}/$it" }, look) { f.complete(it) }; return f.get(4, TimeUnit.SECONDS)
+    }
+    private fun tagged() = web.createContext("/tagged") { told += it.requestMethod; tag?.let { t -> it.responseHeaders.add("ETag", t) }
+        if (it.requestMethod == "HEAD") it.sendResponseHeaders(200, -1) else { it.sendResponseHeaders(200, guide.size.toLong()); it.responseBody.write(guide) }; it.close() }
+    private fun small() = GuideFile(java.io.File(tmp.root, "guide")) { from -> ByteArray(from.size) { 7 } }
+    @Test fun aGuideThatDidNotChangeIsNotFetchedAgain() {
+        tagged(); val g = small(); val h = 3_600_000L
+        assertNull(marked(g, false, h, "tagged", "tagged?2")); assertEquals(listOf("GET", "GET"), told); told.clear()
+        assertNull(marked(small(), true, 7 * h, "tagged", "tagged?2")); assertEquals(listOf("HEAD", "HEAD"), told); told.clear()
+        tag = "2"; assertNull(marked(g, true, 13 * h, "tagged", "tagged?2")); assertEquals(listOf("HEAD", "GET", "GET"), told); told.clear()
+        assertNull(marked(g, true, 14 * h, "tagged")); assertEquals("other addresses", listOf("GET"), told); told.clear()
+        assertNull(marked(g, true, 38 * h, "tagged")); assertEquals("a day later", listOf("GET"), told); told.clear()
+        g.clear(); assertNull(marked(g, true, 39 * h, "tagged")); assertEquals("gone", listOf("GET"), told); told.clear()
+        assertNull(marked(g, false, 39 * h, "tagged")); assertEquals("asked for", listOf("GET"), told)
+    }
+    @Test fun aSenderThatDoesNotSayIsNotAskedBeforeTheDayIsOver() {
+        tagged(); tag = null; val g = small(); marked(g, false, 1, "tagged"); told.clear()
+        assertEquals("early", marked(g, true, 7 * 3_600_000L, "tagged")); assertEquals(emptyList<String>(), told)
+    }
+    @Test fun aGuideWithAFileMissingIsNoneToCompareWith() {
+        tagged(); val g = small(); marked(g, false, 1, "tagged", "404"); told.clear()
+        assertEquals("early", marked(g, true, 7 * 3_600_000L, "tagged", "404")); assertEquals(emptyList<String>(), told)
+    }
 }
