@@ -39,7 +39,7 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. The Mi Box 
 | F4 | `core/catchup.blood`: `default`, `append`, `shift`, `flussonic`, `xc`, from `catchup*`, `tvg-rec` and `timeshift`. On the phones what is over plays from the day's page (`phone/app/past.blood`). On the Mi Box and the Apple TV it plays from the guide by time, left of now. A recording that the server sends without a length can be moved in on the phone's own player (it opens the stream again at that second); how the Mi Box and cast TVs take one was not tried. The phones' guide by time goes back up to a day too. **Never tried against a real server**: the list at hand has no such channel. `xc` and `{Y}`…`{S}` need the server's own time; the device's is taken for it. `catchup-correction` is not read |
 | F6 | A PIN of four digits on every device by itself, for hidden groups. Known and left: a paired phone without a PIN can show a group again for the whole household; four digits can be tried out by whoever has the stored hash; a forgotten PIN needs the app's data to be cleared |
 | F7 | Done on 2026-12-30: up to five lists in every app, one in use (`docs/protocol.md`, "Several lists"). Each keeps its address, last file, small guide and times, so changing to one that was there before asks no provider. Favourites, places, recent channels and hidden groups are common. Entered guide addresses are common too; the guide of an account belongs to its list. The Apple TV cannot name a list |
-| F9 | Sleep timer: done on the phones; with the Mi Box only from Android, because an iPhone sleeps meanwhile (the box would have to count itself). The mark for watched episodes was there already. Not begun: backup, a guide channel chosen by hand, expiry, order of episodes, buffer and decoder settings, subtitle files, delay and look, picture in picture, "Play next" and Top Shelf |
+| F9 | Sleep timer: done on the phones; with the Mi Box only from Android, because an iPhone sleeps meanwhile (the box would have to count itself). The mark for watched episodes was there already. Done: the order of episodes and the end of the subscription in all five apps; a backup in a file on iPhone, Android and the Mac; a guide channel chosen by hand on iPhone, Android and the Mac, which the Mi Box uses too (the Apple TV cannot). Not begun: buffer and decoder settings, subtitle files, delay and look, picture in picture, "Play next" and Top Shelf |
 | F5 | Done: `User-Agent`, `Referer`, `Origin`, `Cookie`, `Authorization` from `\|...`, `#EXTHTTP` and `#EXTVLCOPT` reach every player, a Chromecast and a DLNA TV. `#KODIPROP` is not read |
 | F8 | Read from the list: `tvg-chno`, `tvg-shift`, `#EXTGRP`, `tvg-url`; a list may be packed with gzip. Search by number, digit keys on the box, and a setting on the phones that moves the guide's times by up to three hours. Groups like `A;B` stay one group |
 
@@ -68,14 +68,18 @@ On 2026-12-30, on the Mi Box and an Android tablet, with a made-up list from a s
 - Eight presses at once open one stream. The old connection is always closed first, about 0.6 s before the next one.
 - A film played on without a stop while the server refused everything for 14 s; the tries came after 1, 2, 4 and 8 s.
 - The PIN with the arrows alone, a wrong one, and removing it.
+- The order of episodes, turned on the tablet and on the box: the other one follows at once, also on an open page; "Play episode" keeps the real order.
+- A backup saved and restored with the tablet's own file picker, with the real data: there is no address and no PIN in it, a foreign file is refused, a new favourite was on the box at once. What the trials had changed was put back this way.
+- A guide channel chosen by hand on the tablet, with the real guide: the box shows its programmes at once and after a start of both apps; the box's app stayed below 180 MB. "Find it by itself" takes it back on both.
+- Signing in with a user name, and the end of the subscription: one request for each question, a second one within a minute is refused, and an account that the server refuses is called that on both.
 
 A picture of the box's screen does not hold the video: the decoder draws it on a plane of its own. That it plays was read from the log and the server.
 
-Found and fixed there: one touch on "Forget the address" deleted it for the tablet and the box, and a notice was cut off in the tablet's small bar.
+Found and fixed there: one touch on "Forget the address" deleted it for the tablet and the box, and a notice was cut off in the tablet's small bar. On the page of a series on the box, pressing "Newest first" or "Add to my list" moved the selection to "Play", so that a second press played. What was changed on the box's own pages about the order of episodes or the row of what was begun reached a phone only when the TV began or stopped playing.
 
 ### Still to be tried on a device
 
-The lock screen of an iPhone; losing the network in mid-film on an iPhone; STOP and a new fetch on Android; whether a cast channel ends too early when the provider answers 403 for a moment after a cut; signing in with a real account; headers with a provider that wants them; a programme that is over, against a real server; the Android vault with an address of a list.
+The lock screen of an iPhone; losing the network in mid-film on an iPhone; STOP and a new fetch on Android; whether a cast channel ends too early when the provider answers 403 for a moment after a cut; signing in with a real account; the end of a real subscription; the backup and the guide channel on an iPhone and a Mac; headers with a provider that wants them; a programme that is over, against a real server; the Android vault with an address of a list.
 
 This file is written for whoever does the work next, person or model. Each item says where, what is wrong, how it shows, and what a fix could look like. Line numbers are those of commit `84db3b0`; find the code by the function name if they have moved.
 
