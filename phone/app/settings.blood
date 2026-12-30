@@ -46,6 +46,8 @@ fn State.setting_lines(s: State) -> Vec<Setting> {
         out.push(item(if kind == .Live { .Live } else if kind == .Film { .Film } else { .Show }, name, s.say_with("shown_hidden", ["$seen", "${all - seen}"]), .EditGroups { kind }))
     }
     for l in s.pin_lines() { out.push(l.clone()) }
+    out.push(head(s.say("backup")))
+    out.push(item(.Fetch, s.say("backup_row"), s.say("backup_about"), .Backup))
     out.push(head(s.say("about")))
     out.push(item(.Check, s.say("privacy"), s.say("privacy_about"), .Privacy))
     out.push(item(.Globe, s.say("licences"), s.say("licences_about"), .Licences))

@@ -78,6 +78,42 @@ void shell_enter_account(void (^done)(NSString *)) {
 }
 @end
 
+/// For the backup: saves the file it was given, or reads the one that was chosen.
+@interface Filer : NSObject <UIDocumentPickerDelegate>
+@property(nonatomic) NSURL *saving;
+@end
+@implementation Filer
+- (void)documentPicker:(UIDocumentPickerViewController *)picker didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    (void)picker;
+    if (self.saving) { [self clean]; link_file(@"saved"); return; }
+    NSURL *file = urls.firstObject;
+    if (!file) return;
+    NSNumber *size = nil;
+    [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+    link_file(size.longLongValue > 4 << 20 ? @"big" : file_told([NSData dataWithContentsOfURL:file]));
+    [NSFileManager.defaultManager removeItemAtURL:file error:nil]; // a copy
+}
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController *)picker { (void)picker; [self clean]; }
+- (void)clean { if (self.saving) [NSFileManager.defaultManager removeItemAtURL:self.saving error:nil]; self.saving = nil; }
+@end
+static void file_pick(NSURL *saving) {
+    static Filer *filer;
+    if (!filer) filer = [Filer new];
+    if (the_screen.presentedViewController) return;
+    [filer clean];
+    filer.saving = saving;
+    UIDocumentPickerViewController *p = saving ? [[UIDocumentPickerViewController alloc] initForExportingURLs:@[ saving ] asCopy:YES] : [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[ UTTypeItem ] asCopy:YES];
+    p.delegate = filer;
+    [the_screen presentViewController:p animated:YES completion:nil];
+}
+void file_save(NSString *name, NSData *data) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSURL *at = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+        if ([data writeToURL:at options:NSDataWritingAtomic error:nil]) file_pick(at); else link_file(@"failed");
+    });
+}
+void file_read(void) { dispatch_async(dispatch_get_main_queue(), ^{ file_pick(nil); }); }
+
 void share_text(NSString *text) {
     dispatch_async(dispatch_get_main_queue(), ^{
         NSURL *link = [NSURL URLWithString:text];

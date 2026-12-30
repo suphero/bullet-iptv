@@ -97,6 +97,8 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
         }), null)
     }
 
+    /** What came of a backup; see APP_LINK_BACKUP in shell.h. */
+    fun file(what: String) = post(FILE, 0, what.toByteArray())
     private fun post(kind: Int, gen: Int = 0, body: ByteArray = ByteArray(0)) =
         tell(ByteBuffer.allocate(5 + body.size).order(ByteOrder.LITTLE_ENDIAN).put(kind.toByte()).putInt(gen).put(body).array())
 
@@ -146,6 +148,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
             PLAYER -> { ticks(); main.post { MainActivity.own(gen, data) } }
             in Cast.DIAL..Cast.FIND, Cast.SLIDE -> { ticks(); cast.order(op, gen, data) }
             SPEAK -> Said.speak(String(data))
+            BACKUP -> { if (gen == 2) main.post { MainActivity.readFile() } else String(data).let { t -> main.post { MainActivity.saveFile(t.substringBefore('\n'), t.substringAfter('\n')) } } }
             SHARE -> main.post {
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, String(data))
                 context.startActivity(Intent.createChooser(send, Said.say("send_to_mac")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -193,6 +196,6 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     private companion object {
         const val TICK = 0; const val CONNECTED = 1; const val BYTES = 2; const val CLOSED = 3; const val FOUND = 4
         const val OPEN = 5; const val CODE = 6; const val SLEEP = 7; const val WAKE = 8; const val NO_CAMERA = 9; const val PRESS = 10; const val OWN = 11; const val ASK = 12; const val HOUSE = 13; const val LIST = 14; const val LISTS = 11; const val KEEP_HOUSE = 10
-        const val DIAL = 1; const val SEND = 2; const val HANG_UP = 3; const val BROWSE = 4; const val KEEP = 5; const val FORGET = 6; const val NOW = 7; const val SHARE = 17; const val SPEAK = 18; const val PLAYER = 8; const val LATER = 20
+        const val DIAL = 1; const val SEND = 2; const val HANG_UP = 3; const val BROWSE = 4; const val KEEP = 5; const val FORGET = 6; const val NOW = 7; const val SHARE = 17; const val SPEAK = 18; const val PLAYER = 8; const val LATER = 20; const val BACKUP = 21; const val FILE = 20
     }
 }

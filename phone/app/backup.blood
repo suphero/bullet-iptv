@@ -1,0 +1,164 @@
+/// The household's data in a file, saved and read with the system's own picker. Never in it: addresses, accounts, the PIN and
+/// what belongs to this device alone. What is restored goes to the box as if it was done here, by the commands there are.
+namespace phoneapp
+
+/// `what` of an `Order.Backup`. The body of the first is the file's name, a line end and the file.
+pub const BACKUP_SAVE: u32 = 1
+pub const BACKUP_READ: u32 = 2
+
+const BACKUP_VERSION: u64 = 1
+const FAVS: u64 = 2000
+
+/// A file that was read and waits for a yes. `made` in milliseconds.
+pub struct Backup { house: House, pub made: u64 }
+
+/// `newer`: made by an app after this one; else it is no backup at all.
+pub struct NoBackup { pub newer: bool }
+
+fn State.backup_text(s: State) -> str {
+    let h = s.house.clone()
+    let all = ""
+    let keys = h.places.keys_view()
+    let places = h.places.values_view()
+    for i in 0..keys.len() {
+        if i > 0 { all.push(",") }
+        all.push("{\"key\":${std.json.encode<str>(keys[i])},\"pos\":${places[i].pos},\"dur\":${places[i].dur},\"at\":${places[i].at}}")
+    }
+    let groups = ""
+    for i in 0..h.wishes.len() {
+        if i > 0 { groups.push(",") }
+        groups.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
+    }
+    let size = if s.on_box() && s.link.heard_state { s.link.state.size } else { h.size }
+    "{\"bullet_iptv_backup\":$BACKUP_VERSION,\"made\":${s.day_ms()},\"lang\":\"${s.tongue.code()}\",\"size\":$size,\"slides\":${h.slides},\"ahead\":${h.ahead},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":[$groups],\"all\":[$all]}"
+}
+
+fn read_backup(text: str) -> Backup fails { NoBackup } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let version = c.u64_or("bullet_iptv_backup", 0) catch { _ => fail NoBackup { newer: false } }
+    if version == 0 { fail NoBackup { newer: false } }
+    if version > BACKUP_VERSION { fail NoBackup { newer: true } }
+    let made = c.u64_or("made", 0) catch { _ => fail NoBackup { newer: false } }
+    // Whatever else somebody wrote into it is not looked at.
+    let all = read_house(text) catch { _ => fail NoBackup { newer: false } }
+    let h = House.new()
+    h.favs = all.favs.filter { k => fits(k) }
+    h.recents = all.recents.filter { k => fits(k) }
+    h.wishes = all.wishes.filter { w => w.kind <= 2 && fits(w.name) }
+    for k in all.places.keys_view() { if fits(k) { h.places.insert(k.clone(), all.places.lookup(k) ?? Place {}) } }
+    h.size = all.size
+    h.slides = all.slides
+    h.ahead = all.ahead
+    h.lang = all.lang.clone()
+    Backup { house: h, made }
+}
+
+/// The box takes no other keys.
+priv fn fits(key: str) -> bool { !key.is_empty() && key.len() <= 1000 }
+
+/// What the file has and this household has not: nothing that is here is touched by it.
+fn House.lacks(h: House, b: House, now: u64) -> House {
+    let out = House.new()
+    let here: Map<str, bool> = Map.new()
+    for k in h.favs { here.insert(k.clone(), true) }
+    for k in b.favs { if h.favs.len() + out.favs.len() < FAVS && here.lookup(k).is_none() { out.favs.push(k.clone()) } }
+    for k in b.recents { if h.recents.len() + out.recents.len() < RECENTS && !h.recents.contains(k) { out.recents.push(k.clone()) } }
+    for w in b.wishes { if h.wish(w.kind, w.name).is_none() { out.wishes.push(w.clone()) } }
+    for k in b.places.keys_view() {
+        let p = b.places.lookup(k) ?? Place {}
+        // A clock that was wrong would make it win for ever.
+        let at = std.num.min<u64>(p.at, now)
+        let newer = if h.places.lookup(k) is .Some(o) { at > o.at } else { true }
+        if newer { out.places.insert(k.clone(), Place { pos: p.pos, dur: p.dur, at }) }
+    }
+    out
+}
+
+/// Each as if it was done here now, so that the box hears of it too.
+fn House.take_in(mut h: House, new: House) {
+    for i in 0..new.favs.len() { h.fav(new.favs[new.favs.len() - 1 - i], true) }
+    for w in new.wishes { h.hide(w.kind, [w.name.clone()], w.on) }
+    for k in new.places.keys_view() {
+        let p = new.places.lookup(k) ?? Place {}
+        h.place(k, p.pos, p.dur, p.at)
+    }
+    if new.recents.is_empty() { return }
+    // The last one seen goes first on the box: those from here are told again after the older ones.
+    let all = h.recents.clone()
+    for k in new.recents { all.push(k.clone()) }
+    for i in 0..all.len() { h.seen(all[all.len() - 1 - i]) }
+}
+
+fn State.save_backup(mut s: State) {
+    let (y, m, d) = liste.day_of(s.day_ms() / 1000, s.east)
+    s.orders.push(.Backup { what: BACKUP_SAVE, body: "bullet-iptv-$y-${two(m)}-${two(d)}.json\n${s.backup_text()}" })
+}
+
+/// From the shell: "saved", "failed", "big", or "text" and the file behind a line end.
+fn State.file_told(mut s: State, body: str) {
+    if body == "saved" { s.toast("backup_saved") }
+    else if body == "failed" { s.toast("backup_failed") }
+    else if body.starts_with("text\n") {
+        s.backup = .Some(read_backup(body[5..body.len()].clone()) catch {
+            NoBackup { newer } => {
+                s.toast(if newer { "backup_newer" } else { "backup_odd" })
+                return
+            }
+        })
+        s.nav.open(.Backup)
+    }
+    else { s.toast("backup_odd") }
+}
+
+/// The yes. Groups that the PIN keeps hidden need it here too.
+fn State.restore(mut s: State) {
+    let .Some(b) = s.backup.clone() else { return }
+    if s.on_box() && !s.box_is_up() {
+        s.toast("backup_box_away")
+        return
+    }
+    let new = s.house.lacks(b.house, s.day_ms())
+    if s.house.pin.is_set() && !s.pin_open {
+        for w in new.wishes { if !w.on {
+            s.ask_pin(.Restore)
+            return
+        } }
+    }
+    s.backup = .None
+    s.house.take_in(new)
+    if s.house.slides != b.house.slides { s.slides_switched() }
+    s.house.ahead = b.house.ahead
+    let size = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
+    if size != b.house.size { s.steer(.SubSize { size: b.house.size }) }
+    if !b.house.lang.is_empty() { s.speak(Tongue.of(b.house.lang).code()) }
+    if s.status == .Ready { s.regrouped() }
+    s.house.dirty = true
+    s.house_write()
+    s.pour()
+    s.toast("backup_done")
+}
+
+fn backup_page(s: State, mut v: ui.View<Msg>) {
+    let quiet = v.style(words(14.0, REGULAR, muted()))
+    let texts: Vec<str> = []
+    if s.backup is .Some(b) {
+        lines(mut v, [
+            item(.Check, s.say("backup_yes"), s.say_with("backup_from", [if b.made > 0 { s.day_text(b.made / 1000) } else { "?" }]), .BackupYes)
+            item(.Close, s.say("cancel"), s.say("backup_no"), .BackupNo)
+        ])
+        let new = s.house.lacks(b.house, s.day_ms())
+        texts.push(s.say_with("backup_new", ["${new.favs.len()}", "${new.places.len()}", "${new.recents.len()}", "${new.wishes.len()}"]))
+        texts.push(s.say("backup_rule"))
+    } else {
+        lines(mut v, [
+            item(.Fetch, s.say("backup_save"), s.say("backup_about"), .BackupSave)
+            item(.Again, s.say("backup_read"), s.say("backup_asks"), .BackupRead)
+        ])
+        for key in ["backup_out", "backup_in", "backup_rule"] { texts.push(s.say(key)) }
+    }
+    for i in 0..texts.len() {
+        v.row_ix(100 + i, ui.Box { h: .Hug, pad: ui.Insets { left: SIDE, top: 10.0, right: SIDE, bottom: 0.0 } }) { mut v =>
+            v.text_box("say", texts[i], .Fill, .Hug, quiet)
+        }
+    }
+}

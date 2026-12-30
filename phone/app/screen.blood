@@ -78,6 +78,7 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
                 .Hours { group } => { hours_page(s, mut v, group) }
                 .Pin => { pin_page(s, mut v) }
                 .NewList => { new_list_page(s, mut v) }
+                .Backup => { backup_page(s, mut v) }
                 .ListOf { id } => { list_page(s, mut v, id) }
                 _ => { if alone { page_alone(s, mut v) } else { browse(s, mut v) } }
             }
@@ -111,6 +112,7 @@ fn title(p: Page, k: Tongue) -> str {
         .Hours { .. } => k.say("tv.guide")
         .Pin => k.say("pin")
         .NewList => k.say("tv.add_list")
+        .Backup => k.say("backup")
         _ => ""
     }
 }
@@ -138,7 +140,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
     let e = s.edges
     let pad = ui.Insets { left: e.left + if f.tabs_below { SIDE } else { 12.0 }, top: e.top, right: e.right + 8.0, bottom: 0.0 }
     v.row("bar", ui.Box { h: .Fixed(BAR_H + e.top), align: .Center, gap: 4.0, pad }) { mut v =>
-        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
+        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Backup || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
         if page == .Find && f.tabs_below {
             find_bar(s, mut v, field)
             return

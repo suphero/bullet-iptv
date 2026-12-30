@@ -207,6 +207,13 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
         if (op == APP_LINK_BARS) { bars_show(body); return; }
         if (op == APP_LINK_PLAYER) { start_ticks(); own_order(gen, body); return; }
         if (op == APP_LINK_SPEAK) { words_speak([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
+        if (op == APP_LINK_BACKUP && gen == 2) { file_read(); return; }
+        if (op == APP_LINK_BACKUP) {
+            const NSRange end = [body rangeOfData:[NSData dataWithBytes:"\n" length:1] options:0 range:NSMakeRange(0, body.length)];
+            if (end.location == NSNotFound) return;
+            file_save([[NSString alloc] initWithData:[body subdataWithRange:NSMakeRange(0, end.location)] encoding:NSUTF8StringEncoding], [body subdataWithRange:NSMakeRange(NSMaxRange(end), body.length - NSMaxRange(end))]);
+            return;
+        }
         if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_LATER) { start_ticks(); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)gen * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ post(APP_LINK_TICK, 0, nil); }); return; }
         if (op == APP_LINK_NOW) { lock_show(body); return; }
@@ -233,6 +240,12 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
 void link_own(uint32_t turn, NSData *json) { post(APP_LINK_OWN, turn, json); }
 void link_list(NSString *text) { post_text(APP_LINK_LIST, text); }
 void link_press(NSString *what) { post_text(APP_LINK_PRESS, what); }
+void link_file(NSString *what) { post_text(APP_LINK_FILE, what); }
+NSString *file_told(NSData *d) {
+    if (d.length > 4 << 20) return @"big";
+    NSString *text = d ? [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding] : nil;
+    return text ? [@"text\n" stringByAppendingString:text] : @"big";
+}
 
 static void send_code(uint8_t kind, NSString *code) {
     if ([code rangeOfString:@"\n"].location != NSNotFound) code = @"";

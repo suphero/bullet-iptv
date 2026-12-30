@@ -27,6 +27,12 @@ pub enum Msg {
     ListEvery
     ListNow
     ListForget
+    /// The page about the backup, and what is on it.
+    Backup
+    BackupSave
+    BackupRead
+    BackupYes
+    BackupNo
     ListEnds
     ListTake { yes: bool }
     /// The page with the ways to add a list; New: by its address, an account or a file. Of: the page of one list.
@@ -181,6 +187,8 @@ pub struct State {
     /// The PIN that is being typed, and whether it was right since the page with the groups is open.
     asking: Option<Asking> = .None
     pin_open: bool = false
+    /// A backup that was read and waits for a yes.
+    backup: Option<Backup> = .None
     /// When the timer ends what plays, on the clock of the wall (0: never), its length in minutes, and when something last played.
     nap_at: u64 = 0
     nap_min: u64 = 0
@@ -581,6 +589,7 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Settings => (SETTINGS, .None)
         .Pin => (DEVICE, .None)
         .NewList => (DEVICE, .None)
+        .Backup => (DEVICE, .None)
         .ListOf { .. } => (DEVICE, .None)
         .Hours { .. } => (HOURS, .None)
         .Home => (HOME, s.row_at(y))
@@ -775,6 +784,14 @@ fn State.act(mut s: State, msg: Msg) {
         .About { rec, from } => { s.about = .Some((rec, from)) }
         .Unabout => { s.about = .None }
         .PinSet => { s.ask_pin(.Set) }
+        .Backup => {
+            s.backup = .None
+            s.nav.open(.Backup)
+        }
+        .BackupSave => { s.save_backup() }
+        .BackupRead => { s.orders.push(.Backup { what: BACKUP_READ, body: "" }) }
+        .BackupYes => { s.restore() }
+        .BackupNo => { s.backup = .None }
         .PinRemove => { if s.house.pin.is_set() { s.ask_pin(.Remove) } }
         .Digit { n } => { s.digit(n) }
         .Rub => { s.rub() }

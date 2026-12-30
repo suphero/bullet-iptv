@@ -20,6 +20,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - A programme guide by time for a group of channels, and a channel's day with short texts. On a channel whose provider keeps its past (`catchup` in the list), what is over can be watched again
 - Sign in with a server, a user name and a password instead of an address, when the provider gave you those
 - When the subscription ends: from the list itself if it says so; for an account, the provider is asked once when you press the row in the settings, never by itself
+- A backup of favourites, places, recent channels, hidden groups and settings in a file, on phones, tablets and the Mac. Addresses, the account and the PIN are not in it, and restoring only adds what is missing
 - Up to five lists, one of them in use. Changing back to one that was there before is immediate; favorites and continue watching are common to all
 - A PIN of four digits before hidden groups are shown again, on each device by itself. It stops somebody who holds the remote or the phone, not somebody who pairs another phone
 - Channel numbers from the list: search by number, or the digit keys of the TV's remote

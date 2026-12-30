@@ -13,5 +13,11 @@ void link_own(uint32_t turn, NSData *json);
 void link_press(NSString *what);
 /// The system's sheet for giving a text to a device or a person; the shell has it.
 void share_text(NSString *text);
+/* Saves a file of this name, or reads one, with the system's own picker; nothing is told when the person thinks better of it. */
+void file_save(NSString *name, NSData *data);
+void file_read(void);
+void link_file(NSString *what);
+/* What APP_LINK_FILE says of a file that was read. */
+NSString *file_told(NSData *d);
 /// The person does not allow the camera.
 void link_no_camera(void);

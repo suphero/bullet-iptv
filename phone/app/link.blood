@@ -57,6 +57,8 @@ pub enum Order {
     Later { ms: u32 }
     /// A text for the system's own sheet, where the person says whom to give it.
     Share { body: str }
+    /// One of the `BACKUP_` numbers, for the system's own file picker.
+    Backup { what: u32, body: str }
     /// The language of the shell's own texts, like "en".
     Speak { code: str }
     /// To the server here that gives the Chromecast its stream. The body may hold the address.

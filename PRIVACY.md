@@ -8,7 +8,7 @@ Last changed: 29 December 2026. This covers the Bullet IPTV apps for iPhone, App
 
 - Your channel list and, if you enter one, the address it comes from. That address can contain your provider's user name and password. It is never shown again in full and is not written to logs.
 - The programme guide's addresses, if you enter any. They are kept the same way.
-- Your favourites, where you stopped watching, recently watched channels, hidden groups and settings.
+- Your favourites, where you stopped watching, recently watched channels, hidden groups and settings. You can save these to a file of your own; addresses, the account and the PIN are not in it.
 
 Devices that you pair share these with each other directly over your home network, through an encrypted connection. They do not pass through any other server.
 

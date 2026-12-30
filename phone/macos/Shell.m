@@ -23,6 +23,27 @@ static unsigned long long memory(void) {
 }
 
 void share_text(NSString *text) { (void)text; } // only a phone invites
+void file_save(NSString *name, NSData *data) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSSavePanel *p = [NSSavePanel savePanel];
+        p.nameFieldStringValue = name;
+        [p beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) {
+            if (r == NSModalResponseOK && p.URL) link_file([data writeToURL:p.URL options:NSDataWritingAtomic error:nil] ? @"saved" : @"failed");
+        }];
+    });
+}
+void file_read(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NSOpenPanel *p = [NSOpenPanel openPanel];
+        p.prompt = words(@"choose");
+        [p beginSheetModalForWindow:the_window completionHandler:^(NSModalResponse r) {
+            if (r != NSModalResponseOK || !p.URL) return;
+            NSNumber *size = nil;
+            [p.URL getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+            link_file(size.longLongValue > 4 << 20 ? @"big" : file_told([NSData dataWithContentsOfURL:p.URL]));
+        }];
+    });
+}
 void app_ask(uint32_t what) {
     if (what == APP_ASK_ACCEPT) keeper_accept();
     else if (what == APP_ASK_DISCARD) keeper_discard();

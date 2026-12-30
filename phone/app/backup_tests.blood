@@ -1,0 +1,163 @@
+namespace phoneapp
+
+const NOW_S: u64 = 1798620000
+
+priv fn filed(mut s: State, text: str) { s.linked(text_event(LINK_FILE, 0, text)) }
+
+/// What the shell is told to save: the file's name and the file.
+priv fn saved(s: State) -> (str, str) {
+    for o in s.orders { if o is .Backup { what, body } { if what == BACKUP_SAVE {
+        let at = body.find("\n") catch { _ => return ("", "") }
+        return (body[0..at].clone(), body[at + 1..body.len()].clone())
+    } } }
+    ("", "")
+}
+
+/// A household with something of everything.
+priv fn full() -> State {
+    let s = ready()
+    at_ms(mut s, 0)
+    s.house.fav("1:1:1:2:TRA", true)
+    s.house.fav("1:2:1:2:TRB", true)
+    s.house.hide(1, ["Korku"], true)
+    s.house.place("1:1:1:2:TRA", 700000, 3600000, 5000)
+    s.house.place(liste.NEWEST, 1, 0, 6000)
+    s.house.seen("0:9:1:2:TRKanal")
+    s.house.size = 2
+    s.house.ahead = 20
+    s.house.slides = false
+    s
+}
+
+test "a_backup_has_what_was_chosen_and_nothing_secret" {
+    let s = full()
+    s.house.pin.keep("1234", 5)
+    s.house.cast = CastSpot { id: "tv-id", name: "Salon" }
+    listed(mut s, "address\nhttp://secret.example/get.php?username=ali&password=gizli")
+    s.orders.clear()
+    apply(mut s, .BackupSave)
+    let (name, text) = saved(s)
+    assert name.starts_with("bullet-iptv-") && name.ends_with(".json")
+    for no in ["secret", "ali", "gizli", s.house.pin.hash.clone(), s.house.pin.salt.clone(), "tv-id", "Salon", "http", "\"pin\"", "\"list\"", "\"guide\""] { assert !text.contains(no) }
+    let b = read_backup(text)?
+    assert b.house.favs == ["1:2:1:2:TRB", "1:1:1:2:TRA"] && b.house.wish(1, "Korku") == .Some(true) && b.house.recents.len() == 1
+    assert b.house.places.len() == 2 && b.house.size == 2 && b.house.ahead == 20 && !b.house.slides && b.house.lang == "tr" && b.made == s.day_ms()
+}
+
+test "a_new_phone_gets_everything_back_after_a_yes" {
+    let old = full()
+    apply(mut old, .BackupSave)
+    let (_, text) = saved(old)
+    let s = ready()
+    at_ms(mut s, 1000)
+    s.speak("en")
+    filed(mut s, "text\n$text")
+    // Nothing happens before the yes, and the page says what would come.
+    assert s.nav.page() == .Backup && s.house.favs.is_empty() && names(s).contains(s.say("backup_yes"))
+    apply(mut s, .BackupYes)
+    assert s.house.favs == old.house.favs && s.house.recents == old.house.recents && s.house.wish(1, "Korku") == .Some(true)
+    assert (s.house.places.lookup("1:1:1:2:TRA") ?? Place {}).pos == 700000 && (s.house.places.lookup(liste.NEWEST) ?? Place {}).pos == 1
+    assert s.house.size == 2 && s.house.ahead == 20 && !s.house.slides && s.house.lang == "tr" && s.backup.is_none()
+    assert House.read(s.house.write()).favs == old.house.favs
+}
+
+test "what_is_newer_here_stays" {
+    let old = full()
+    apply(mut old, .BackupSave)
+    let (_, text) = saved(old)
+    let s = ready()
+    at_ms(mut s, 1000)
+    s.house.fav("1:3:1:2:TRC", true)
+    s.house.hide(1, ["Korku"], false)
+    s.house.place("1:1:1:2:TRA", 900000, 3600000, 5001)
+    s.house.seen("0:8:1:2:TRYeni")
+    s.house.changes.clear()
+    filed(mut s, "text\n$text")
+    apply(mut s, .BackupYes)
+    assert s.house.is_fav("1:3:1:2:TRC") && s.house.favs.len() == 3
+    assert s.house.wish(1, "Korku") == .Some(false) && (s.house.places.lookup("1:1:1:2:TRA") ?? Place {}).pos == 900000
+    assert s.house.recents == ["0:8:1:2:TRYeni", "0:9:1:2:TRKanal"]
+    // A no leaves everything alone.
+    filed(mut s, "text\n$text")
+    let before = s.house.write()
+    apply(mut s, .BackupNo)
+    assert s.backup.is_none() && s.house.write() == before
+}
+
+test "a_place_from_the_future_does_not_hold_for_ever" {
+    let s = ready()
+    at_ms(mut s, 0)
+    filed(mut s, "text\n{\"bullet_iptv_backup\":1,\"all\":[{\"key\":\"1:1:1:2:TRA\",\"pos\":5,\"dur\":9,\"at\":99999999999999}]}")
+    apply(mut s, .BackupYes)
+    assert (s.house.places.lookup("1:1:1:2:TRA") ?? Place {}).at == s.day_ms()
+}
+
+test "a_full_household_loses_nothing_to_a_backup" {
+    let s = ready()
+    at_ms(mut s, 0)
+    for i in 0..1999u64 { s.house.favs.push("1:$i:1:2:TRX") }
+    for i in 0..50u64 { s.house.recents.push("0:$i:1:2:TRY") }
+    filed(mut s, "text\n{\"bullet_iptv_backup\":1,\"fav\":[\"a\",\"b\",\"c\"],\"recent\":[\"0:77:1:2:TRZ\"]}")
+    apply(mut s, .BackupYes)
+    assert s.house.favs.len() == 2000 && s.house.favs[0] == "a" && s.house.is_fav("1:1998:1:2:TRX") && !s.house.is_fav("b")
+    assert s.house.recents.len() == 50 && !s.house.recents.contains("0:77:1:2:TRZ")
+}
+
+test "other_files_are_told_apart" {
+    let s = ready()
+    for (text, say) in [("text\n#EXTM3U\n", "backup_odd"), ("text\n{}", "backup_odd"), ("text\n", "backup_odd"), ("big", "backup_odd"), ("text\n{\"bullet_iptv_backup\":2}", "backup_newer"), ("failed", "backup_failed"), ("saved", "backup_saved")] {
+        filed(mut s, text)
+        assert s.backup.is_none() && s.toast_ == s.say(say)
+    }
+}
+
+test "the_box_gets_a_backup_by_the_usual_commands" {
+    let old = full()
+    apply(mut old, .BackupSave)
+    let (_, text) = saved(old)
+    let s = paired()
+    at_ms(mut s, 1000)
+    s.house.changes.clear()
+    s.house.sending = .None
+    s.orders.clear()
+    filed(mut s, "text\n$text")
+    apply(mut s, .BackupYes)
+    assert spoken(s).contains("\"t\":\"fav\"") && spoken(s).contains("subsize")
+    let left: Vec<What> = []
+    for c in s.house.changes { left.push(c.what) }
+    assert left.contains(.Hide) && left.contains(.Place) && left.contains(.Seen)
+    // Without the box in reach its newer word is not known: nothing is restored over it.
+    let far = paired()
+    far.linked(text_event(LINK_CLOSED, far.link.gen, ""))
+    filed(mut far, "text\n$text")
+    apply(mut far, .BackupYes)
+    assert far.house.favs.is_empty() && far.backup.is_some()
+}
+
+test "a_backup_does_not_open_what_the_pin_locks" {
+    let s = locked("1234")
+    s.pin_open = false
+    let text = "text\n{\"bullet_iptv_backup\":1,\"hidden\":[{\"kind\":0,\"name\":\"XXX\",\"on\":false}]}"
+    filed(mut s, text)
+    apply(mut s, .BackupYes)
+    assert s.nav.page() == .Pin && s.house.wish(0, "XXX") == .None
+    typed_pin(mut s, "1234")
+    assert s.house.wish(0, "XXX") == .Some(false) && s.nav.page() == .Backup && s.backup.is_none()
+    // One that only hides needs no PIN.
+    s.pin_open = false
+    filed(mut s, "text\n{\"bullet_iptv_backup\":1,\"hidden\":[{\"kind\":0,\"name\":\"YYY\",\"on\":true}]}")
+    apply(mut s, .BackupYes)
+    assert s.house.wish(0, "YYY") == .Some(true)
+}
+
+test "the_page_says_what_is_not_in_the_file" {
+    let s = ready()
+    s.speak("en")
+    apply(mut s, .Backup)
+    let on = names(s)
+    for key in ["backup_out", "backup_in", "backup_rule", "backup_save", "backup_read"] { assert on.contains(s.say(key)) }
+    apply(mut s, .BackupRead)
+    let asked = false
+    for o in s.orders { if o is .Backup { what, .. } { if what == BACKUP_READ { asked = true } } }
+    assert asked
+}

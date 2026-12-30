@@ -21,7 +21,7 @@ pub fn State.beside(s: State) -> Option<Page> {
     if columns(s.view_w) < 3 || s.status != .Ready || !(s.nav.tab == .Films || s.nav.tab == .Shows) { return .None }
     let p = s.nav.page()
     if is_detail(p) { return .Some(p) }
-    if p is .Groups { .. } || p == .Device || p == .Remote || p == .Pin || p == .NewList || p is .ListOf { .. } || p is .Tracks { .. } { return .None }
+    if p is .Groups { .. } || p == .Device || p == .Remote || p == .Pin || p == .NewList || p == .Backup || p is .ListOf { .. } || p is .Tracks { .. } { return .None }
     let items = s.items()
     if items.is_empty() { return .None }
     .Some(if s.nav.tab == .Shows { Page.Show { show: items[0] } } else { Page.Film { rec: items[0] } })

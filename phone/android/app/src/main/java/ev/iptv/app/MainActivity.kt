@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.os.Debug
 import android.util.Log
@@ -174,6 +175,27 @@ class MainActivity : Activity() {
         try { startActivityForResult(i, CHOSEN) } catch (_: ActivityNotFoundException) { news(Native.UNREADABLE) }
     }
 
+    /** For the backup, with the system's own picker. The text waits in a file: the app may be stopped while the picker is open. */
+    private val waiting get() = File(cacheDir, "backup.json")
+    private fun saveFile(name: String, text: String) {
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name)
+        @Suppress("DEPRECATION")
+        try { waiting.writeText(text); startActivityForResult(i, SAVED) } catch (_: ActivityNotFoundException) { box?.file("failed") } catch (_: IOException) { box?.file("failed") }
+    }
+    private fun readFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        @Suppress("DEPRECATION")
+        try { startActivityForResult(i, READ) } catch (_: ActivityNotFoundException) { box?.file("big") }
+    }
+    private fun saved(to: Uri): String = try {
+        contentResolver.openOutputStream(to, "wt")!!.use { out -> waiting.inputStream().use { it.copyTo(out) } }; "saved"
+    } catch (_: Exception) { "failed" } finally { waiting.delete() }
+    private fun read(from: Uri): String = try {
+        val all = java.io.ByteArrayOutputStream()
+        contentResolver.openInputStream(from)!!.use { input -> val b = ByteArray(1 shl 16); while (all.size() <= MOST_BACKUP) { val n = input.read(b); if (n < 0) break; all.write(b, 0, n) } }
+        if (all.size() > MOST_BACKUP) "big" else "text\n" + all.toString("UTF-8")
+    } catch (_: Exception) { "big" }
+
     @Deprecated("The plain Activity has no other way")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         if (request == SCANNED) {
@@ -181,6 +203,7 @@ class MainActivity : Activity() {
             return
         }
         val from = data?.data
+        if (request == SAVED || request == READ) { if (result == RESULT_OK && from != null) worker.execute { box?.file(if (request == SAVED) saved(from) else read(from)) }; return }
         if (request != CHOSEN || result != RESULT_OK || from == null) return
         news(Native.TAKING)
         worker.execute {
@@ -224,6 +247,9 @@ class MainActivity : Activity() {
         private val worker = Executors.newSingleThreadExecutor()
         private const val CHOSEN = 1
         private const val SCANNED = 2
+        private const val SAVED = 3
+        private const val READ = 4
+        private const val MOST_BACKUP = 4 shl 20
         @SuppressLint("StaticFieldLeak") // Holds the application, not a screen.
         private var box: BoxLink? = null
         fun link(op: Int, gen: Int, data: ByteArray) { box?.order(op, gen, data) }
@@ -244,6 +270,8 @@ class MainActivity : Activity() {
         /** Hands the small programme guide to the screen. */
         fun guide(small: ByteArray) { screen?.post(Native.GUIDE_READY, small) }
         fun press(what: String) { box?.press(what) }
+        fun saveFile(name: String, text: String) { screen?.saveFile(name, text) }
+        fun readFile() { screen?.readFile() }
         fun own(turn: Int, json: ByteArray) { screen?.player?.order(turn, json) }
         /** The app was swiped away: without a screen nothing answers any more. */
         fun gone() { box?.drop() }

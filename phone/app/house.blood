@@ -64,7 +64,7 @@ fn State.set_hidden(mut s: State, kind: liste.Kind, groups: [u32], on: bool) {
 }
 
 /// The groups changed: every page that lists something is made anew, where it was.
-priv fn State.regrouped(mut s: State) {
+fn State.regrouped(mut s: State) {
     let kept = s.remember()
     s.wish_groups()
     s.resolve()

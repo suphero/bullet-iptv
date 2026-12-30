@@ -2,7 +2,7 @@
 namespace phoneapp
 
 @derive(Copy, Eq)
-pub enum Page { Home, Live, Films, Shows, Find, Film { rec: u32 }, Show { show: u32 }, Groups { kind: liste.Kind }, Choose { kind: liste.Kind }, Settings, Device, Remote, Watch, Tracks { audio: bool }, Day { rec: u32 }, Hours { group: u32 }, Pin, NewList, ListOf { id: u32 } }
+pub enum Page { Home, Live, Films, Shows, Find, Film { rec: u32 }, Show { show: u32 }, Groups { kind: liste.Kind }, Choose { kind: liste.Kind }, Settings, Device, Remote, Watch, Tracks { audio: bool }, Day { rec: u32 }, Hours { group: u32 }, Pin, Backup, NewList, ListOf { id: u32 } }
 
 pub struct Nav { tab: Page, over: Vec<Page> }
 
