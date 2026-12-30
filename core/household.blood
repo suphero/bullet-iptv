@@ -93,6 +93,7 @@ pub fn Catalog.recall(c: Catalog, texts: [str], places: [Left], h: Hidden) -> (V
             of.push(i)
         }
     }
+    let said = of.len()
     let begun = Begun.nothing()
     for i in 0..places.len() {
         let name = places[i].key.clone()
@@ -114,7 +115,7 @@ pub fn Catalog.recall(c: Catalog, texts: [str], places: [Left], h: Hidden) -> (V
     let n: u64 = 0
     for i in 0..texts.len() {
         let r = NONE
-        if n < of.len() && of[n] == i {
+        if n < said && of[n] == i {
             if all[n] is .Some(x) { if !h.has(c.rec(x).group) { r = x } }
             n += 1
         } else if c.show_of_key(texts[i]) is .Some(w) { r = c.stand_in(w, h) }

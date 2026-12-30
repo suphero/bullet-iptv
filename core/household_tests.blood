@@ -52,3 +52,16 @@ test "the_newest_first_turns_what_is_shown_and_nothing_else" {
     let (_, back) = c.recall([], [seen, Left { key: NEWEST, pos: 0, dur: 0, at: 7 }], h)
     assert !back.newest
 }
+
+test "a_list_with_only_series_on_it_leaves_the_places_alone" {
+    let src = "#EXTM3U\n"
+    for i in 1..=3u64 { src.push("#EXTINF:-1 group-title=\"D\",Dizi S01E0$i\nhttp://h/series/u/p/${10 + i}.mkv\n") }
+    let b = Builder.new()
+    let _ = feed(mut b, src, true)
+    let c = finish(move b)
+    let h = Hidden.nothing()
+    let places: Vec<Left> = [Left { key: key_text(c.key(0)), pos: 99000, dur: 100000, at: 5 }, Left { key: key_text(c.key(1)), pos: 99000, dur: 100000, at: 6 }]
+    let (stand, begun) = c.recall(["3:0:0:0:Dizi", "nothing"], places, h)
+    assert stand == [c.stand_in(0, h), NONE]
+    assert begun.seen.contains(0) && begun.seen.contains(1) && begun.seen.len() == 2
+}
