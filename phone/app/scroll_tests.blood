@@ -11,6 +11,7 @@ fn pan(moves: Vec<(f32, f32)>) -> str {
             .None => out.push("- ")
             .Page { dy } => out.push("p${dy.to_i64()} ")
             .Row { row, dx } => out.push("r$row:${dx.to_i64()} ")
+            .Side { x } => out.push("s${x.to_i64()} ")
         }
     }
     out

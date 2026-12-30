@@ -14,7 +14,8 @@ fn Drive.start(mut d: Drive, way: u8, mut f: Frames) {
 
 /// One step for the frame at `now`. True while it needs more frames.
 pub fn State.step(mut s: State, now: u64) -> bool needs { Shell } {
-    if !s.drive.on { return false }
+    let gliding = s.glided(now)
+    if !s.drive.on { return gliding }
     s.frames.tick(now)
     if s.drive.from == 0 { s.drive.from = now }
     let dt = if s.drive.last == 0 { 0.0 } else { (now - s.drive.last).to_f32() / 1.0e9 }

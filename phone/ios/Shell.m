@@ -312,7 +312,12 @@ static void type_fast(UIView *view, NSString *words) {
     [screen didMoveToParentViewController:root];
     self.window.rootViewController = root;
     bars_start(root.view, ^(uint8_t what) { [screen postEvent:APP_BAR data:[NSData dataWithBytes:&what length:1]]; },
-        ^(uint8_t n) { const uint8_t d[2] = { n, 0 }; [screen postEvent:APP_OPEN_TAB data:[NSData dataWithBytes:d length:2]]; });
+        ^(uint8_t n) { const uint8_t d[2] = { n, 0 }; [screen postEvent:APP_OPEN_TAB data:[NSData dataWithBytes:d length:2]]; },
+        ^(uint8_t phase, CGFloat x) {
+            const uint16_t at = (uint16_t)MIN(65535, lrint(x / blood_zoom * 16));
+            const uint8_t d[3] = { phase, (uint8_t)at, (uint8_t)(at >> 8) };
+            [screen postEvent:APP_EDGE data:[NSData dataWithBytes:d length:3]];
+        });
     own_start(video, ^(uint32_t turn, NSData *json) { link_own(turn, json); });
     [self.window makeKeyAndVisible];
     start_posters(^(NSData *payload) { [screen postEvent:APP_POSTER data:payload]; });

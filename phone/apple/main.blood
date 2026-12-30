@@ -40,8 +40,8 @@ pub fn close(handle: u64) -> bool {
 
 @export("blood_ios_event")
 pub fn event(handle: u64, kind: u32, mods: u32, a: i32, b: i32, now_ns: u64, reduce_motion: bool, text: [u8]) -> u32 {
-    let _ = reduce_motion
     let r = std.hot.box_take<Root>(handle)
+    r.app.still = reduce_motion
     r.app.now = std.perf.now_ns() / 1000000
     let ev = ui.engine.HostEvent { kind, mods, a, b, t_ns: now_ns }
     if kind == ui.engine.EV_COMMIT || kind == ui.engine.EV_PREEDIT {

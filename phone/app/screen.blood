@@ -54,48 +54,78 @@ priv fn toast_over(s: State, mut v: ui.View<Msg>, text: str) {
 priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.View<Msg>) -> ()) {
     let root = v.style(ui.Style { bg: .Some(ground()) })
     v.col("root", ui.Box { h: .Fill, style: root }) { mut v =>
-        // These run under the status bar, with the way back on the picture.
-        let alone = is_detail(page) && s.beside().is_none()
-        if !alone && !(page == .Home && f.tabs_below) { bar(s, mut v, f, page, field) }
-        v.col("page", ui.Box { h: .Fill }) { mut v =>
-            match page {
-                .Home => {
-                    if f.tabs_below {
-                        v.stack("under", ui.Box { h: .Fill }) { mut v =>
-                            home(s, mut v)
-                            corner(s, mut v)
-                        }
-                    } else { home(s, mut v) }
-                }
-                .Groups { kind } => { edit_groups(s, mut v, kind) }
-                .Choose { kind } => { choose_page(s, mut v, kind) }
-                .Settings => { settings_page(s, mut v) }
-                .Section { of } => { part_page(s, mut v, of) }
-                .Find => { find_page(s, mut v) }
-                .Device => { device_page(s, mut v) }
-                .Remote => { remote_page(s, mut v) }
-                .Tracks { audio } => { tracks_page(s, mut v, audio) }
-                .Day { rec } => {
-                    if s.can_pick() { lines(mut v, [s.pick_line(rec)]) }
-                    guide_page(s, mut v, rec)
-                }
-                .Pick { rec } => { pick_page(s, mut v, rec) }
-                .Hours { group } => { hours_page(s, mut v, group) }
-                .Pin => { pin_page(s, mut v) }
-                .NewList => { new_list_page(s, mut v) }
-                .Backup => { backup_page(s, mut v) }
-                .ListOf { id } => { list_page(s, mut v, id) }
-                _ => { if alone { page_alone(s, mut v) } else { browse(s, mut v) } }
-            }
-        }
-        if s.floats() {
-            // These do not scroll, so their lower end stays above the glass.
-            if page == .Remote || page == .Pin { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
+        if !s.glide.on {
+            top_bar(s, mut v, f, page, field)
+            one_page(s, mut v, f, page)
+            if !s.floats() { foot(s, mut v, f, page) }
             return
         }
-        if s.strip_shown() { tv_strip(s, mut v) }
-        if f.tabs_below && page != .Remote { tabs(s, mut v) }
+        // What both pages have stays where it is.
+        s.nav.look(s.glide.other)
+        let other = s.nav.page()
+        s.nav.look(0)
+        let tabs = s.nav.over.is_empty() && s.glide.other != UNDER
+        let top = tabs && !f.tabs_below
+        let low = s.floats() || (page != .Remote && other != .Remote)
+        if top { top_bar(s, mut v, f, page, field) }
+        side_by_side(s, mut v) { mut v, _ =>
+            let g = s.frame()
+            let p = s.nav.page()
+            if !top { top_bar(s, mut v, g, p, field) }
+            one_page(s, mut v, g, p)
+            if !low { foot(s, mut v, g, p) }
+        }
+        if low && !s.floats() { foot(s, mut v, f, page) }
     }
+}
+
+/// A film's page runs under the status bar, with the way back on the picture.
+priv fn stands_alone(s: State, page: Page) -> bool { is_detail(page) && s.beside().is_none() }
+
+priv fn top_bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.View<Msg>) -> ()) {
+    if !stands_alone(s, page) && !(page == .Home && f.tabs_below) { bar(s, mut v, f, page, field) }
+}
+
+/// What the TV plays, and the tabs.
+priv fn foot(s: State, mut v: ui.View<Msg>, f: Frame, page: Page) {
+    if s.strip_shown() { tv_strip(s, mut v) }
+    if f.tabs_below && page != .Remote { tabs(s, mut v) }
+}
+
+priv fn one_page(s: State, mut v: ui.View<Msg>, f: Frame, page: Page) {
+    v.col("page", ui.Box { h: .Fill }) { mut v =>
+        match page {
+            .Home => {
+                if f.tabs_below {
+                    v.stack("under", ui.Box { h: .Fill }) { mut v =>
+                        home(s, mut v)
+                        corner(s, mut v)
+                    }
+                } else { home(s, mut v) }
+            }
+            .Groups { kind } => { edit_groups(s, mut v, kind) }
+            .Choose { kind } => { choose_page(s, mut v, kind) }
+            .Settings => { settings_page(s, mut v) }
+            .Section { of } => { part_page(s, mut v, of) }
+            .Find => { find_page(s, mut v) }
+            .Device => { device_page(s, mut v) }
+            .Remote => { remote_page(s, mut v) }
+            .Tracks { audio } => { tracks_page(s, mut v, audio) }
+            .Day { rec } => {
+                if s.can_pick() { lines(mut v, [s.pick_line(rec)]) }
+                guide_page(s, mut v, rec)
+            }
+            .Pick { rec } => { pick_page(s, mut v, rec) }
+            .Hours { group } => { hours_page(s, mut v, group) }
+            .Pin => { pin_page(s, mut v) }
+            .NewList => { new_list_page(s, mut v) }
+            .Backup => { backup_page(s, mut v) }
+            .ListOf { id } => { list_page(s, mut v, id) }
+            _ => { if stands_alone(s, page) { page_alone(s, mut v) } else { browse(s, mut v) } }
+        }
+    }
+    // These do not scroll, so their lower end stays above the glass.
+    if s.floats() && (page == .Remote || page == .Pin) { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
 }
 
 pub const TABS: [Page; 5] = [.Home, .Live, .Films, .Shows, .Find]
@@ -130,7 +160,7 @@ priv fn tabs(s: State, mut v: ui.View<Msg>) {
     let pad = ui.Insets { left: 6.0, top: 6.0, right: 6.0, bottom: s.edges.bottom }
     v.row("tabs", ui.Box { h: .Fixed(TABS_H + s.edges.bottom), pad }) { mut v =>
         for i in 0..5u64 {
-            let on = s.nav.tab == TABS[i]
+            let on = s.nav.at() == TABS[i]
             let c = if on { ink() } else { muted() }
             v.col_ix(i, ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
                 v.on_click(.Tab { page: TABS[i] })
@@ -168,7 +198,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
             return
         }
         for i in 0..4u64 {
-            let on = s.nav.tab == TABS[i]
+            let on = s.nav.at() == TABS[i]
             v.col_ix(i, ui.Box { w: .Hug, h: .Fixed(BAR_H), align: .Center, justify: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
                 v.on_click(.Tab { page: TABS[i] })
                 let say = v.style(words(17.0, SEMIBOLD, if on { ink() } else { muted() }))

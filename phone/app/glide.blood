@@ -1,0 +1,198 @@
+/// Pages that move with the finger: a tab and the one beside it, or a page and the one it lies on.
+/// Two pages are declared only while this goes on.
+namespace phoneapp
+
+/// `x`: how far the open page is out of its place, to the right when positive. The other page fills what that leaves free.
+@derive(Copy)
+pub struct Glide {
+    on: bool = false
+    /// The finger still has it.
+    held: bool = false
+    x: f32 = 0.0
+    /// What `Nav.look` takes for the other page; 0 where none lies.
+    other: u32 = 0
+    /// It moves to `to` by itself, since the frame at `since`.
+    from: f32 = 0.0
+    to: f32 = 0.0
+    since: u64 = 0
+    /// The open page is left when it has arrived.
+    leaves: bool = false
+    /// Points a second, and when the finger was heard of last.
+    pace: f32 = 0.0
+    heard: u64 = 0
+}
+
+const GLIDE_NS: u64 = 240000000
+/// A finger this fast opens the page however short its way was, or takes it back.
+const FLICK: f32 = 300.0
+const FLICK_WAY: f32 = 24.0
+/// A finger that rested this long before it was lifted has no pace any more.
+const RESTED_NS: u64 = 80000000
+
+/// The way that opens the page beside without any pace.
+fn State.glide_far(s: State) -> f32 { std.num.min<f32>(s.view_w * 0.3, 160.0) }
+
+fn Glide.hear(mut g: Glide, dx: f32, now: u64) {
+    if g.heard != 0 && now > g.heard {
+        let v = dx / ((now - g.heard).to_f32() / 1.0e9)
+        g.pace = if g.pace == 0.0 { v } else { g.pace * 0.4 + v * 0.6 }
+    }
+    g.heard = now
+}
+
+/// Whether the finger, lifted now, opens the other page.
+fn State.glide_opens(s: State, now: u64) -> bool {
+    let g = s.glide
+    if g.other == 0 { return false }
+    let pace = if now > g.heard + RESTED_NS { 0.0 } else { g.pace }
+    let far = std.f32.abs(g.x)
+    if std.f32.abs(pace) >= FLICK { return (pace > 0.0) == (g.x > 0.0) && far >= FLICK_WAY }
+    far >= s.glide_far()
+}
+
+/// The number of the tab that is open, and how many a finger can reach. On a wide screen the search is a button, not a tab.
+fn State.tab_place(s: State) -> (i64, i64) {
+    let at: i64 = 0
+    for i in 0..5i64 { if s.nav.at() == TABS[i.to_u64()] { at = i } }
+    (at, if s.frame().tabs_below { 5 } else { 4 })
+}
+
+/// What `Nav.look` takes for the tab `way` further; 0 past the ends.
+fn State.tab_beside(s: State, way: i64) -> u32 {
+    let (at, count) = s.tab_place()
+    let to = at + way
+    if to < 0 || to >= count || at >= count { 0 } else { (to + 1).to_u32() }
+}
+
+/// The finger is `x` from where it went down.
+fn State.glide_tabs(mut s: State, x: f32, dx: f32, now: u64) {
+    if !s.glide.held { s.glide = Glide { on: true, held: true } }
+    // Lifting is reported as no movement: it must not count as one.
+    if dx != 0.0 { s.glide.hear(dx, now) }
+    s.glide.other = if x == 0.0 { 0 } else { s.tab_beside(if x < 0.0 { 1 } else { -1 }) }
+    // Past the last tab the page gives way a little and shows that nothing is there.
+    s.glide.x = std.num.clamp<f32>(if s.glide.other == 0 { x * 0.25 } else { x }, 0.0 - s.view_w, s.view_w)
+}
+
+/// The finger is up. `lifted`: not taken away by the system.
+fn State.glide_let_go(mut s: State, lifted: bool, now: u64) {
+    if !s.glide.on || !s.glide.held { return }
+    if lifted && s.glide_opens(now) {
+        let x = s.glide.x
+        let left = s.tab_place().0
+        s.glide = Glide {}
+        s.turn_tab(if x < 0.0 { 1 } else { -1 })
+        // The new tab is the open one from here on, and the old one moves out on the other side.
+        s.glide = Glide { on: true, x: if x < 0.0 { x + s.view_w } else { x - s.view_w }, other: (left + 1).to_u32() }
+    }
+    s.glide_to(0.0, false)
+}
+
+fn State.glide_to(mut s: State, to: f32, leaves: bool) {
+    s.glide.held = false
+    s.glide.from = s.glide.x
+    s.glide.to = to
+    s.glide.since = 0
+    s.glide.leaves = leaves
+    if s.still || s.glide.x == to { s.land() }
+}
+
+/// Ends it at once, where it was going to.
+fn State.land(mut s: State) {
+    if !s.glide.on { return }
+    let leaves = s.glide.leaves
+    s.glide = Glide {}
+    if leaves { apply(mut s, .Back) } else { s.settle() }
+}
+
+/// One step for the frame at `now`. True while it needs more frames.
+fn State.glided(mut s: State, now: u64) -> bool {
+    if !s.glide.on || s.glide.held { return false }
+    if s.glide.since == 0 { s.glide.since = now }
+    let gone = now - s.glide.since
+    if gone >= GLIDE_NS {
+        s.land()
+        return false
+    }
+    let left = 1.0 - gone.to_f32() / GLIDE_NS.to_f32()
+    s.glide.x = s.glide.to + (s.glide.from - s.glide.to) * left * left * left
+    true
+}
+
+// The way back from an edge of the screen: iOS and Android tell how far the finger is.
+
+/// The phases both shells send.
+const EDGE_BEGINS: u32 = 2
+const EDGE_MOVES: u32 = 3
+const EDGE_LEAVES: u32 = 5
+
+/// Out of the player nothing moves: the stream ends there. Neither does it where Back closes only a part of the page.
+fn State.glides_back(s: State) -> bool {
+    s.status == .Ready && s.notice().is_none() && s.can_go_back() && s.nav.page() != .Watch
+        && s.editing.is_none() && !(s.nav.page() is .Hours { .. } && s.about.is_some())
+}
+
+/// `x`: how far the finger came from its edge, to the right when positive.
+pub fn State.edge(mut s: State, phase: u32, x: f32) {
+    if !s.glide.held { s.land() }
+    if phase == EDGE_BEGINS || phase == EDGE_MOVES {
+        if s.glides_back() { s.edge_to(x) }
+    } else if phase == EDGE_LEAVES {
+        if !s.glides_back() || s.still {
+            s.glide = Glide {}
+            apply(mut s, .Back)
+            return
+        }
+        // Android's back key and its three buttons come without a movement.
+        if !s.glide.on { s.edge_to(1.0) }
+        s.glide_to(if s.glide.x < 0.0 { 0.0 - s.view_w } else { s.view_w }, true)
+    } else if s.glide.on { s.glide_to(0.0, false) }
+}
+
+fn State.edge_to(mut s: State, x: f32) {
+    if !s.glide.on {
+        s.glide = Glide { on: true, held: true, other: if s.nav.over.is_empty() { 1 } else { UNDER } }
+        // A film under the page needs its own lines; one that lies on another film keeps them until it is left.
+        if s.detail_page().is_none() {
+            s.nav.look(s.glide.other)
+            s.settle()
+            s.nav.look(0)
+        }
+    }
+    s.glide.x = std.num.clamp<f32>(x, 0.0 - s.view_w, s.view_w)
+}
+
+/// Android tells a part of the way in ten thousandths; up to about this many points that is the finger's own.
+const EDGE_WAY: f32 = 412.0
+
+/// `side`: 0 the left edge, 1 the right one, else a key.
+pub fn State.back_gesture(mut s: State, phase: u32, part: i32, side: i32) {
+    let way = part.to_f32() / 10000.0 * std.num.min<f32>(s.view_w, EDGE_WAY)
+    s.edge(phase, if side == 1 { 0.0 - way } else { way })
+}
+
+// Drawing
+
+/// The two pages side by side. Each keeps the full width; what lies outside the screen is cut off.
+fn side_by_side(s: State, mut v: ui.View<Msg>, one: |mut ui.View<Msg>, bool| -> ()) {
+    let w = s.view_w
+    let x = s.glide.x
+    let at = if x > 0.0 { x - w } else { x }
+    let clip = v.style(ui.Style { clip_children: true })
+    // As in `Strip.show`: held by the end, a wider inner row starts left of the outer one.
+    v.row("glide", ui.Box { w: .Fixed(w), h: .Fill, justify: .End, style: clip }) { mut v =>
+        v.row("in", ui.Box { w: .Fixed(w - at), h: .Fill }) { mut v =>
+            for i in 0..2u64 {
+                let other = (i == 0) == (x > 0.0)
+                v.col_ix(i, ui.Box { w: .Fixed(w), h: .Fill, style: clip }) { mut v =>
+                    if !other { one(mut v, false) }
+                    else if s.glide.other != 0 {
+                        s.nav.look(s.glide.other)
+                        one(mut v, true)
+                        s.nav.look(0)
+                    }
+                }
+            }
+        }
+    }
+}

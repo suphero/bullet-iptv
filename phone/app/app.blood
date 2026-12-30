@@ -231,6 +231,9 @@ pub struct State {
     find_ladder: Ladder
     /// The film or series on the screen, and what belongs to it.
     detailed: Option<Page> = .None
+    /// Pages on their way, and whether the device is set to show no movement.
+    glide: Glide = Glide {}
+    pub still: bool = false
     season: u32 = 0
     seasons: Strip
     alike: Row
@@ -362,6 +365,8 @@ pub fn external(mut s: State, code: i32, data: [u8], host: u64) needs { ui.Windo
     else if code == LINK { s.linked(data) }
     else if code == GUIDE_READY { s.take_guide(data) }
     else if code == BAR && data.len() == 1 { s.bar_touched(data[0]) }
+    // The phase, then the way in sixteenths of a point.
+    else if code == EDGE && data.len() == 3 { s.edge(data[0].to_u32(), (data[1].to_u32() | (data[2].to_u32() << 8)).to_f32() / 16.0) }
     else if code == GLASS && data.len() == 2 {
         s.glass = true
         s.set_edges(ui.Insets { left: 0.0, top: data[1].to_f32(), right: 0.0, bottom: data[0].to_f32() })
@@ -413,43 +418,40 @@ pub fn State.sense(mut s: State, ev: ui.engine.HostEvent) -> bool {
         s.mouse_y = b
         if s.mac && moved && a >= 0.0 && s.nav.page() == .Watch { s.own.show_until = s.now + CONTROLS_MS }
     }
-    else if ev.kind == ui.engine.EV_DOWN { return s.touch(a, b, ev.t_ns) }
+    else if ev.kind == ui.engine.EV_DOWN {
+        // What still moves by itself is there at once, and the touch was only for that.
+        let moving = s.glide.on
+        s.land()
+        return s.touch(a, b, ev.t_ns) || moving
+    }
     else if ev.kind == ui.engine.EV_UP {
         s.pan.up()
         s.lifted_ns = std.perf.now_ns()
     }
     // Also sent when a drag begins, before the finger has chosen its way.
-    else if ev.kind == ui.engine.EV_BLUR { let _ = s.pan.lift() }
+    else if ev.kind == ui.engine.EV_BLUR { if s.pan.lift() { s.glide_let_go(false, ev.t_ns) } }
     else if ev.kind == ui.engine.EV_SCROLL {
         if (ev.mods >> 19) & 7 != 0 && s.pan.spent() { return false }
         if ev.mods == WHEEL_BEGINS { let _ = s.touch(s.mouse_x, s.mouse_y, ev.t_ns) }
         if (ev.mods >> 19) & 7 == COASTING { s.coasted(ev.t_ns) }
-        s.moved(a, b)
+        s.moved_at(a, b, ev.t_ns)
         let phase = (ev.mods >> 16) & 7
-        if phase == LIFT || phase == TAKEN {
-            let way = s.pan.lift()
-            if phase == LIFT && way != 0 { s.turn_tab(way) }
-        }
+        if (phase == LIFT || phase == TAKEN) && s.pan.lift() { s.glide_let_go(phase == LIFT, ev.t_ns) }
     }
     false
 }
 
 /// Fingers open the tab beside only on the tabs themselves; what lies over them has its own way back.
-fn State.turns(s: State) -> bool { !s.mac && s.status == .Ready && s.nav.over.is_empty() && s.editing.is_none() }
+fn State.turns(s: State) -> bool { !s.mac && s.status == .Ready && s.notice().is_none() && s.nav.over.is_empty() && s.editing.is_none() }
 
+/// To the tab `way` further.
 fn State.turn_tab(mut s: State, way: i64) {
-    // On a wide screen the search is a button, not a tab.
-    let count: i64 = if s.frame().tabs_below { 5 } else { 4 }
-    for i in 0..count {
-        if s.nav.tab != TABS[i.to_u64()] { continue }
-        let to = i + way
-        if to < 0 || to >= count { return }
-        apply(mut s, .Tab { page: TABS[to.to_u64()] })
-        // A wheel or a screen reader scrolls the new page without touching it first.
-        let (under, _) = s.zone(s.view_w * 0.5, s.view_h * 0.5)
-        s.under = under
-        return
-    }
+    let to = s.tab_beside(way)
+    if to == 0 { return }
+    apply(mut s, .Tab { page: TABS[(to - 1).to_u64()] })
+    // A wheel or a screen reader scrolls the new page without touching it first.
+    let (under, _) = s.zone(s.view_w * 0.5, s.view_h * 0.5)
+    s.under = under
 }
 
 /// The momentum phase both hosts send while something moves by itself.
@@ -486,10 +488,13 @@ fn State.take_row(mut s: State, row: Option<u32>) {
 
 struct HeldRow { what: RowOf, group: u32, title: str }
 
-pub fn State.moved(mut s: State, dx: f32, dy: f32) {
+pub fn State.moved(mut s: State, dx: f32, dy: f32) { s.moved_at(dx, dy, 0) }
+
+fn State.moved_at(mut s: State, dx: f32, dy: f32, now: u64) {
     match s.pan.drag(dx, dy) {
         .None => {}
         .Page { dy } => { s.scroll(dy) }
+        .Side { x } => { s.glide_tabs(x, dx, now) }
         .Row { row, dx } => {
             if row == SEASONS { let _ = s.seasons.shift(dx, s.seasons_w()) }
             else if row == ALIKE { let _ = s.alike.strip.shift(dx, s.detail_w()) }
@@ -507,6 +512,7 @@ pub fn State.moved(mut s: State, dx: f32, dy: f32) {
 
 pub fn State.resize(mut s: State, w: f32, h: f32) {
     let seen = [s.first_of(.Live), s.first_of(.Film), s.first_of(.Episode)]
+    if w != s.view_w { s.land() }
     s.view_w = w
     s.view_h = h
     for i in 0..s.rows.len() { s.rows[i].strip.fit(w) }
@@ -621,7 +627,7 @@ pub fn State.frame(s: State) -> Frame {
     if s.floats() { f.main.h = std.num.max<f32>(0.0, s.view_h - f.main.y) }
     else { f.main.h = std.num.max<f32>(0.0, f.main.h - s.strip_h()) }
     // Only films and series have something to show beside their list.
-    if f.detail_w > 0.0 && !(s.nav.tab == .Films || s.nav.tab == .Shows) {
+    if f.detail_w > 0.0 && !(s.nav.at() == .Films || s.nav.at() == .Shows) {
         f.main.w += f.detail_w
         f.detail_w = 0.0
     }
@@ -674,10 +680,11 @@ fn State.under_browse(s: State, f: Frame, x: f32, y: f32) -> (u32, Option<u32>) 
 pub fn State.kind(s: State) -> liste.Kind {
     if s.nav.page() is .Groups { kind } { return kind }
     if s.nav.page() is .Choose { kind } { return kind }
-    match s.nav.tab { .Live => .Live, .Shows => .Episode, _ => .Film }
+    match s.nav.at() { .Live => .Live, .Shows => .Episode, _ => .Film }
 }
 
 pub fn apply(mut s: State, msg: Msg) {
+    s.land()
     s.act(msg)
     s.after_act()
 }
@@ -957,12 +964,22 @@ pub fn State.fetch(mut s: State) needs { Shell } {
     if s.own_art() is .Some(a) { if a.1 == .Tall { s.need_large(a.0) } else { s.need(a.0, a.1) } }
     if s.nav.page() == .Remote && s.far() { if s.side_art() is .Some(a) { if a.1 == .Tall { s.need_large(a.0) } else { s.need(a.0, a.1) } } }
     s.fetch_detail()
+    s.fetch_page()
+    if s.glide.on && s.glide.other != 0 {
+        s.nav.look(s.glide.other)
+        s.fetch_page()
+        s.nav.look(0)
+    }
+}
+
+/// The pictures of the open page, or of the one looked at.
+fn State.fetch_page(mut s: State) needs { Shell } {
     if is_detail(s.nav.page()) && s.beside().is_none() { return }
-    if s.nav.tab == .Find {
+    if s.nav.at() == .Find {
         s.fetch_found()
         return
     }
-    if s.nav.tab != .Home {
+    if s.nav.at() != .Home {
         let at = s.grid_window()
         let (n, _) = s.grid()
         // Line 0 is the count. One line more than drawn is asked for.

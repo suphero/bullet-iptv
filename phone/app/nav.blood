@@ -4,12 +4,31 @@ namespace phoneapp
 @derive(Copy, Eq)
 pub enum Page { Home, Live, Films, Shows, Find, Film { rec: u32 }, Show { show: u32 }, Groups { kind: liste.Kind }, Choose { kind: liste.Kind }, Settings, Section { of: Part }, Device, Remote, Watch, Tracks { audio: bool }, Day { rec: u32 }, Pick { rec: u32 }, Hours { group: u32 }, Pin, Backup, NewList, ListOf { id: u32 } }
 
-pub struct Nav { tab: Page, over: Vec<Page> }
+/// `aside`: which page is being drawn when it is not the open one. Drawing only borrows the state, hence the cell.
+pub struct Nav { tab: Page, over: Vec<Page>, aside: std.sync.Atomic<u32> }
 
-pub fn Nav.new() -> Nav { Nav { tab: .Home, over: [] } }
+pub fn Nav.new() -> Nav { Nav { tab: .Home, over: [], aside: std.sync.Atomic.new<u32>(0) } }
+
+/// The page that the open one lies on, for `Nav.look`.
+const UNDER: u32 = 6
+
+/// Until `look(0)` everything is answered as if another page were open: 1 to 5 a tab, or `UNDER`.
+fn Nav.look(n: Nav, at: u32) { n.aside.store(at, .Relaxed) }
+
+/// The tab that is open, or looked at.
+pub fn Nav.at(n: Nav) -> Page {
+    let a = n.aside.load(.Relaxed)
+    if a == 0 || a == UNDER { n.tab } else { TABS[(a - 1).to_u64()] }
+}
+
+/// How many pages lie over that tab.
+fn Nav.deep(n: Nav) -> u64 {
+    let a = n.aside.load(.Relaxed)
+    if a == 0 { n.over.len() } else if a == UNDER && n.over.len() > 0 { n.over.len() - 1 } else { 0 }
+}
 
 /// The page the user sees.
-pub fn Nav.page(n: Nav) -> Page { if n.over.is_empty() { n.tab } else { n.over[n.over.len() - 1] } }
+pub fn Nav.page(n: Nav) -> Page { if n.deep() == 0 { n.at() } else { n.over[n.deep() - 1] } }
 
 /// The part of the settings that is open, also while a page lies over it.
 pub fn Nav.part(n: Nav) -> Option<Part> {

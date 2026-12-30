@@ -18,13 +18,13 @@ fn is_detail(p: Page) -> bool { match p { .Film { .. } => true, .Show { .. } => 
 
 /// The page of a film or series as the right column: the one opened, or the first of the list.
 pub fn State.beside(s: State) -> Option<Page> {
-    if columns(s.view_w) < 3 || s.status != .Ready || !(s.nav.tab == .Films || s.nav.tab == .Shows) { return .None }
+    if columns(s.view_w) < 3 || s.status != .Ready || !(s.nav.at() == .Films || s.nav.at() == .Shows) { return .None }
     let p = s.nav.page()
     if is_detail(p) { return .Some(p) }
     if p is .Groups { .. } || p == .Device || p == .Remote || p == .Pin || p == .NewList || p == .Backup || p is .ListOf { .. } || p is .Tracks { .. } { return .None }
     let items = s.items()
     if items.is_empty() { return .None }
-    .Some(if s.nav.tab == .Shows { Page.Show { show: items[0] } } else { Page.Film { rec: items[0] } })
+    .Some(if s.nav.at() == .Shows { Page.Show { show: items[0] } } else { Page.Film { rec: items[0] } })
 }
 
 /// The film or series that is on the screen, beside a list or alone.
@@ -134,6 +134,8 @@ fn State.fetch_detail(mut s: State) needs { Shell } {
 
 fn detail(s: State, mut v: ui.View<Msg>) {
     let .Some(page) = s.detailed else { return }
+    // Beside a moving page the place stays empty rather than show the film of the other one.
+    if s.detail_page() != s.detailed { return }
     let w = s.detail_w()
     let at = s.detail_ladder().window(s.y_of(DETAIL), s.room(DETAIL))
     let all = s.episodes_shown()

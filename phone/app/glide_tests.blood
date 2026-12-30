@@ -1,0 +1,227 @@
+namespace phoneapp
+
+const MS: u64 = 1000000
+
+fn touch_at(mut s: State, kind: u32, mods: u32, x: f32, ms: u64) -> bool {
+    s.sense(ui.engine.HostEvent { kind, mods, a: std.f32.to_i32(x * 16.0), b: if kind == ui.engine.EV_DOWN { 8000 } else { 0 }, t_ns: ms * MS })
+}
+
+fn pulled(page: Page, x: f32) -> State {
+    let s = on_tab(page)
+    let _ = touch_at(mut s, ui.engine.EV_DOWN, 0, 200.0, 1000)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, x, 1200)
+    s
+}
+
+fn drawn_page(s: State, mut v: ui.View<Msg>) { screen(s, mut v) { mut v => v.rect("search", ui.Box {}) } }
+
+/// Where the left and the right page of the two stand, from the left edge of the screen.
+fn two_pages(s: State) -> (Option<f32>, Option<f32>) {
+    let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, drawn_page)
+    let row = ui.key("root").child("glide").child("in")
+    let a: Option<f32> = if w.rect_of(row.index(0)) is .Some(r) { .Some(r.x) } else { .None }
+    let b: Option<f32> = if w.rect_of(row.index(1)) is .Some(r) { .Some(r.x) } else { .None }
+    (a, b)
+}
+
+test "the_page_goes_with_the_finger_and_the_next_one_follows" {
+    let s = pulled(.Live, -100.0)
+    assert s.glide.on && s.glide.x == -100.0 && s.nav.page() == .Live
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -50.0, 1300)
+    assert s.glide.x == -150.0
+    // Back past where it began: the tab on the other side.
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, 200.0, 1500)
+    assert s.glide.x == 50.0 && s.glide.other == 1
+}
+
+test "two_pages_are_drawn_side_by_side_and_only_while_they_move" {
+    assert two_pages(pulled(.Live, -100.0)) == (.Some(-100.0), .Some(290.0))
+    assert two_pages(pulled(.Live, 100.0)) == (.Some(-290.0), .Some(100.0))
+    let s = pulled(.Live, 100.0)
+    s.land()
+    assert two_pages(s) == (.None, .None) && s.nav.page() == .Live
+}
+
+test "drawing_the_other_page_leaves_the_open_one_open" {
+    let s = pulled(.Films, 100.0)
+    let _ = two_pages(s)
+    assert s.nav.page() == .Films && s.kind() == .Film
+}
+
+test "past_the_last_tab_the_page_gives_way_a_little" {
+    let s = pulled(.Find, -200.0)
+    assert s.glide.x == -50.0 && s.glide.other == 0
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1300)
+    assert s.nav.page() == .Find
+}
+
+test "the_new_tab_glides_on_from_where_the_finger_left_it" {
+    let s = pulled(.Live, -150.0)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1300)
+    // 390 wide: the new tab stood at 240, and the old one is left of it.
+    assert s.nav.page() == .Films && s.glide.x == 240.0 && s.glide.other == 2
+    assert two_pages(s) == (.Some(-150.0), .Some(240.0))
+    assert s.glided(5000 * MS) && s.glide.x == 240.0
+    assert s.glided(5120 * MS) && s.glide.x == 30.0
+    assert !s.glided(5240 * MS) && !s.glide.on && s.nav.page() == .Films
+}
+
+test "a_flick_opens_after_a_short_way_and_one_back_does_not" {
+    let s = on_tab(.Live)
+    let _ = touch_at(mut s, ui.engine.EV_DOWN, 0, 200.0, 1000)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -20.0, 1010)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -20.0, 1026)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1030)
+    assert s.nav.page() == .Films
+    let b = on_tab(.Live)
+    let _ = touch_at(mut b, ui.engine.EV_DOWN, 0, 300.0, 1000)
+    let _ = touch_at(mut b, ui.engine.EV_SCROLL, 0, -200.0, 1100)
+    let _ = touch_at(mut b, ui.engine.EV_SCROLL, 0, 20.0, 1116)
+    let _ = touch_at(mut b, ui.engine.EV_SCROLL, LIFTED, 0.0, 1120)
+    assert b.nav.page() == .Live && b.glide.x == -180.0
+}
+
+test "a_finger_that_rests_has_no_pace" {
+    let s = on_tab(.Live)
+    let _ = touch_at(mut s, ui.engine.EV_DOWN, 0, 200.0, 1000)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -20.0, 1010)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -20.0, 1026)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1400)
+    assert s.nav.page() == .Live
+}
+
+test "a_touch_ends_the_gliding_and_presses_nothing" {
+    let s = pulled(.Live, -150.0)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1300)
+    assert touch_at(mut s, ui.engine.EV_DOWN, 0, 200.0, 1350)
+    assert !s.glide.on && s.nav.page() == .Films
+    assert !touch_at(mut s, ui.engine.EV_DOWN, 0, 200.0, 1500)
+}
+
+test "where_the_device_shows_no_movement_the_tab_is_there_at_once" {
+    let s = pulled(.Live, -150.0)
+    s.still = true
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1300)
+    assert s.nav.page() == .Films && !s.glide.on
+}
+
+test "from_the_edge_the_page_moves_off_the_one_under_it" {
+    let s = on_tab(.Live)
+    s.nav.open(.Settings)
+    s.edge(EDGE_BEGINS, 5.0)
+    s.edge(EDGE_MOVES, 90.0)
+    assert s.nav.page() == .Settings && two_pages(s) == (.Some(-300.0), .Some(90.0))
+    s.edge(EDGE_LEAVES, 200.0)
+    // Left only when it has arrived, so its own lines stay as long as it is seen.
+    assert s.nav.page() == .Settings && s.glided(1000 * MS)
+    assert !s.glided(1240 * MS) && s.nav.page() == .Live && !s.glide.on
+}
+
+test "a_finger_taken_back_to_the_edge_leaves_nothing" {
+    let s = on_tab(.Live)
+    s.nav.open(.Settings)
+    s.edge(EDGE_BEGINS, 90.0)
+    s.edge(6, 20.0)
+    let _ = s.glided(1000 * MS)
+    assert !s.glided(1300 * MS) && s.nav.page() == .Settings && !s.glide.on
+}
+
+test "a_film_is_seen_under_the_page_that_leaves_it" {
+    let s = on_tab(.Films)
+    let rec = s.items()[0]
+    apply(mut s, .Film { rec })
+    apply(mut s, .Devices)
+    assert s.detailed.is_none()
+    s.edge(EDGE_BEGINS, 60.0)
+    assert s.detailed == .Some(.Film { rec })
+    s.edge(6, 0.0)
+    s.land()
+    assert s.detailed.is_none() && s.nav.page() == .Device
+}
+
+test "out_of_the_player_nothing_glides" {
+    let s = on_tab(.Live)
+    s.nav.open(.Watch)
+    s.edge(EDGE_BEGINS, 60.0)
+    assert !s.glide.on
+    s.edge(EDGE_LEAVES, 60.0)
+    assert s.nav.page() == .Live
+}
+
+test "android_leads_back_from_both_edges_and_with_a_button" {
+    let s = on_tab(.Live)
+    s.nav.open(.Settings)
+    s.back_gesture(EDGE_BEGINS, 1000, 1)
+    assert s.glide.x == -39.0 && two_pages(s) == (.Some(-39.0), .Some(351.0))
+    s.back_gesture(6, 0, 1)
+    s.land()
+    assert s.nav.page() == .Settings
+    s.back_gesture(EDGE_LEAVES, 10000, -1)
+    assert s.glide.on
+    s.land()
+    assert s.nav.page() == .Live
+    // From a tab it is the way to the first one.
+    s.back_gesture(EDGE_BEGINS, 1000, 0)
+    assert s.glide.other == 1
+    s.back_gesture(EDGE_LEAVES, 10000, 0)
+    s.land()
+    assert s.nav.page() == .Home && !s.can_go_back()
+}
+
+// Whatever is done meanwhile finds the pages in their places.
+test "another_command_ends_the_gliding_first" {
+    let s = on_tab(.Live)
+    s.nav.open(.Settings)
+    s.edge(EDGE_BEGINS, 90.0)
+    s.edge(EDGE_LEAVES, 200.0)
+    apply(mut s, .Tab { page: .Find })
+    assert s.nav.page() == .Find && !s.glide.on
+}
+
+// Every page that can lie over a tab is drawn beside the one under it.
+test "each_page_can_be_drawn_while_it_moves" {
+    let sizes: Vec<(f32, f32)> = [(390.0, 844.0), (820.0, 1100.0), (1280.0, 800.0)]
+    for (w, h) in sizes {
+        let s = wide(w, h)
+        apply(mut s, .Tab { page: .Films })
+        let rec = s.items()[0]
+        for p in [Page.Film { rec }, .Settings, .Device, .Remote, .Choose { kind: .Film }, .Groups { kind: .Film }, .Backup, .NewList, .Pin] {
+            s.nav.go(.Films)
+            s.nav.open(p)
+            s.settle()
+            s.edge(EDGE_BEGINS, 60.0)
+            let (a, b) = two_pages(s)
+            assert a == .Some(60.0 - w) && b == .Some(60.0)
+            s.edge(6, 0.0)
+            s.land()
+        }
+    }
+}
+
+fn detail_of(s: State, i: u64) -> bool {
+    let w = ui.Scene.open<Msg>(4096, s.view_w, s.view_h)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, drawn_page)
+    w.rect_of(ui.key("root").child("glide").child("in").index(i).child("page").child("browse").child("beside").child("card").child("detail")).is_some()
+}
+
+test "a_moving_page_never_shows_the_film_of_the_other_one" {
+    let s = wide(1280.0, 800.0)
+    apply(mut s, .Tab { page: .Films })
+    let _ = touch_at(mut s, ui.engine.EV_DOWN, 0, 600.0, 1000)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -300.0, 1200)
+    assert s.beside().is_some() && detail_of(s, 0) && !detail_of(s, 1)
+}
+
+// The tab would change behind it, unseen.
+test "under_a_notice_no_tab_turns" {
+    let s = on_tab(.Live)
+    s.hear(news(2, 0, 0))
+    assert s.notice().is_some()
+    let _ = touch_at(mut s, ui.engine.EV_DOWN, 0, 300.0, 1000)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, 0, -200.0, 1200)
+    let _ = touch_at(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 1300)
+    assert s.nav.page() == .Live && !s.glide.on
+}

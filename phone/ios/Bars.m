@@ -22,8 +22,10 @@
     UIButton *_play, *_stop, *_gear, *_device, *_back;
     NSLayoutConstraint *_low;
     BOOL _edge;
+    CFTimeInterval _moved;
     void (^_touched)(uint8_t);
     void (^_tab)(uint8_t);
+    void (^_edged)(uint8_t, CGFloat);
 }
 
 static UIFont *font(NSString *name, CGFloat size) { return [UIFont fontWithName:name size:size] ?: [UIFont systemFontOfSize:size weight:UIFontWeightSemibold]; }
@@ -56,9 +58,9 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     return b;
 }
 
-- (instancetype)initOver:(UIView *)over touched:(void (^)(uint8_t))touched tab:(void (^)(uint8_t))tab {
+- (instancetype)initOver:(UIView *)over touched:(void (^)(uint8_t))touched tab:(void (^)(uint8_t))tab edge:(void (^)(uint8_t, CGFloat))edged {
     if (!(self = [super init])) return nil;
-    _touched = [touched copy]; _tab = [tab copy];
+    _touched = [touched copy]; _tab = [tab copy]; _edged = [edged copy];
     _all = [[Overlay alloc] initWithFrame:over.bounds];
     _all.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _all.hidden = YES;
@@ -132,8 +134,16 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
 /// On a tab itself nothing lies behind: there the finger goes on to the lists.
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g { (void)g; return _edge; }
 - (void)edge:(UIScreenEdgePanGestureRecognizer *)g {
-    if (g.state != UIGestureRecognizerStateEnded) return;
-    if ([g translationInView:g.view].x > 60 || [g velocityInView:g.view].x > 500) _touched(4);
+    const CFTimeInterval now = CACurrentMediaTime();
+    // iOS goes on telling the last pace of a finger that rests.
+    const CGFloat x = MAX(0, [g translationInView:g.view].x), pace = now - _moved > 0.08 ? 0 : [g velocityInView:g.view].x;
+    if (g.state != UIGestureRecognizerStateEnded) _moved = now;
+    switch (g.state) {
+        case UIGestureRecognizerStateBegan: _edged(2, x); break;
+        case UIGestureRecognizerStateChanged: _edged(3, x); break;
+        case UIGestureRecognizerStateEnded: _edged(pace > 300 || (pace > -300 && x > g.view.bounds.size.width * 0.35) ? 5 : 6, x); break;
+        default: _edged(6, x);
+    }
 }
 - (void)tabBar:(UITabBar *)bar didSelectItem:(UITabBarItem *)item { (void)bar; _tab((uint8_t)item.tag); }
 
@@ -177,7 +187,9 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
 
 static Bars *bars;
 
-void bars_start(UIView *over, void (^touched)(uint8_t), void (^tab)(uint8_t)) { bars = [[Bars alloc] initOver:over touched:touched tab:tab]; }
+void bars_start(UIView *over, void (^touched)(uint8_t), void (^tab)(uint8_t), void (^edge)(uint8_t, CGFloat)) {
+    bars = [[Bars alloc] initOver:over touched:touched tab:tab edge:edge];
+}
 
 void bars_show(NSData *json) {
     NSDictionary *o = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
