@@ -109,3 +109,14 @@ test "the_settings_end_with_privacy_and_licences" {
     for i in n - 2..n { if all[i].msg is .Some(m) { apply(mut s, m) } }
     assert s.wishes == [ASK_PRIVACY, ASK_LICENCES]
 }
+
+test "the_settings_close_with_the_name_and_the_version" {
+    let s = ready()
+    apply(mut s, .Settings)
+    let last = ui.key("root").child("page").child("settings").index(s.setting_lines().len())
+    assert !shows(s, last.child("signature"))
+    s.put(SETTINGS, 100000.0)
+    assert shows(s, last.child("signature"))
+    assert version_line(s.tongue).starts_with(s.say("version"))
+    assert version_line(s.tongue).ends_with(VERSION)
+}

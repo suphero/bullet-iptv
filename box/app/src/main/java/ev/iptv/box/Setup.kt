@@ -62,6 +62,7 @@ class Setup(private val context: Context, private val remote: Remote, private va
             row(Said.say("tv.paired_devices"), "${phones.all().size}") { if (phones.all().isNotEmpty()) go(::devices) },
             row(Said.say("privacy"), "github.com/suphero/bullet-iptv/PRIVACY.md") {}, // a TV has no browser to open it in
             row(Said.say("licences"), "github.com/suphero/bullet-iptv") {},
+            row(Said.say("version"), context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()) {},
         )
     }
     private fun sizes() = listOf(Said.say("small"), Said.say("medium"), Said.say("large"))

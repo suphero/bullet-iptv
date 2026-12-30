@@ -1,9 +1,11 @@
-/// Made by tools/words.py from phone/words. Do not edit.
+/// Made by tools/words.py from phone/words and VERSION. Do not edit.
 namespace phoneapp
+
+const VERSION: str = "1.1.0"
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 527] = [
+const WORD_KEYS: [str; 528] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -519,6 +521,7 @@ const WORD_KEYS: [str; 527] = [
     "use_the_new_list",
     "use_the_short_list_that_came",
     "user_name",
+    "version",
     "volume_percent",
     "volume_to",
     "waiting",
@@ -533,7 +536,7 @@ const WORD_KEYS: [str; 527] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 527] = [
+const WORDS: [[str; 2]; 528] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -1049,6 +1052,7 @@ const WORDS: [[str; 2]; 527] = [
     ["Use the new list", "Yeni listeyi kullan"],
     ["Use the short list that came", "Gelen kısa listeyi kullan"],
     ["User name", "Kullanıcı adı"],
+    ["Version", "Sürüm"],
     ["Volume {0} percent", "Ses yüzde {0}"],
     ["Volume {0}%", "Ses %{0}"],
     ["Waiting", "Bekleniyor"],

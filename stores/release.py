@@ -20,6 +20,7 @@ SUITES = [  # those in one line follow each other: they share Blood's store
     ['blood check', 'blood test phoneapp --all-reaching --timeout 5', 'blood test core --timeout 5', 'blood test tvlist', 'appletv/test.sh'],
     ['core/native/test.sh'], ['phone/native/test.sh'], ['cd box && ./utest.sh'], ['python3 stores/release_test.py'],
 ]
+VERSIONED = ['VERSION', 'phone/app/words.blood']  # tools/words.py writes the version into the second
 EDITABLE = {'PREPARE_FOR_SUBMISSION', 'DEVELOPER_REJECTED', 'REJECTED', 'METADATA_REJECTED', 'INVALID_BINARY'}
 OUTSIDE = {'READY_FOR_SALE', 'REPLACED_WITH_NEW_VERSION', 'REMOVED_FROM_SALE', 'DEVELOPER_REMOVED_FROM_SALE'}
 
@@ -204,7 +205,7 @@ def make(apps, version, number):
     for a in apps:
         f = os.path.join(ROOT, (APPLE if a in APPLE else GOOGLE)[a][2])
         if os.path.exists(f): os.remove(f)  # an old package must not pass for a new one
-    run('texts', 'python3 -I tools/words.py')
+    run('texts', 'python3 -I tools/words.py', more)
     lanes([l for l in ([(f'package {a}', side[a][1], more) for a in side if a in apps] for side in (APPLE, GOOGLE)) if l])
     for a in apps: look(a, version, number)
 
@@ -221,6 +222,11 @@ def look(app, version, number):
             if w.encode() not in m: raise Stop(f'{app}: the package does not say {w}')
         if not [n for n in z.namelist() if re.match(r'META-INF/.*\.(RSA|EC)$', n)]: raise Stop(f'{app}: the package is not signed; PLAY_KEYSTORE in phone/store.env?')
     print(f'  {app}: {os.path.relpath(f, ROOT)}  {os.path.getsize(f) / 1e6:.1f} MB', flush=True)
+
+
+def restore(texts):
+    for f, text in texts.items():
+        with open(os.path.join(ROOT, f), 'w', encoding='utf8') as out: out.write(text)
 
 
 def note(version, **more):
@@ -298,16 +304,20 @@ def main(words):
     if ways: print('In the way of a release:\n  ' + '\n  '.join(ways))
     if what == 'status': return
     subprocess.run([sys.executable, '-I', 'stores/listing.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    if what == 'check': print('Tests'); check(version, apps, apple, google); print('Checked. Nothing left this Mac.'); return
+    kept = {f: open(os.path.join(ROOT, f), encoding='utf8').read() for f in VERSIONED}
+    if what == 'check':
+        print('Tests')
+        try: check(version, apps, apple, google)
+        finally: restore(kept)
+        print('Checked. Nothing left this Mac.'); return
     if ways: raise Stop('Nothing was done. Wait, or name the apps that can go: --only ...')
     if git('status', '--porcelain') or git('branch', '--show-current') != 'main': raise Stop('a release starts from main with everything committed')
     git('fetch', '-q', 'origin')
     if git('rev-list', '--count', 'main..origin/main') != '0': raise Stop('GitHub has commits that are missing here')
-    f = os.path.join(ROOT, 'VERSION'); old = open(f).read()
-    if old.strip() != version: open(f, 'w').write(version + '\n')
+    if kept['VERSION'].strip() != version: restore({'VERSION': version + '\n'})
     try: print('Tests'); number = check(version, apps, apple, google)
-    except BaseException: open(f, 'w').write(old); raise
-    if git('status', '--porcelain'): git('commit', '-q', '-m', 'Version ' + version, '--', 'VERSION')
+    except BaseException: restore(kept); raise
+    if git('status', '--porcelain'): git('commit', '-q', '-m', 'Version ' + version, '--', *VERSIONED)
     note(version, build=number, apps=apps, commit=git('rev-parse', 'HEAD'), uploaded=False, google=False)
     print('Upload'); upload(version, apps, number, google); note(version, uploaded=True)
     submit(version, apple, google)

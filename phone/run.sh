@@ -10,7 +10,7 @@ what=$1 on=$2
 case $on in android) D=$TABLET;; emu) D=$EMU;; ios) D=$PHONE; T=device; SDKN=iphoneos; APP=com.bulletiptv.app;; sim) D=$SIM; T=sim; SDKN=iphonesimulator; APP=com.bulletiptv.app;; esac
 MAC=macos/DerivedData/Build/Products/Release/BulletIPTV.app
 [ $on != macstore ] || MAC=macos/DerivedData-try/Build/Products/Release/BulletIPTV.app
-case $what in build|bundle) python3 -I ../tools/words.py; python3 -I ../tools/host.py;; upload) python3 -I ../tools/host.py;; esac
+case $what in build|bundle|upload) python3 -I ../tools/words.py; python3 -I ../tools/host.py;; esac
 case $what:$on in
 build:android|build:emu|bundle:android)
     cp native/pictures.c native/shell.h ../core/native/list_store.[ch] ../core/native/guide_store.[ch] droid/android/
