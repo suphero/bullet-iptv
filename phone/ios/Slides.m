@@ -133,7 +133,7 @@ NSData *slide_draw(NSData *file, NSString *title, NSString *more) {
     if (more.length) y = put(c, lines(more, CFSTR("HankenGrotesk-Regular"), 42, 0.78, 1, YES), y, 42) + 42;
     static const int sizes[] = { 136, 112, 92, 76 };
     for (int i = 0; i < 4; i++) {
-        NSArray *all = lines(title, CFSTR("BricolageGrotesque-24ptBold"), sizes[i], 1, i < 2 ? 2 : 3, i == 3);
+        NSArray *all = lines(title, CFSTR("HankenGrotesk-Bold"), sizes[i], 1, i < 2 ? 2 : 3, i == 3);
         if (all) { put(c, all, y, sizes[i] * 1.02); break; }
     }
     static NSData *signature;

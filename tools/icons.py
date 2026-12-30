@@ -60,7 +60,7 @@ for res in ('phone/android/app/src/main/res', 'box/app/src/main/res'):
     write(f'{res}/values/icon.xml', f'<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="icon_ground">{GROUND}</color></resources>\n')
     write(f'{res}/mipmap-anydpi/icon.xml', '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n    <background android:drawable="@color/icon_ground" />\n    <foreground android:drawable="@drawable/icon_front" />\n    <monochrome android:drawable="@drawable/icon_front" />\n</adaptive-icon>\n')
 
-font = base64.b64encode(pathlib.Path('phone/assets/fonts/BricolageGrotesque-Bold.ttf').read_bytes()).decode()
+font = base64.b64encode(pathlib.Path('phone/assets/fonts/HankenGrotesk-Bold.ttf').read_bytes()).decode()
 png(f'<style>@font-face{{font-family:B;src:url(data:font/ttf;base64,{font})}}div{{display:flex;align-items:center;justify-content:center;gap:10px;height:360px;color:{INK};font:700 84px B;white-space:nowrap}}</style><div>{svg(150)}<span>Bullet IPTV</span></div>', 640, 360, 'box/app/src/main/res/drawable-xxxhdpi/banner.png')
 
 # What a Chromecast's pictures are signed with

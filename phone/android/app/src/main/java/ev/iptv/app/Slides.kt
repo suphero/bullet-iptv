@@ -26,7 +26,7 @@ class Slides(private val context: Context) {
     private val line = Executors.newSingleThreadExecutor()
     /** The app's logo and name. */
     private val signature by lazy { context.assets.open("signature.png").use(BitmapFactory::decodeStream)!! }
-    private val heavy by lazy { Typeface.createFromAsset(context.assets, "fonts/BricolageGrotesque-Bold.ttf") }
+    private val heavy by lazy { Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Bold.ttf") }
     private val plain by lazy { Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Regular.ttf") }
 
     /** [body] as in slides.blood. Returns at once. */

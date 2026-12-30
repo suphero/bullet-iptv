@@ -25,7 +25,7 @@ FILMS = (
 CHANNELS = (('Live test stream', 'Channels', 'https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8'),
             ('Big Buck Bunny (HLS)', 'Channels', 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'))
 
-font = base64.b64encode(pathlib.Path('phone/assets/fonts/BricolageGrotesque-Bold.ttf').read_bytes()).decode()
+font = base64.b64encode(pathlib.Path('phone/assets/fonts/HankenGrotesk-Bold.ttf').read_bytes()).decode()
 out = pathlib.Path('demo/posters'); out.mkdir(parents=True, exist_ok=True)
 for key, name, _, _, at, size in FILMS if len(sys.argv) > 1 else ():
     still = base64.b64encode(pathlib.Path(sys.argv[1], key + '.jpg').read_bytes()).decode(); title = name.split(' (')[0].split(' S0')[0]

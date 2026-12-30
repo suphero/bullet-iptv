@@ -29,7 +29,7 @@ class Poster(val ground: Bitmap, val picture: Bitmap, val title: StaticLayout, v
 
 /** Draws for a screen of 1920 by 1080; a larger one enlarges it. Slow: not for the screen's own thread. */
 class PosterMaker(context: Context) {
-    val heavy: Typeface = Typeface.createFromAsset(context.assets, "fonts/BricolageGrotesque-Bold.ttf")
+    val heavy: Typeface = Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Bold.ttf")
     val plain: Typeface = Typeface.createFromAsset(context.assets, "fonts/HankenGrotesk-Regular.ttf")
 
     fun make(file: ByteArray, f: Film): Poster? {

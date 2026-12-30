@@ -23,7 +23,7 @@ priv fn mirror(r: Root, handle: u64) needs { ui.WindowHost } {
     let _ = ui.WindowHost.a11y_update(handle, [node], [], bytes, 0, 0)
 }
 
-const FONTS: [str; 3] = ["HankenGrotesk-Regular", "HankenGrotesk-SemiBold", "BricolageGrotesque-24ptBold"]
+const FONTS: [str; 3] = ["HankenGrotesk-Regular", "HankenGrotesk-SemiBold", "HankenGrotesk-Bold"]
 
 @export("blood_ios_open")
 pub fn open(snapshot: [u8]) -> u64 {

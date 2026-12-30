@@ -21,7 +21,7 @@ targets:
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio]
         UILaunchScreen: {}
-        UIAppFonts: [HankenGrotesk-Regular.ttf, HankenGrotesk-SemiBold.ttf, BricolageGrotesque-Bold.ttf]
+        UIAppFonts: [HankenGrotesk-Regular.ttf, HankenGrotesk-SemiBold.ttf, HankenGrotesk-Bold.ttf]
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, tr]
         NSCameraUsageDescription: To scan the QR code on the TV and pair with the Mi Box.

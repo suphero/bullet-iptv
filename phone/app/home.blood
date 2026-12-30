@@ -228,7 +228,7 @@ priv fn films(s: State, mut v: ui.View<Msg>, i: u64) {
     let w = if low { s.logo_w() } else { s.poster_w() }
     let h = if low { s.logo_h() } else { s.poster_w() * 1.5 }
     v.col_ix(i, ui.Box { h: .Fixed(s.height_of(i - 1)) }) { mut v =>
-        let head = v.style(words(18.0, SEMIBOLD, ink()))
+        let head = v.style(words(20.0, TITLE, ink()))
         v.row("head", ui.Box { h: .Fixed(HEADING_H), pad: ui.Insets.xy(SIDE, 0.0) }) { mut v =>
             v.text_box("title", row.title, .Fill, .Hug, head)
             v.describe_heading()

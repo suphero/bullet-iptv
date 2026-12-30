@@ -27,7 +27,7 @@ impl ui.App<phoneapp.Msg> for Screen {
 /// The back gesture arrives as this key while `REQ_BACK` is asked for.
 const ESCAPE: i32 = 27
 
-const FONTS: [str; 3] = ["fonts/HankenGrotesk-Regular.ttf", "fonts/HankenGrotesk-SemiBold.ttf", "fonts/BricolageGrotesque-Bold.ttf"]
+const FONTS: [str; 3] = ["fonts/HankenGrotesk-Regular.ttf", "fonts/HankenGrotesk-SemiBold.ttf", "fonts/HankenGrotesk-Bold.ttf"]
 
 @export("JNI_OnLoad")
 pub fn load(vm: u64, reserved: u64) -> i32 needs { Bridge, Natives } {
