@@ -24,15 +24,44 @@ fn State.cast_found(mut s: State, id: str, said: str, host: str) {
     for i in 0..s.casts.len() {
         if s.casts[i].id == id {
             s.casts[i].name = name.clone()
+            s.casts[i].host = host.clone()
             return
         }
     }
-    s.casts.push(CastSpot { id: id.clone(), name: name.clone() })
+    s.casts.push(CastSpot { id: id.clone(), name: name.clone(), host: host.clone() })
 }
+
+/// Bullet runs on a TV box in this network and says so.
+fn State.box_found(mut s: State, id: str, host: str) {
+    if id.is_empty() || host.is_empty() { return }
+    for i in 0..s.boxes.len() {
+        if s.boxes[i].id == id {
+            s.boxes[i].host = host.clone()
+            return
+        }
+    }
+    s.boxes.push(CastSpot { id: id.clone(), name: "", host: host.clone() })
+}
+
+/// The boxes with Bullet that this device is not paired with. One that is a Chromecast too has the name the person knows.
+fn State.new_boxes(s: State) -> Vec<CastSpot> {
+    let out: Vec<CastSpot> = []
+    for b in s.boxes {
+        if s.link.known is .Some(k) { if k.id == b.id || k.host == b.host { continue } }
+        let name = "Mi Box"
+        for c in s.casts { if c.host == b.host { name = c.name.clone() } }
+        out.push(CastSpot { id: b.id.clone(), name, host: b.host.clone() })
+    }
+    out
+}
+
+/// A Chromecast whose box runs Bullet as well: what is cast to it, Bullet there does not know of.
+fn State.beside_bullet(s: State, c: CastSpot) -> bool { !c.host.is_empty() && s.boxes.filter { b => b.host == c.host }.len() > 0 }
 
 /// The found ones, and the chosen one even while it is not found.
 fn State.cast_choices(s: State) -> Vec<CastSpot> {
-    let all = s.casts.clone()
+    let own = if s.link.known is .Some(b) { b.host.clone() } else { "" }
+    let all = s.casts.filter { c => own.is_empty() || c.host != own || c.id == s.house.cast.id }
     let chosen = all.filter { c => c.id == s.house.cast.id }
     if s.casting() && chosen.is_empty() { all.push(s.house.cast.clone()) }
     all

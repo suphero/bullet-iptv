@@ -84,6 +84,8 @@ pub enum Msg {
     KeepList
     Devices
     JoinBox
+    /// A box with Bullet that this device is not paired with yet.
+    PairBox
     /// The TV plays something of somebody else: this phone's own in its place, or that one.
     Along { mine: bool }
     /// A link that pairs a Mac with the box.
@@ -135,6 +137,10 @@ pub struct State {
     own: Own = Own {}
     /// The Chromecasts seen, and the one that is talked to.
     casts: Vec<CastSpot> = []
+    /// The boxes with Bullet seen on the network, paired or not.
+    boxes: Vec<CastSpot> = []
+    /// On a Mac: such a box was chosen, and how to pair with it is to be read.
+    asked_box: bool = false
     cast: Cast
     toast_: str = ""
     /// Where the pointer is, for the wheel.
@@ -684,10 +690,14 @@ fn State.act(mut s: State, msg: Msg) {
         .Speak { code } => { s.speak(code) }
         .Devices => {
             s.orders.push(.CastFind)
+            s.orders.push(.Browse { id: "" })
+            s.asked_box = false
             if s.nav.page() != .Device { s.nav.open(.Device) }
         }
         .UseCast { id } => { s.use_cast(id) }
         .JoinBox => { s.join() }
+        // A Mac has no camera: it says how to get a link.
+        .PairBox => { if s.mac { s.asked_box = true } else { apply(mut s, .Scan) } }
         .Invite => { s.tell("invite", "") }
         .Slides => { s.slides_switched() }
         .Ahead => { s.ahead_next() }
