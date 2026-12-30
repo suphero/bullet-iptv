@@ -93,19 +93,21 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { u = h / 1080f }
 
-    fun refresh(newList: Boolean) { if (newList) over.removeAll { it !is Pin }; pages.forEach { it.refresh(newList) }; over.forEach { it.refresh(newList) }; invalidate() }
+    fun refresh(newList: Boolean) { if (newList) over.removeAll { it !is Pin }; pages.forEach { it.refresh(newList) }; over.forEach { it.refresh(newList) }; boxed(); invalidate() }
     fun toast(s: String) { said = s; saidUntil = SystemClock.uptimeMillis() + 2500; invalidate(); postInvalidateDelayed(2600) }
     fun look(query: String) = (pages[4] as Search).look(query)
     private val searching get() = tab == 4 && over.isEmpty()
+    /** The search box is a view of its own above all pages, so it goes while one lies over the search. After every change of [tab] or [over]. */
+    private fun boxed() = hands.typing(searching)
     fun again() { pages[5].refresh(false) }
     /** Asks for a PIN. [waits] tells for how many seconds none is taken, [take] what is wrong with the one entered, null when it is good. */
-    fun pin(title: String, note: String, waits: () -> Int, take: (String) -> String?) { over += Pin(title, note, waits, take); invalidate() }
+    fun pin(title: String, note: String, waits: () -> Int, take: (String) -> String?) { over += Pin(title, note, waits, take); boxed(); invalidate() }
     /** A digit of the remote; false when the page has no use for it. */
     fun digit(d: Int): Boolean { val p = over.lastOrNull() as? Pin ?: return false; p.digit(d); invalidate(); return true }
     fun toTabs() { onTabs = true; invalidate() }
     fun toResults() { onTabs = false; if (page.rec() == null) hands.type(); invalidate() }
 
-    private fun go(t: Int) { if (t == tab) return; if (tab == 5) hands.away(); tab = t; hands.typing(t == 4); invalidate() }
+    private fun go(t: Int) { if (t == tab) return; if (tab == 5) hands.away(); tab = t; boxed(); invalidate() }
 
     /** False when nobody wants the key. */
     fun press(k: Key): Boolean {
@@ -122,7 +124,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         }
         if (page.press(k)) return true
         when (k) {
-            Key.BACK -> if (over.isNotEmpty()) over.removeAt(over.size - 1) else onTabs = true
+            Key.BACK -> if (over.isNotEmpty()) { over.removeAt(over.size - 1); boxed() } else onTabs = true
             Key.UP -> if (searching) hands.type() else if (over.isEmpty()) onTabs = true
             else -> {}
         }
@@ -139,7 +141,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         return true
     }
 
-    private fun open(rec: Int) { val t = book.tile(rec); if (t?.card?.kind == LIVE) hands.play(rec, false) else over += Detail(rec) }
+    private fun open(rec: Int) { val t = book.tile(rec); if (t?.card?.kind == LIVE) hands.play(rec, false) else { over += Detail(rec); boxed() } }
 
     override fun onDraw(c: Canvas) {
         val now = SystemClock.uptimeMillis()
@@ -327,7 +329,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         override fun rec() = if (inGrid) recs.getOrNull(grid.at) else null
         override fun press(k: Key): Boolean {
             if (onGuide) {
-                when (k) { Key.OK -> over += Guide(recs); Key.DOWN -> { onGuide = false; inGrid = true }; Key.LEFT, Key.BACK -> onGuide = false; Key.RIGHT -> {}; Key.UP -> return false }
+                when (k) { Key.OK -> { over += Guide(recs); boxed() }; Key.DOWN -> { onGuide = false; inGrid = true }; Key.LEFT, Key.BACK -> onGuide = false; Key.RIGHT -> {}; Key.UP -> return false }
                 return true
             }
             if (inGrid) {
@@ -672,7 +674,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             busy = true
             postDelayed({
                 busy = false; val no = if (this in over) take(pad.typed) else null; pad.clear()
-                if (no == null) over.remove(this) else note = no
+                if (no == null) { over.remove(this); boxed() } else note = no
                 invalidate()
             }, 120)
         }
