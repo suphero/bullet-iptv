@@ -123,3 +123,51 @@ test "the_edge_leads_back_from_a_page_but_not_out_of_the_player" {
     s.nav.open(.Watch)
     assert (s.bars_order() ?? "").contains("\"edge\":false")
 }
+
+// Bare places are most of a row like "my list" with little in it.
+test "an_empty_row_leaves_the_finger_to_the_tabs" {
+    let s = ready()
+    s.rows[0].items.clear()
+    s.rows[0].strip.count = 0
+    swipe(mut s, 200.0, s.row_top(0) + 60.0, -200.0, 0.0)
+    assert s.nav.page() == .Live
+}
+
+test "a_row_that_fits_on_the_screen_leaves_it_too" {
+    let s = ready()
+    assert s.rows[1].strip.count == 1
+    swipe(mut s, 200.0, s.row_top(1) + 60.0, -200.0, 0.0)
+    assert s.nav.page() == .Live
+}
+
+test "a_row_goes_to_its_end_first_and_the_next_finger_turns_the_tab" {
+    let s = ready()
+    let y = s.row_top(0) + 60.0
+    // One finger never does both, however far it goes.
+    swipe(mut s, 380.0, y, -4000.0, 0.0)
+    assert s.nav.page() == .Home && !s.rows[0].strip.goes(-1.0, s.view_w)
+    // Back to the left it is still the row's.
+    swipe(mut s, 200.0, y, 60.0, 0.0)
+    assert s.nav.page() == .Home && s.rows[0].strip.goes(-1.0, s.view_w)
+    swipe(mut s, 380.0, y, -4000.0, 0.0)
+    swipe(mut s, 380.0, y, -200.0, 0.0)
+    assert s.nav.page() == .Live
+}
+
+test "over_an_empty_row_the_page_still_scrolls" {
+    let s = ready()
+    s.rows[0].strip.count = 0
+    let _ = finger(mut s, ui.engine.EV_DOWN, 0, 200.0, s.row_top(0) + 60.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, 0.0, -12.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, 0.0, -80.0)
+    assert s.y_of(HOME) == 80.0 && s.nav.page() == .Home
+}
+
+test "the_title_of_a_row_and_the_gap_under_it_belong_to_the_tabs" {
+    let s = ready()
+    swipe(mut s, 300.0, s.row_top(0) + 10.0, -200.0, 0.0)
+    assert s.nav.page() == .Live && s.rows[0].strip.x == 0.0
+    let g = ready()
+    swipe(mut g, 300.0, g.row_top(1) - 10.0, -200.0, 0.0)
+    assert g.nav.page() == .Live && g.rows[0].strip.x == 0.0
+}

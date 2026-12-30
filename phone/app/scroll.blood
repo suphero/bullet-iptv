@@ -22,14 +22,17 @@ pub struct Pan {
     axis: Axis
     /// Whether the way sideways leads to another tab where no row is.
     turns: bool
+    /// Whether that row can go to the left and to the right from where it stands.
+    left: bool
+    right: bool
     dx: f32
     dy: f32
 }
 
-pub fn Pan.new() -> Pan { Pan { row: .None, axis: .Page, turns: false, dx: 0.0, dy: 0.0 } }
+pub fn Pan.new() -> Pan { Pan { row: .None, axis: .Page, turns: false, left: true, right: true, dx: 0.0, dy: 0.0 } }
 
 pub fn Pan.down(mut p: Pan, row: Option<u32>) {
-    p = Pan { row, axis: .Open, turns: false, dx: 0.0, dy: 0.0 }
+    p = Pan { row, axis: .Open, turns: false, left: true, right: true, dx: 0.0, dy: 0.0 }
 }
 
 /// The finger is up. Coasting goes on the way it went.
@@ -41,7 +44,9 @@ pub fn Pan.drag(mut p: Pan, dx: f32, dy: f32) -> Move {
         p.dy += dy
         let wide = std.f32.abs(p.dx)
         let tall = std.f32.abs(p.dy)
-        if wide >= CHOOSE || tall >= CHOOSE { p.axis = if wide > tall && p.row.is_some() { .Row } else if p.turns && wide > tall * FLAT { .Side } else { .Page } }
+        // An empty row, a short one or one at its end leaves the finger to the tabs.
+        let goes = p.row.is_some() && (if p.dx < 0.0 { p.left } else { p.right })
+        if wide >= CHOOSE || tall >= CHOOSE { p.axis = if wide > tall && goes { .Row } else if p.turns && wide > tall * FLAT { .Side } else { .Page } }
         return if p.axis == .Side { .Side { x: p.dx } } else { .None }
     }
     if p.axis == .Side {
@@ -79,6 +84,12 @@ pub fn Strip.shift(mut s: Strip, dx: f32, view_w: f32) -> bool {
     if to == s.x { return false }
     s.x = to
     true
+}
+
+/// Whether `shift` would move them.
+fn Strip.goes(s: Strip, dx: f32, view_w: f32) -> bool {
+    let to = s
+    to.shift(dx, view_w)
 }
 
 pub fn Strip.fit(mut s: Strip, view_w: f32) { let _ = s.shift(0.0, view_w) }

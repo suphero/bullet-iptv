@@ -93,6 +93,12 @@ priv fn State.logo_h(s: State) -> f32 { (s.logo_w() * 0.625).round() }
 /// How high a row is. Channels are lower than posters.
 fn State.height_of(s: State, i: u64) -> f32 { if s.rows[i].what == .Channels { HEADING_H + s.logo_h() + UNDER_H } else { s.row_h() } }
 
+/// Whether a place on the screen is on the pictures of a row, not on its title or in the gap under it.
+fn State.on_pictures(s: State, i: u64, y: f32) -> bool {
+    let at = y - s.row_top(i)
+    at >= HEADING_H && at < s.height_of(i) - UNDER_H
+}
+
 /// The height of the first `n` rows. All but one's own few are alike.
 priv fn State.rows_above(s: State, n: u64) -> f32 {
     let own = std.num.min<u64>(n, s.own_count())

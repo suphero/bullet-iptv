@@ -470,6 +470,10 @@ pub fn State.touch(mut s: State, x: f32, y: f32, now: u64) -> bool {
     let (under, row) = s.zone(x, y)
     s.under = under
     s.take_row(row)
+    if s.pan.turns && row is .Some(i) && !s.on_pictures(i.to_u64(), y) {
+        s.pan.left = false
+        s.pan.right = false
+    }
     let caught = s.coasted_at != 0 && now < s.coasted_at + JUST_NOW_NS
     s.coasted_at = 0
     caught
@@ -479,11 +483,21 @@ pub fn State.touch(mut s: State, x: f32, y: f32, now: u64) -> bool {
 fn State.take_row(mut s: State, row: Option<u32>) {
     s.pan.down(row)
     s.pan.turns = s.turns()
+    if row is .Some(i) {
+        s.pan.left = s.row_goes(i, -1.0)
+        s.pan.right = s.row_goes(i, 1.0)
+    }
     s.held_row = .None
     if row is .Some(i) { if i.to_u64() < s.rows.len() {
         let r = s.rows[i.to_u64()].clone()
         s.held_row = .Some(HeldRow { what: r.what, group: r.group, title: r.title.clone() })
     } }
+}
+
+fn State.row_goes(s: State, row: u32, dx: f32) -> bool {
+    if row == SEASONS { return s.seasons.goes(dx, s.seasons_w()) }
+    if row == ALIKE { return s.alike.strip.goes(dx, s.detail_w()) }
+    row.to_u64() < s.rows.len() && s.rows[row.to_u64()].strip.goes(dx, s.view_w)
 }
 
 struct HeldRow { what: RowOf, group: u32, title: str }
