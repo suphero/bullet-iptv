@@ -188,6 +188,8 @@ pub struct State {
     told_bars: str
     /// The first of two touches that forget the box.
     sure: bool
+    /// The address, "list" or "guide", that the next touch forgets if it is the same one again.
+    forgets: str
     /// The row that is being cleared up, of what was begun or of recent channels, and the first of two touches that empty it.
     editing: Option<RowOf>
     off_sure: bool
@@ -255,7 +257,7 @@ pub fn State.new() -> State {
     let cat = liste.finish(liste.Builder.new())
     State {
         hidden: liste.Hidden.nothing(), cat: move cat, guide: liste.Guide.none(), nav: Nav.new(), chosen: Vec.filled<u32>(3, liste.NONE), places: Map.new(),
-        land: "", land_list: false, glass: false, told_bars: "", sure: false, editing: .None, off_sure: false, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
+        land: "", land_list: false, glass: false, told_bars: "", sure: false, forgets: "", editing: .None, off_sure: false, lost_at: .None, offered: .None, link: Link.new(), cast: Cast.new(CastSpot { id: "", name: "" }), found: liste.Found.new(), find_ladder: Ladder.new(),
         seasons: Strip.none(), alike: Row { title: "", group: liste.NONE, items: [], strip: Strip.none() }, begun: liste.Begun.nothing(), house: House.new(), pan: Pan.new(), posters: Posters.new(POSTERS),
     }
 }
@@ -621,7 +623,15 @@ fn State.after_act(mut s: State) {
     s.settle()
 }
 
+/// True at the second of two touches in a row on what cannot be brought back.
+fn State.twice(mut s: State, what: str) -> bool {
+    let again = s.forgets == what
+    s.forgets = if again { "" } else { what.clone() }
+    again
+}
+
 fn State.act(mut s: State, msg: Msg) {
+    if !(msg is .ListForget) && !(msg is .GuideForget) { s.forgets = "" }
     match msg {
         .Tab { page } => {
             // The tab that is open already goes back to its top.

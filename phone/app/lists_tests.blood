@@ -350,6 +350,7 @@ test "another_address_leaves_the_accounts_guide_behind" {
     listed(mut s, "done\n3\n")
     listed(mut s, "done\n9\n")
     apply(mut s, .ListForget)
+    apply(mut s, .ListForget)
     assert orders_of(s, LIST_GUIDE)[1] == "2\n" && !s.house.list.own_guide
 }
 

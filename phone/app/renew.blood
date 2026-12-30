@@ -460,6 +460,7 @@ fn State.list_act(mut s: State, msg: Msg) {
             }
         }
         .ListForget => {
+            if !s.twice("list") { return }
             s.list_order(LIST_ADDRESS, "${if s.apart() { BOX_PLACE } else { s.house.list.id }}\n")
             if up { s.ask_list("list_forget", "") }
             if s.apart() { return }
@@ -533,7 +534,7 @@ fn State.list_lines(s: State) -> Vec<Setting> {
     if has {
         out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
         out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))
-        out.push(item(.Close, s.say("forget_the_address"), s.say("the_current_list_stays_and_is_not"), .ListForget))
+        out.push(item(.Close, s.say(if s.forgets == "list" { "tap_again_to_remove" } else { "forget_the_address" }), s.say("the_current_list_stays_and_is_not"), .ListForget))
     }
     out
 }

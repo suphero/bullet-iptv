@@ -93,7 +93,12 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         let h = Home.one; guard h.guide.hasUrl else { return [Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }] }
         return [Row(name: Said.say("guide_address"), value: Said.say("atv.saved")) { h.askGuide() },
                 Row(name: Said.say("refresh_now"), value: guideLately()) { _ = h.guide.refresh() },
-                Row(name: Said.say("forget_the_address")) { h.guide.forget() }]
+                Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(nil) { h.guide.forget() } }]
+    }
+    /// An address cannot be read again anywhere, so one press is not enough.
+    private func askForget(_ note: String?, _ act: @escaping () -> Void) {
+        let a = UIAlertController(title: Said.say("forget_the_address"), message: note, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: Said.say("forget_the_address"), style: .destructive) { _ in act() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
     }
     private func guideLately() -> String {
         let r = Home.one.guide!, why = r.why.isEmpty ? Home.one.guideFile.partly : r.why
@@ -125,10 +130,7 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
             all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
             func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }
             all.append(Row(name: Said.say("how_often_to_refresh"), value: often(r.every)) { [unowned self] in go(Said.say("how_often_to_refresh")) { s in Renewal.choices.map { x in s.pick(often(x), x == r.every) { r.each(x) } } } })
-            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in
-                let a = UIAlertController(title: Said.say("forget_the_address"), message: Said.say("the_current_list_stays_and_is_not"), preferredStyle: .alert)
-                a.addAction(UIAlertAction(title: Said.say("forget_the_address"), style: .destructive) { _ in r.forget() }); a.addAction(UIAlertAction(title: Said.say("cancel"), style: .cancel)); present(a, animated: true)
-            })
+            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(Said.say("the_current_list_stays_and_is_not")) { r.forget() } })
         }
         return all
     }

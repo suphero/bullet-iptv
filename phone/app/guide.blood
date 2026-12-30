@@ -266,6 +266,7 @@ fn State.guide_act(mut s: State, msg: Msg) {
             }
         }
         .GuideForget => {
+            if !s.twice("guide") { return }
             s.list_order(GUIDE_ADDRESS, "")
             if up { let _ = s.ask_guide("guide_urls", ",\"urls\":[]") }
             s.house.guide.has_url = false
@@ -320,7 +321,7 @@ priv fn State.guide_sources(s: State) -> Vec<Setting> {
     [
         item(.Live, name, s.say("saved_and_kept_hidden_tap_to_change"), .GuideAddress),
         item(.Again, s.say("refresh_now"), s.guide_text(), .GuideNow),
-        item(.Close, s.say("forget_the_address"), "", .GuideForget),
+        item(.Close, s.say(if s.forgets == "guide" { "tap_again_to_remove" } else { "forget_the_address" }), "", .GuideForget),
     ]
 }
 
