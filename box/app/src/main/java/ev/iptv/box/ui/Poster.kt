@@ -42,9 +42,9 @@ class PosterMaker(context: Context) {
         return words(text, heavy, size, 255, 3)
     }
 
-    fun words(text: String, font: Typeface, size: Float, alpha: Int, most: Int): StaticLayout {
+    fun words(text: String, font: Typeface, size: Float, alpha: Int, most: Int, width: Int = TEXT_W): StaticLayout {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font; textSize = size; color = Color.WHITE; this.alpha = alpha; letterSpacing = if (size > 60) -0.02f else 0f }
-        return StaticLayout.Builder.obtain(text, 0, text.length, p, TEXT_W).setMaxLines(most).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false)
+        return StaticLayout.Builder.obtain(text, 0, text.length, p, width).setMaxLines(most).setEllipsize(TextUtils.TruncateAt.END).setIncludePad(false)
             .setLineSpacing(0f, if (size > 60) .95f else 1f).setBreakStrategy(Layout.BREAK_STRATEGY_BALANCED).build()
     }
 

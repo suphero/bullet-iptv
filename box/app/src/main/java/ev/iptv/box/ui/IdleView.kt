@@ -21,7 +21,7 @@ import ev.iptv.box.Said
 import java.util.concurrent.Executors
 
 /**
- * The waiting screen: films of the list, one after another, with the code to pair with small in a corner. The code alone,
+ * The waiting screen: films of the list, one after another, with the code to pair with small below the signature, clear of the picture. The code alone,
  * and large, when that is wanted or there is no phone yet. Asks [invite] every second, so a new code or address shows by itself.
  */
 @SuppressLint("ViewConstructor")
@@ -107,8 +107,12 @@ class IdleView(context: Context, private val trouble: () -> Boolean, private val
         if (old != null && part < 1f) { one(c, old, 255, dx, dy, 1 - part * 2); one(c, p, (255 * part).toInt(), dx, dy, part * 2 - 1); postInvalidateOnAnimation() }
         else { if (old != null) { old.free(); before = null }; one(c, p, 255, dx, dy, 1f) }
         code?.let { small(c, it, dx, dy) }
-        // The signature is above it; the line is only there while it says something new, or for a moment after waking.
-        if (t < newsUntil || t - calmSince < HINT_MS || trouble()) put(c, maker.words(line(t), maker.plain, 34f, 199, 2), dx, 240 + dy)
+        // Beside the code; the line is only there while it says something new, or for a moment after waking.
+        if (t < newsUntil || t - calmSince < HINT_MS || trouble()) {
+            val aside = code?.let { side(it) + 2 * RIM + 36 } ?: 0
+            val l = maker.words(line(t), maker.plain, 34f, 199, 4, PosterMaker.TEXT_W - aside)
+            put(c, l, dx + aside, dy + if (aside == 0) 240f else CARD_TOP + (aside - 36 + l.height) / 2f)
+        }
     }
     /** [words]: how much of its text is there; the old one's goes before the new one's comes. */
     private fun one(c: Canvas, p: Poster, alpha: Int, dx: Float, dy: Float, words: Float) {
@@ -122,9 +126,11 @@ class IdleView(context: Context, private val trouble: () -> Boolean, private val
         put(c, p.title, dx, y)
         c.restoreToCount(layer)
     }
+    private fun side(q: Bitmap) = SMALL / q.width * q.width // whole pixels per square
+    /** In the empty part between the signature and the film's name: the right side is the picture's. */
     private fun small(c: Canvas, q: Bitmap, dx: Float, dy: Float) {
-        val s = SMALL / q.width * q.width; val left = PosterMaker.W - 96 - s + dx.toInt(); val top = PosterMaker.H - 84 - s + dy.toInt()
-        c.drawRoundRect(RectF(left - 22f, top - 22f, left + s + 22f, top + s + 22f), 20f, 20f, card)
+        val s = side(q); val left = PosterMaker.LEFT.toInt() + RIM + dx.toInt(); val top = CARD_TOP + RIM + dy.toInt()
+        c.drawRoundRect(RectF(left - RIM.toFloat(), top - RIM.toFloat(), left + s + RIM.toFloat(), top + s + RIM.toFloat()), 20f, 20f, card)
         c.drawBitmap(q, null, Rect(left, top, left + s, top + s), pixels)
     }
     private fun put(c: Canvas, l: StaticLayout, dx: Float, bottom: Float) { c.save(); c.translate(PosterMaker.LEFT + dx, bottom - l.height); l.draw(c); c.restore() }
@@ -145,6 +151,7 @@ class IdleView(context: Context, private val trouble: () -> Boolean, private val
 
     private companion object {
         const val EACH_MS = 12_000L; const val FADE_MS = 900L; const val HINT_MS = 20_000L; const val BOTTOM = 972f; const val SMALL = 230
+        const val RIM = 22; const val CARD_TOP = 208
         val ALL = RectF(0f, 0f, PosterMaker.W.toFloat(), PosterMaker.H.toFloat())
     }
 }
