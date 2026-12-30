@@ -256,7 +256,7 @@ test "the_app_opened_anew_does_not_take_the_tv" {
     slide_said(mut s, "receiver", SLIDE_IDLE)
     s.linked(text_event(LINK_TICK, 0, ""))
     let o = slide_orders(mut s)
-    assert !slid_has(o, "LAUNCH") && !slid_has(o, "slide") && !slid_has(o, "STOP") && slid_has(o, "hang") && s.cast.phase == .Off
+    assert !slid_has(o, "LAUNCH") && !slid_has(o, "slide") && !slid_has(o, "STOP") && !slid_has(o, "hang") && s.cast.idle
 }
 
 test "the_switch_is_remembered_and_on_for_older_files" {

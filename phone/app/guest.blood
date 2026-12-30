@@ -131,9 +131,25 @@ fn State.look_quietly(mut s: State) {
     s.cast.quiet = true
 }
 
-/// Nothing is on: a TV that was only looked at is left alone again.
+/// So long after a line that broke it is tried again.
+const LOOK_AGAIN_MS: u64 = 15000
+
+/// What another phone begins later has to be seen too: while the app is in front, the line to a chosen Chromecast stays.
+/// Not to a Samsung, which has to be asked again and again.
+fn State.look_on(mut s: State) {
+    if s.link.asleep || s.cast.phase != .Off || s.house.cast.samsung() || s.now < s.cast.since + LOOK_AGAIN_MS { return }
+    s.look_quietly()
+}
+
+/// Nobody sees what it hears now.
+fn State.look_sleeps(mut s: State) {
+    if !s.casting() || !s.cast.quiet || s.cast.phase == .Off { return }
+    for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
+}
+
+/// Nothing is on: a Samsung that was only looked at is left alone again.
 fn State.quiet_ends(mut s: State) {
-    if !s.cast.quiet || !s.cast.seen || s.cast.guest || s.cast.phase != .Up { return }
+    if !s.cast.spot.samsung() || !s.cast.quiet || !s.cast.seen || s.cast.guest || s.cast.phase != .Up { return }
     s.cast.quiet = false
     for o in s.cast.leave(s.now) { s.orders.push(o.clone()) }
 }
