@@ -430,5 +430,7 @@ test("that minute counts over a restart and while something plays, and ends when
 }
 test("an entered guide is of all lists") { let h = House5.before(); _ = h.l.now.guide.set("http://g/a", every: 24); h.end(nil); _ = h.l.add("http://h/two"); h.land(2); h.asked = []; h.l.beat(); same(h.asked, []); h.l.now.own.unread = false; h.l.beat(); same(h.asked, ["http://g/a"]); h.end(nil)
     _ = h.l.now.guide.set("http://g/b", every: 24); h.end(nil); _ = h.l.use(1); h.l.now.own.unread = false; h.asked = []; h.l.beat(); same(h.asked, []); h.c.pass(25 * anHour); h.l.now.guide.beat(); same(h.asked, ["http://g/b"]) }
+test("a small picture is asked for larger") { same(Renewal.sharper("http://image.tmdb.org/t/p/w185/a.jpg"), "http://image.tmdb.org/t/p/w500/a.jpg")
+    for a in ["http://image.tmdb.org/t/p/w780/a.jpg", "http://image.tmdb.org/t/p/original/a.jpg", "http://image.tmdb.org/t/p/w300_and_h450_bestv2/a.jpg", "http://h/t/p/w185/a.jpg", ""] { same(Renewal.sharper(a), a) } }
 
 print("\(ran) tests, \(failed) failures"); exit(failed == 0 ? 0 : 1)

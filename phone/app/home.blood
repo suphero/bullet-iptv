@@ -204,14 +204,14 @@ priv fn hero(s: State, mut v: ui.View<Msg>) {
         if s.frame().cols == 1 {
             let pad = ui.Insets { left: SIDE, top: s.edges.top + 54.0, right: SIDE, bottom: 0.0 }
             v.col("front", ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad }) { mut v =>
-                picture(s, mut v, rec, .Tall, 176.0, 264.0, "")
+                picture(s, mut v, rec, .Big, 176.0, 264.0, "")
                 let big = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(24.0, TITLE, .Center) })
                 v.text("name", lines_of(s.name_of(rec), s.fit(420.0), 24.0, 2), big)
                 hero_buttons(s, mut v, rec, s.fit(360.0))
             }
         } else {
             v.row("front", ui.Box { h: .Fixed(h), gap: 28.0, align: .Center, pad: ui.Insets.xy(28.0, 12.0) }) { mut v =>
-                picture(s, mut v, rec, .Tall, 190.0, 285.0, "")
+                picture(s, mut v, rec, .Big, 190.0, 285.0, "")
                 let big = v.style(words(42.0, TITLE, ink()))
                 v.col("words", ui.Box { max_w: 640.0, gap: 20.0 }) { mut v =>
                     v.text("name", lines_of(short(s.name_of(rec), 70), s.view_w - 300.0, 42.0, 4), big)
@@ -309,14 +309,14 @@ fn State.name_of(s: State, rec: u32) -> str {
 
 /// An entry's picture, or its name on a plain card until there is one. `over` is written across the lower part.
 fn picture(s: State, mut v: ui.View<Msg>, rec: u32, shape: Shape, w: f32, h: f32, over: str) {
-    let image = if rec == liste.NONE { ui.ImageId.none() } else { s.posters.peek(picture_key(rec, shape)) }
+    let image = if shape == .Big { s.large(rec) } else if rec == liste.NONE { ui.ImageId.none() } else { s.posters.peek(picture_key(rec, shape)) }
     // On a card of its own color it would not be seen.
     // Under a picture nothing of it is seen, and painting it twice costs a tablet its smoothness.
     let fill: Option<ui.Color> = if !image.is_none() { .None } else if shape == .Wide { .Some(raised_more()) } else { .Some(raised()) }
     let card = v.style(ui.Style { bg: fill, radius: 8.0, clip_children: true })
     v.stack("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card }) { mut v =>
         if !image.is_none() { v.image("image", ui.Size { w, h }, image) }
-        let say = if !over.is_empty() { over.clone() } else if image.is_none() && rec != liste.NONE && w > 90.0 && shape == .Tall { s.cat.name(rec).to_owned() } else { "" }
+        let say = if !over.is_empty() { over.clone() } else if image.is_none() && rec != liste.NONE && w > 90.0 && (shape == .Tall || shape == .Big) { s.cat.name(rec).to_owned() } else { "" }
         if say.is_empty() { return }
         if !over.is_empty() {
             let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ground().with_alpha(0.0), to: ground().with_alpha(0.94), vertical: true }) })
@@ -331,7 +331,7 @@ fn picture(s: State, mut v: ui.View<Msg>, rec: u32, shape: Shape, w: f32, h: f32
 
 /// A picture as the ground of a page's upper part: wide, dim and fading out below.
 fn ground_picture(s: State, mut v: ui.View<Msg>, rec: u32, w: f32, h: f32, under: ui.Color) {
-    let image = if rec == liste.NONE { ui.ImageId.none() } else { s.posters.peek(picture_key(rec, .Tall)) }
+    let image = s.large(rec)
     if !image.is_none() {
         let dim = v.style(ui.Style { opacity: 0.34 })
         v.image_styled("ground", ui.Size { w, h: std.num.max<f32>(h, w * 1.5) }, image, dim)

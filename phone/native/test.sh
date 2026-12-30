@@ -28,11 +28,12 @@ one() { mkdir "$out/$2.d"; [ ! -d "$out/clips" ] || ln -s "$out"/clips/* "$out/$
 start() { one "$@" > "$out/$2.log" 2>&1 & pids+=($!); names+=($2); }
 # Waits for all that was started and shows what each said.
 ends() { local i code; for ((i = 0; i < ${#pids[@]}; i++)); do code=0; wait ${pids[i]} || code=$?; head -40 "$out/${names[i]}.log" | sed "s/^/${names[i]}: /"; [ $code = 0 ] || { echo "FAILED: ${names[i]} ($code)"; bad=1; }; done; pids=(); names=(); }
-all=" ${*:-tries address castwire source repack serve desk} "
+all=" ${*:-tries address picture castwire source repack serve desk} "
 case $all in *" repack "*|*" serve "*|*" desk "*) clips;; esac
 for t in $all; do case $t in
     tries) start address,undefined tries tries.c tries_test.c;;
     address) start address,undefined address address_test.c;;
+    picture) start address,undefined picture picture_test.c;;
     castwire) start address,undefined castwire castwire.c castwire_test.c;;
     repack) for p in 1 2 3; do start address,undefined repack.$p repack.c source.c repack_test.c $L; done;;
     serve) for p in 1 2; do start address,undefined serve.$p $T serve_test.c $L; start thread serve-threads.$p $T serve_test.c $L; done;;

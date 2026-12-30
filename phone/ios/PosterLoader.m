@@ -3,8 +3,8 @@
 #include "shell.h"
 
 enum { MAX_BYTES = 5 << 20 };
-/// By the two bits of the key above the entry's number: a poster, a still, a logo shown whole.
-static const struct { uint16_t w, h; BOOL whole; } SHAPES[4] = { { 216, 324, NO }, { 256, 144, NO }, { 192, 120, YES }, { 216, 324, NO } };
+/// By the two bits of the key above the entry's number: a poster, a still, a logo shown whole, a poster for a large place.
+static const struct { uint16_t w, h; BOOL whole; } SHAPES[4] = { { 324, 486, NO }, { 372, 210, NO }, { 192, 120, YES }, { 540, 810, NO } };
 
 /// Collects one response and gives up past MAX_BYTES.
 @interface Fetch : NSObject <NSURLSessionDataDelegate>
@@ -56,10 +56,13 @@ CGImageRef picture_open(NSData *file, int most) {
     return img;
 }
 
-/// Fills w x h from the middle of the picture, or shows it whole. False unless the file is whole.
-static BOOL draw(NSData *file, uint8_t *rgba, int W, int H, BOOL whole) {
-    CGImageRef img = picture_open(file, MAX(W, H) * 2);
+/// Fills w x h from the middle of the picture, or shows it whole. A picture that is smaller makes them smaller. False unless the file is whole.
+static BOOL draw(NSData *file, uint8_t *rgba, int *w, int *h, BOOL whole) {
+    CGImageRef img = picture_open(file, MAX(*w, *h) * 2);
     if (!img) return NO;
+    const double grown = MAX(*w / (double)CGImageGetWidth(img), *h / (double)CGImageGetHeight(img));
+    if (!whole && grown > 1) { *w = MAX(1, (int)lround(*w / grown)); *h = MAX(1, (int)lround(*h / grown)); }
+    const int W = *w, H = *h;
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     CGContextRef c = CGBitmapContextCreate(rgba, W, H, 8, W * 4, space, kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big);
     CGColorSpaceRelease(space);
@@ -89,14 +92,16 @@ NSData *picture_file(NSURL *url) {
 
 static NSData *fetch(uint32_t rec, uint32_t version, NSURL *url) {
     NSData *file = picture_file(url);
-    const int shape = rec >> 28 & 3, W = SHAPES[shape].w, H = SHAPES[shape].h;
+    const int shape = rec >> 28 & 3;
+    int W = SHAPES[shape].w, H = SHAPES[shape].h;
     NSMutableData *out = [NSMutableData dataWithLength:12 + W * H * 4];
     uint8_t *b = out.mutableBytes;
     memcpy(b, &rec, 4);
     memcpy(b + 8, &version, 4);
-    if (file && draw(file, b + 12, W, H, SHAPES[shape].whole)) {
+    if (file && draw(file, b + 12, &W, &H, SHAPES[shape].whole)) {
         uint16_t size[2] = { (uint16_t)W, (uint16_t)H };
         memcpy(b + 4, size, 4);
+        out.length = 12 + W * H * 4;
     } else out.length = 12;
     return out;
 }

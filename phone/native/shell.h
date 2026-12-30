@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 
 enum { APP_LIST_READY = 1, APP_LIST_MISSING = 2, APP_POSTER = 3, APP_SCROLL_TEST = 4, APP_OPEN_TAB = 5, APP_LIST_NEWS = 6, APP_LINK = 7, APP_GLASS = 8, APP_BAR = 9, APP_WINDOW = 10, APP_GUIDE_READY = 11 };
 /* What app_ask asks for; TAKING and UNREADABLE go beside enum list_verdict in APP_LIST_NEWS. */
@@ -27,6 +28,20 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n);
 
 /* Decodes the index of the list in use, on any thread. Fills in the payload of APP_LIST_READY; false when there is no list. */
 bool app_list_ready(uint8_t payload[12]);
+
+/* Lists name TMDB's pictures in sizes down to 92 points wide. The same picture is there with 500; larger ones stay. Gives the length. */
+static inline size_t app_sharper(char *url, size_t cap) {
+    const size_t n = strlen(url);
+    char *w = strstr(url, "://image.tmdb.org/t/p/w");
+    if (!w) return n;
+    w += 23;
+    size_t digits = 0; int wide = 0;
+    while (digits < 4 && w[digits] >= '0' && w[digits] <= '9') wide = wide * 10 + w[digits++] - '0';
+    if (!digits || w[digits] != '/' || wide >= 500 || n - digits + 3 >= cap) return n;
+    memmove(w + 3, w + digits, strlen(w + digits) + 1);
+    memcpy(w, "500", 3);
+    return n - digits + 3;
+}
 
 struct app_picture { uint32_t rec, version, at, len; };
 /* Queues a picture. When 64 wait already, the oldest is thrown away and its entry returned, else APP_NONE. */

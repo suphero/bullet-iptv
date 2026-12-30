@@ -95,6 +95,11 @@ final class Renewal {
     }
     private func save() { if let d = try? JSONEncoder().encode(s) { kept.write(name + "renewal", String(decoding: d, as: UTF8.self)) }; onChange() }
 
+    /// Lists name TMDB's pictures in sizes down to 92 points wide. The same picture is there with 500; larger ones stay.
+    static func sharper(_ a: String) -> String {
+        guard let r = a.range(of: "(?<=://image\\.tmdb\\.org/t/p/w)[0-9]+(?=/)", options: .regularExpression), let w = Int(a[r]), w < 500 else { return a }
+        return a.replacingCharacters(in: r, with: "500")
+    }
     static func link(_ a: String) -> URL? { URL(string: a) ?? URL(string: a.replacingOccurrences(of: "|", with: "%7C").replacingOccurrences(of: " ", with: "%20")) }
     static func good(_ a: String) -> Bool { guard a.count <= 2000, let u = link(a), let s = u.scheme?.lowercased() else { return false }; return (s == "http" || s == "https") && !(u.host ?? "").isEmpty }
 }

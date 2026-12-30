@@ -118,12 +118,12 @@ fn State.fetch_detail(mut s: State) needs { Shell } {
     let .Some(page) = s.detailed else { return }
     match page {
         .Film { rec } => {
-            s.need(rec, .Tall)
+            s.need_large(rec)
             let (first, end) = s.alike.strip.window(s.detail_w())
             for i in first..end { s.need(s.alike.items[i.to_u64()], .Tall) }
         }
         .Show { show } => {
-            s.need(s.show_picture(show), .Tall)
+            s.need_large(s.show_picture(show))
             let at = s.detail_ladder().window(s.y_of(DETAIL), s.room(DETAIL))
             let all = s.episodes_shown()
             for i in at.first..at.end { if i >= 2 { s.need(all[i - 2], .Wide) } }
@@ -160,7 +160,7 @@ priv fn detail_head(s: State, mut v: ui.View<Msg>, page: Page, w: f32) {
         ground_picture(s, mut v, rec, w, h, if s.beside().is_some() { raised() } else { ground() })
         let pad = ui.Insets { left: SIDE, top: h - 436.0, right: SIDE, bottom: 0.0 }
         v.col("front", ui.Box { h: .Fixed(h), gap: 12.0, align: .Center, pad }) { mut v =>
-            picture(s, mut v, rec, .Tall, 150.0, 225.0, "")
+            picture(s, mut v, rec, .Big, 150.0, 225.0, "")
             let words_box = v.style(ui.Style { clip_children: true })
             v.col("words", ui.Box { h: .Fixed(104.0), gap: 4.0, align: .Center, justify: .Center, style: words_box }) { mut v =>
                 let big = v.style(ui.Style { color: .Some(ink()), font: ui.Font.aligned(if name.len() > 40 { 21.0 } else { 27.0 }, TITLE, .Center) })

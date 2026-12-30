@@ -57,3 +57,20 @@ test "after a reset everything is asked for again" {
     assert p.want(1, 0) && p.want(2, 0)
     assert p.get(2) == ui.ImageId.none()
 }
+
+test "a_large_place_shows_the_small_poster_until_the_large_one_is_here" {
+    let s = ready()
+    assert s.large(2).is_none()
+    let _ = s.posters.put(picture_key(2, .Tall), img(5))
+    assert s.large(2) == img(5)
+    let _ = s.posters.put(picture_key(2, .Big), img(6))
+    assert s.large(2) == img(6)
+    assert s.posters.peek(picture_key(2, .Tall)) == img(5)
+}
+
+test "the_large_poster_is_asked_for_once_the_small_one_left_its_file" {
+    let s = ready()
+    assert !s.may_be_large(2) && !s.may_be_large(liste.NONE)
+    let _ = s.posters.put(picture_key(2, .Tall), img(5))
+    assert s.may_be_large(2)
+}

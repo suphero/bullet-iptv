@@ -200,7 +200,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
     private fun cell(c: Canvas, rec: Int, x: Float, y: Float, w: Float, h: Float, here: Boolean) {
         val t = book.tile(rec); val grow = if (here) 6f else 0f
         dst.set(x - grow, y - grow, x + w + grow, y + h + grow)
-        val b = t?.logo?.let { pictures.get(it, ((w + 12) * u).toInt()) }
+        val b = t?.logo?.let { pictures.get(it, ((w + 12) * u).toInt(), ((h + 12) * u).toInt(), t.card.kind == LIVE) }
         if (b == null || t.card.kind == LIVE) { fill.color = CARD; c.drawRoundRect(dst, 10f, 10f, fill) }
         if (t != null) {
             if (b != null) picture(c, b, t.card.kind == LIVE) else plain(c, t.card.title, x, y, w, h)
@@ -483,7 +483,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
         override fun draw(c: Canvas, on: Boolean) {
             val t = book.tile(rec) ?: return; val x = 620f; val wide = WIDE - x - SIDE
             dst.set(SIDE, 130f, SIDE + 440, 790f); fill.color = CARD; c.drawRoundRect(dst, 14f, 14f, fill)
-            val b = t.logo?.let { pictures.get(it, (440 * u).toInt()) }
+            val b = t.logo?.let { pictures.get(it, (440 * u).toInt(), (660 * u).toInt(), false) }
             if (b != null) picture(c, b, false) else plain(c, t.card.title, SIDE, 130f, 440f, 660f)
             size(60f, WHITE, true); say(c, t.card.title, x, 190f, wide)
             val facts = listOfNotNull(t.card.year.takeIf { it > 0 }?.toString(), group.ifEmpty { null }, if (t.card.kind == SHOW) Said.count("episodes", t.card.episodes) else null,

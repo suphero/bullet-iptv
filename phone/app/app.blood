@@ -854,12 +854,12 @@ fn State.open_detail(mut s: State, page: Page) {
 
 // Pictures
 
-/// How a picture is cut: a poster, a still of an episode, or a channel's logo shown whole.
+/// How a picture is cut: a poster, a still of an episode, a channel's logo shown whole, or a poster for a large place.
 @derive(Copy, Eq)
-pub enum Shape { Tall, Wide, Logo }
+pub enum Shape { Tall, Wide, Logo, Big }
 
 /// Pictures are kept by entry and shape. An entry's number needs 28 bits at most.
-fn picture_key(rec: u32, shape: Shape) -> u32 { rec | (match shape { .Tall => 0u32, .Wide => 1, .Logo => 2 } << 28) }
+fn picture_key(rec: u32, shape: Shape) -> u32 { rec | (match shape { .Tall => 0u32, .Wide => 1, .Logo => 2, .Big => 3 } << 28) }
 
 /// Kept pictures: a screen of the tablet holds about 40.
 pub const POSTERS: u64 = 110
@@ -924,7 +924,10 @@ pub fn State.fetch(mut s: State) needs { Shell } {
     }
     let at = s.window()
     for i in at.first..at.end {
-        if i == 0 { continue }
+        if i == 0 {
+            s.need_large(s.featured())
+            continue
+        }
         let (first, end) = s.rows[i - 1].strip.window(s.view_w)
         for k in first..end { s.need(s.rows[i - 1].items[k.to_u64()], if s.rows[i - 1].what == .Channels { .Logo } else { .Tall }) }
     }
@@ -938,6 +941,21 @@ fn State.need(mut s: State, rec: u32, shape: Shape) needs { Shell } {
     if r.logo_len == 0 || !s.posters.want(key, s.now) { return }
     let lost = Shell.want_poster(key, s.version, r.logo_at, r.logo_len)
     if lost != liste.NONE { s.posters.dropped(lost) }
+}
+
+/// A poster for a large place. The large one is made from the file that the small one left behind, so nothing is fetched twice.
+fn State.need_large(mut s: State, rec: u32) needs { Shell } {
+    s.need(rec, .Tall)
+    if s.may_be_large(rec) { s.need(rec, .Big) }
+}
+
+fn State.may_be_large(s: State, rec: u32) -> bool { rec != liste.NONE && !s.posters.peek(picture_key(rec, .Tall)).is_none() }
+
+/// What a large place shows: the small poster until the large one is here.
+fn State.large(s: State, rec: u32) -> ui.ImageId {
+    if rec == liste.NONE { return ui.ImageId.none() }
+    let big = s.posters.peek(picture_key(rec, .Big))
+    if big.is_none() { s.posters.peek(picture_key(rec, .Tall)) } else { big }
 }
 
 /// Registers the app's own letters, once. Without them the system's are used.

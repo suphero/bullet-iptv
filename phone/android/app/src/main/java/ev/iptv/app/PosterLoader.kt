@@ -17,6 +17,7 @@ import java.nio.ByteOrder
 import kotlin.concurrent.thread
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /** Fetches the posters Blood asked for. [done] gets a POSTER payload. */
 class PosterLoader(context: Context, private val done: (ByteArray) -> Unit) {
@@ -34,8 +35,8 @@ class PosterLoader(context: Context, private val done: (ByteArray) -> Unit) {
     }
 
     companion object {
-        /** By the two bits of the key above the entry's number: a poster, a still, a logo shown whole. */
-        private val SHAPES = arrayOf(Triple(216, 324, false), Triple(256, 144, false), Triple(192, 120, true), Triple(216, 324, false))
+        /** By the two bits of the key above the entry's number: a poster, a still, a logo shown whole, a poster for a large place. The host has 16 MB for all. */
+        private val SHAPES = arrayOf(Triple(216, 324, false), Triple(256, 144, false), Triple(192, 120, true), Triple(432, 648, false))
         private const val MAX_BYTES = 5 shl 20
 
         /** The width is 0 when there is no usable picture. */
@@ -46,10 +47,10 @@ class PosterLoader(context: Context, private val done: (ByteArray) -> Unit) {
             } catch (_: Exception) { // no message: it may hold the address
                 null
             }
-            val out = ByteBuffer.allocate(12 + if (picture != null) W * H * 4 else 0).order(ByteOrder.LITTLE_ENDIAN)
+            val out = ByteBuffer.allocate(12 + (picture?.byteCount ?: 0)).order(ByteOrder.LITTLE_ENDIAN)
             out.putInt(rec)
             if (picture != null) {
-                out.putShort(W.toShort()).putShort(H.toShort()).putInt(version)
+                out.putShort(picture.width.toShort()).putShort(picture.height.toShort()).putInt(version)
                 picture.copyPixelsToBuffer(out)
                 picture.recycle()
             } else out.putInt(0).putInt(version)
@@ -79,15 +80,18 @@ class PosterLoader(context: Context, private val done: (ByteArray) -> Unit) {
             }
         }
 
-        /** Fills W x H from the middle of the picture, or shows it whole. */
-        private fun draw(file: ByteArray, W: Int, H: Int, whole: Boolean): Bitmap? {
+        /** Fills [most] x [high] from the middle of the picture, or shows it whole. A picture that is smaller makes them smaller. */
+        private fun draw(file: ByteArray, most: Int, high: Int, whole: Boolean): Bitmap? {
             val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(file, 0, file.size, o)
             if (o.outWidth <= 0 || o.outHeight <= 0) return null
             o.inJustDecodeBounds = false
             o.inSampleSize = 1
-            while (o.outWidth / (o.inSampleSize * 2) >= W && o.outHeight / (o.inSampleSize * 2) >= H) o.inSampleSize *= 2
+            while (o.outWidth / (o.inSampleSize * 2) >= most && o.outHeight / (o.inSampleSize * 2) >= high) o.inSampleSize *= 2
             val src = BitmapFactory.decodeByteArray(file, 0, file.size, o) ?: return null
+            val grown = if (whole) 1f else max(1f, max(most / src.width.toFloat(), high / src.height.toFloat()))
+            val W = max(1, (most / grown).roundToInt())
+            val H = max(1, (high / grown).roundToInt())
             val out = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
             val across = W / src.width.toFloat()
             val down = H / src.height.toFloat()

@@ -15,7 +15,7 @@ final class Pictures {
     func now(_ a: String, _ s: CGSize) -> UIImage? { kept.object(forKey: name(a, s)) }
     /// `whole`: a logo stays whole on a card; a poster fills it. Returns what calls it off.
     func get(_ a: String, _ s: CGSize, whole: Bool, _ then: @escaping (UIImage?) -> Void) -> () -> Void {
-        guard let u = Renewal.link(a), u.scheme?.hasPrefix("http") == true else { then(nil); return {} }
+        guard let u = Renewal.link(Renewal.sharper(a)), u.scheme?.hasPrefix("http") == true else { then(nil); return {} }
         let scale = UIScreen.main.scale
         let t = session.dataTask(with: u) { [self] d, _, e in
             if (e as? URLError)?.code == .cancelled { return }
