@@ -70,6 +70,7 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
                 .Groups { kind } => { edit_groups(s, mut v, kind) }
                 .Choose { kind } => { choose_page(s, mut v, kind) }
                 .Settings => { settings_page(s, mut v) }
+                .Section { of } => { part_page(s, mut v, of) }
                 .Find => { find_page(s, mut v) }
                 .Device => { device_page(s, mut v) }
                 .Remote => { remote_page(s, mut v) }
@@ -89,7 +90,7 @@ priv fn pages(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut u
         }
         if s.floats() {
             // These do not scroll, so their lower end stays above the glass.
-            if page == .Remote || page == .Device || page == .Pin { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
+            if page == .Remote || page == .Pin { v.rect("under", ui.Box { h: .Fixed(if page == .Remote { s.edges.bottom } else { s.under() }) }) }
             return
         }
         if s.strip_shown() { tv_strip(s, mut v) }
@@ -109,6 +110,7 @@ fn title(p: Page, k: Tongue) -> str {
         .Groups { .. } => k.say("edit_groups")
         .Choose { .. } => k.say("choose_a_group")
         .Settings => k.say("settings")
+        .Section { of } => part_name(of, k)
         .Device => k.say("where_are_you_watching")
         .Remote => k.say("remote")
         .Tracks { audio } => if audio { k.say("sound") } else { k.say("subtitles") }
@@ -145,7 +147,7 @@ priv fn bar(s: State, mut v: ui.View<Msg>, f: Frame, page: Page, field: (mut ui.
     let e = s.edges
     let pad = ui.Insets { left: e.left + if f.tabs_below { SIDE } else { 12.0 }, top: e.top, right: e.right + 8.0, bottom: 0.0 }
     v.row("bar", ui.Box { h: .Fixed(BAR_H + e.top), align: .Center, gap: 4.0, pad }) { mut v =>
-        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page == .Backup || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
+        let over = page is .Groups { .. } || page is .Choose { .. } || page == .Settings || page is .Section { .. } || page == .Backup || page == .Device || page == .Remote || page is .Tracks { .. } || page is .Day { .. } || page is .Hours { .. } || page == .Pin || page == .NewList || page is .ListOf { .. }
         if page is .Pick { .. } {
             way_back(s, mut v, 26.0)
             find_bar(s, mut v, field)

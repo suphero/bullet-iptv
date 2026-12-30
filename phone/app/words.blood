@@ -5,7 +5,7 @@ const VERSION: str = "1.1.0"
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 528] = [
+const WORD_KEYS: [str; 529] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -17,6 +17,7 @@ const WORD_KEYS: [str; 528] = [
     "all_episodes",
     "all_groups_are_hidden",
     "app_language",
+    "atv.clear_history",
     "atv.continue_cleared",
     "atv.failed_help",
     "atv.no_list",
@@ -169,7 +170,7 @@ const WORD_KEYS: [str; 528] = [
     "from_the_start",
     "getting_the_list",
     "go_on_with_what_is_on",
-    "groups",
+    "groups_and_pin",
     "groups_n",
     "groups_n.one",
     "guide_address",
@@ -340,6 +341,7 @@ const WORD_KEYS: [str; 528] = [
     "play_in",
     "play_mine_instead",
     "play_or_pause",
+    "playback",
     "playing_title",
     "point_the_camera",
     "position_percent",
@@ -527,7 +529,6 @@ const WORD_KEYS: [str; 528] = [
     "waiting",
     "waiting_for_a_connection",
     "watched",
-    "watching",
     "what_plays_on_the_tv_is_not",
     "where_are_you_watching",
     "whole_day",
@@ -536,7 +537,7 @@ const WORD_KEYS: [str; 528] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 528] = [
+const WORDS: [[str; 2]; 529] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -548,6 +549,7 @@ const WORDS: [[str; 2]; 528] = [
     ["Episodes", "Bölümler"],
     ["All groups are hidden", "Bütün gruplar gizli"],
     ["Language", "Dil"],
+    ["Clear history", "Geçmişi temizle"],
     ["Clear the Continue row", "Devam et sırasını temizle"],
     ["Press the middle button to try again", "Yeniden denemek için ortadaki düğmeye bas"],
     ["Bullet IPTV plays the channels of your own provider. Add the address of your list to begin.", "Bullet IPTV kendi yayıncının kanallarını oynatır. Başlamak için listenin adresini ekle."],
@@ -700,7 +702,7 @@ const WORDS: [[str; 2]; 528] = [
     ["From the start", "Baştan"],
     ["Getting the list…", "Liste alınıyor…"],
     ["Watch what is on", "TV'dekini izle"],
-    ["Groups", "Gruplar"],
+    ["Groups and PIN", "Gruplar ve PIN"],
     ["{0} groups", "{0} grup"],
     ["{0} group", "{0} grup"],
     ["Programme guide address", "Yayın akışı adresi"],
@@ -871,6 +873,7 @@ const WORDS: [[str; 2]; 528] = [
     ["Play ({0})", "Oynat ({0})"],
     ["Play mine instead", "Benimkini aç"],
     ["Play or pause", "Oynat ya da duraklat"],
+    ["Playback", "Oynatma"],
     ["Playing {0}", "{0} oynuyor"],
     ["Point the camera at the QR code on the TV", "TV'deki QR kodu kameraya göster"],
     ["Position {0} percent", "Konum yüzde {0}"],
@@ -1058,7 +1061,6 @@ const WORDS: [[str; 2]; 528] = [
     ["Waiting", "Bekleniyor"],
     ["Waiting for a connection", "Bağlantı bekleniyor"],
     ["Watched", "İzlendi"],
-    ["Watching", "İzleme"],
     ["What plays on the TV is not in this device's list.", "TV'de oynayan, bu cihazdaki listede yok."],
     ["Where are you watching?", "Nerede izliyorsun?"],
     ["The whole day", "Bütün gün"],

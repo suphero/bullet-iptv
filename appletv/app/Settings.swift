@@ -59,27 +59,35 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
 
     private func root() -> [Row] {
         let h = Home.one, sizes = ["small", "medium", "large"].map { Said.say($0) }
-        var all = [
-            Row(name: Said.say("app_language"), value: Said.all.first { $0.code == Said.lang }?.name ?? "") { [unowned self] in go(Said.say("app_language")) { s in Said.all.map { l in Row(name: l.name, on: l.code == Said.lang) { Said.speak(l.code); (s.tabBarController as? Tabs)?.speak(5) } } } },
-            Row(name: Said.say("subtitle_size"), value: sizes[h.size]) { [unowned self] in go(Said.say("subtitle_size")) { s in sizes.enumerated().map { i, n in s.pick(n, i == h.size) { h.resize(i) } } } },
-        ]
+        var all: [Row] = []
+        if h.list.asked != nil { all.append(Row(name: Said.say("this_list_is_much_shorter")) { h.askShorter() }) }
+        let used = h.lists.shown.count > 1 ? h.lists.shown.first(where: \.used) : nil
+        all.append(Row(name: Said.say("list"), value: used.map { Said.say("tv.list_n", "\($0.id)") } ?? (h.renewal.hasUrl ? lately() : h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "")) { [unowned self] in go(Said.say("list")) { $0.listRows() } })
+        if !h.ofList.isEmpty { all.append(Row(name: Said.say("tv.guide"), value: Said.say("guide_from_list"))) }
+        else if !h.guide.hasUrl { all.append(Row(name: Said.say("tv.guide"), value: Said.say("guide_none")) { h.askGuide() }) }
+        else { all.append(Row(name: Said.say("tv.guide"), value: guideLately()) { [unowned self] in go(Said.say("tv.guide")) { $0.guideRows() } }) }
+        all.append(Row(name: Said.say("groups_and_pin"), value: shown(groups.flatMap { $0 })) { [unowned self] in go(Said.say("groups_and_pin")) { $0.groupRows() } })
+        all.append(Row(name: Said.say("subtitle_size"), value: sizes[h.size]) { [unowned self] in go(Said.say("subtitle_size")) { s in sizes.enumerated().map { i, n in s.pick(n, i == h.size) { h.resize(i) } } } })
+        all.append(Row(name: Said.say("app_language"), value: Said.all.first { $0.code == Said.lang }?.name ?? "") { [unowned self] in go(Said.say("app_language")) { s in Said.all.map { l in Row(name: l.name, on: l.code == Said.lang) { Said.speak(l.code); (s.tabBarController as? Tabs)?.speak(5) } } } })
+        all.append(Row(name: Said.say("atv.clear_history")) { [unowned self] in go(Said.say("atv.clear_history")) { s in [
+            Row(name: Said.say("atv.continue_cleared")) { [unowned s] in s.sure { h.house.offAll() } },
+            Row(name: Said.say("atv.recent_cleared")) { [unowned s] in s.sure { h.house.unseen(nil) } }] } })
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        all.append(Row(name: Said.say("about"), value: version) { [unowned self] in go(Said.say("about")) { _ in [
+            Row(name: Said.say("privacy"), value: "github.com/suphero/bullet-iptv/PRIVACY.md"), // the Apple TV has no browser
+            Row(name: Said.say("licences"), value: "github.com/suphero/bullet-iptv"),
+            Row(name: Said.say("version"), value: version)] } })
+        return all
+    }
+    private func shown(_ g: [(name: String, hidden: Bool)]) -> String { let hidden = g.filter(\.hidden).count; return g.isEmpty ? "" : Said.say("shown_hidden", "\(g.count - hidden)", "\(hidden)") }
+    private func groupRows() -> [Row] {
+        let h = Home.one; var all: [Row] = []
         for (kind, k) in ["live_groups", "film_groups", "show_groups"].enumerated() where !groups[kind].isEmpty {
-            let hidden = groups[kind].filter(\.hidden).count
-            all.append(Row(name: Said.say(k), value: Said.say("shown_hidden", "\(groups[kind].count - hidden)", "\(hidden)")) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
+            all.append(Row(name: Said.say(k), value: shown(groups[kind])) { [unowned self] in go(Said.say(k)) { $0.toggles(kind) } })
         }
         all.append(Row(name: Said.say("tv.pin"), value: Said.say(h.gate.on ? "tv.pin_on" : "tv.pin_off")) { [unowned self] in
             if h.gate.on { h.gate.through { h.afterPin { self.go(Said.say("tv.pin")) { $0.pinRows() } } } } else { h.gate.choose { [weak self] in self?.again() } }
         })
-        all.append(Row(name: Said.say("list"), value: h.list.count > 0 ? Said.say("tv.entries", "\(h.list.count)") : "") { [unowned self] in go(Said.say("list")) { $0.listRows() } })
-        if let u = h.lists.shown.first(where: \.used) { all.append(Row(name: Said.say("tv.lists"), value: Said.say("tv.list_n", "\(u.id)")) { [unowned self] in go(Said.say("tv.lists")) { $0.listsRows() } }) }
-        if !h.ofList.isEmpty { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_from_list"))) }
-        else if !h.guide.hasUrl { all.append(Row(name: Said.say("guide_address"), value: Said.say("guide_none")) { h.askGuide() }) }
-        else { all.append(Row(name: Said.say("guide_address"), value: guideLately()) { [unowned self] in go(Said.say("guide_address")) { $0.guideRows() } }) }
-        all.append(Row(name: Said.say("atv.continue_cleared")) { [unowned self] in sure { h.house.offAll() } })
-        all.append(Row(name: Said.say("atv.recent_cleared")) { [unowned self] in sure { h.house.unseen(nil) } })
-        all.append(Row(name: Said.say("privacy"), value: "github.com/suphero/bullet-iptv/PRIVACY.md")) // the Apple TV has no browser
-        all.append(Row(name: Said.say("licences"), value: "github.com/suphero/bullet-iptv"))
-        all.append(Row(name: Said.say("version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
         return all
     }
     private func sure(_ act: @escaping () -> Void) {
@@ -131,16 +139,17 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
     }
     private func listRows() -> [Row] {
         let h = Home.one, r = h.renewal!; var all: [Row] = []
-        if h.list.asked != nil { all.append(Row(name: Said.say("this_list_is_much_shorter")) { h.askShorter() }) }
         all.append(Row(name: Said.say("list_address"), value: Said.say(r.hasUrl ? "atv.saved" : "paste_the_address_from_your_provider")) { h.askAddress() })
         if !r.hasUrl { all.append(Row(name: Said.say("sign_in"), value: Said.say("sign_in_help")) { h.askAccount() }) }
         if r.hasUrl {
             all.append(Row(name: Said.say("refresh_now"), value: lately()) { _ = r.refresh() })
             func often(_ x: Int) -> String { Said.say([12: "every_12_hours", 24: "every_day", 168: "every_week"][x] ?? "only_by_hand") }
             all.append(Row(name: Said.say("how_often_to_refresh"), value: often(r.every)) { [unowned self] in go(Said.say("how_often_to_refresh")) { s in Renewal.choices.map { x in s.pick(often(x), x == r.every) { r.each(x) } } } })
-            if let e = endsRow() { all.append(e) }
-            all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(Said.say("the_current_list_stays_and_is_not")) { r.forget() } })
-        } else if let e = endsRow() { all.append(e) }
+        }
+        if let e = endsRow() { all.append(e) }
+        if let u = h.lists.shown.first(where: \.used) { all.append(Row(name: Said.say("tv.lists"), value: Said.say("tv.list_n", "\(u.id)")) { [unowned self] in go(Said.say("tv.lists")) { $0.listsRows() } }) }
+        // What cannot be brought back stands last.
+        if r.hasUrl { all.append(Row(name: Said.say("forget_the_address")) { [unowned self] in askForget(Said.say("the_current_list_stays_and_is_not")) { r.forget() } }) }
         return all
     }
     /// When the subscription ends: by the list itself, or asked for once by who presses it.

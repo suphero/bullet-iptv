@@ -101,9 +101,9 @@ test "the_devices_have_a_way_back_without_a_list" {
     assert s.bars_order() is .Some(b) && b.contains("\"shown\":true") && b.contains("\"back\":true") && b.contains("\"tabs\":false")
 }
 
-test "the_settings_end_with_privacy_and_licences" {
+test "privacy_and_licences_are_under_about" {
     let s = ready()
-    let all = s.setting_lines()
+    let all = s.part_lines(.About)
     let n = all.len()
     assert all[n - 2].name == s.say("privacy") && all[n - 1].name == s.say("licences")
     for i in n - 2..n { if all[i].msg is .Some(m) { apply(mut s, m) } }
@@ -112,6 +112,7 @@ test "the_settings_end_with_privacy_and_licences" {
 
 test "the_settings_close_with_the_name_and_the_version" {
     let s = ready()
+    s.view_h = 400.0
     apply(mut s, .Settings)
     let last = ui.key("root").child("page").child("settings").index(s.setting_lines().len())
     assert !shows(s, last.child("signature"))

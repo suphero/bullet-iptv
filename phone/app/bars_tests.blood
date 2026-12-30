@@ -56,15 +56,14 @@ test "settings_name_the_list_and_its_groups" {
     let s = worldly(390.0, 844.0)
     apply(mut s, .Hide { group: s.groups_in(.Live, "TR")[1], on: true })
     let text = ""
-    for l in s.setting_lines() { text.push("${l.name}: ${l.about}\n") }
+    for l in every_line(s) { text.push("${l.name}: ${l.about}\n") }
     assert text.contains("Canlı grupları: 119 görünür, 1 gizli")
     assert text.contains("122 kayıt")
-    assert text.contains("TV'deki kodu okut")
 }
 
 test "a_box_is_forgotten_only_at_the_second_touch" {
     let s = watching(FILM)
-    apply(mut s, .Settings)
+    apply(mut s, .Devices)
     apply(mut s, .Unpair)
     assert s.link.known.is_some() && s.sure
     apply(mut s, .Unpair)
@@ -74,11 +73,11 @@ test "a_box_is_forgotten_only_at_the_second_touch" {
     assert forgot
 }
 
-test "leaving_the_settings_takes_the_first_touch_back" {
+test "leaving_the_devices_takes_the_first_touch_back" {
     let s = watching(FILM)
-    apply(mut s, .Settings)
+    apply(mut s, .Devices)
     apply(mut s, .Unpair)
     apply(mut s, .Back)
-    apply(mut s, .Settings)
+    apply(mut s, .Devices)
     assert !s.sure
 }

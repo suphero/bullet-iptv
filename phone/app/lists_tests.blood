@@ -548,10 +548,9 @@ test "with_one_list_the_settings_have_one_line_more" {
     s.spoken()
     apply(mut s, .Settings)
     let lines: Vec<str> = []
-    for l in s.setting_lines() { lines.push(l.name.clone()) }
+    for l in s.part_lines(.List) { lines.push(l.name.clone()) }
     let at = lines.index_of(s.say("tv.add_list")) ?? 0
     assert at > 0 && lines[at - 1] == s.say("load_a_new_list_from_a_file")
-    assert lines.contains(s.say("list"))
     assert !lines.contains(s.say("tv.lists"))
 }
 
@@ -561,7 +560,7 @@ test "several_lists_in_the_settings" {
     s.spoken()
     s.nav.open(.Settings)
     s.linked(text_event(LINK_TICK, 0, ""))
-    let lines = s.setting_lines()
+    let lines = s.part_lines(.List)
     let seen: u64 = 0
     for l in lines {
         if l.msg is .Some(m) {

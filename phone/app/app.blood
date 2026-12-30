@@ -74,6 +74,7 @@ pub enum Msg {
     TakeOffer
     Unoffer
     Settings
+    Section { of: Part }
     Unpair
     /// The answer to whether the TV may be stopped to play here.
     StopTv { yes: bool }
@@ -516,6 +517,10 @@ pub const DETAIL: u32 = 40
 /// Not an entry of the home page but the groups side by side.
 pub const CHOOSER: u32 = 75
 pub const SETTINGS: u32 = 76
+/// One part of the settings; the page before it keeps its place.
+pub const SECTION: u32 = 77
+/// The page of the devices.
+pub const SPOTS: u32 = 78
 pub const SEASONS: u32 = 1000001
 pub const ALIKE: u32 = 1000002
 pub const FIND: u32 = 41
@@ -540,7 +545,7 @@ fn State.put(mut s: State, part: u32, y: f32) {
 
 fn State.hold_all(mut s: State) {
     if s.status != .Ready { return }
-    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS, HOURS, PICK] { s.put(p, s.y_of(p)) }
+    for p in [HOME, GROUPS, GRID, EDIT, DETAIL, FIND, TRACKS, CHOOSER, SETTINGS, SECTION, SPOTS, HOURS, PICK] { s.put(p, s.y_of(p)) }
 }
 
 /// Height of everything in a part.
@@ -549,6 +554,8 @@ fn State.tall(s: State, part: u32) -> f32 {
         HOME => s.home_h()
         GROUPS => (s.side_groups().len() + 1).to_f32() * GROUP_H + 80.0
         SETTINGS => (s.setting_lines().len() + 1).to_f32() * LINE_H + SIDE // the signature is the last
+        SECTION => if s.nav.part() is .Some(of) { s.part_lines(of).len().to_f32() * LINE_H + SIDE } else { 0.0 }
+        SPOTS => s.devices_h()
         CHOOSER => s.choose_lines().to_f32() * TILE_LINE + SIDE
         GRID => s.grid_h()
         EDIT => EDIT_HEAD_H + s.cat.groups(s.kind()).len().to_f32() * EDIT_H + SIDE
@@ -598,6 +605,7 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Groups { .. } => (EDIT, .None)
         .Choose { .. } => (CHOOSER, .None)
         .Settings => (SETTINGS, .None)
+        .Section { .. } => (SECTION, .None)
         .Pin => (DEVICE, .None)
         .NewList => (DEVICE, .None)
         .Backup => (DEVICE, .None)
@@ -605,7 +613,7 @@ fn State.zone(s: State, x: f32, y: f32) -> (u32, Option<u32>) {
         .Hours { .. } => (HOURS, .None)
         .Home => (HOME, s.row_at(y))
         .Find => (FIND, .None)
-        .Device => (DEVICE, .None)
+        .Device => (SPOTS, .None)
         .Watch => (TRACKS, .None)
         .Remote => (DEVICE, .None)
         .Tracks { .. } => (TRACKS, .None)
@@ -715,7 +723,11 @@ fn State.act(mut s: State, msg: Msg) {
             s.orders.push(.CastFind)
             s.orders.push(.Browse { id: "" })
             s.asked_box = false
-            if s.nav.page() != .Device { s.nav.open(.Device) }
+            s.sure = false
+            if s.nav.page() != .Device {
+                s.places.insert(SPOTS, 0.0)
+                s.nav.open(.Device)
+            }
         }
         .UseCast { id } => { s.use_cast(id) }
         .JoinBox => { s.join() }
@@ -824,6 +836,10 @@ fn State.act(mut s: State, msg: Msg) {
             s.sure = false
             s.places.insert(SETTINGS, 0.0)
             s.nav.open(.Settings)
+        }
+        .Section { of } => {
+            s.places.insert(SECTION, 0.0)
+            s.nav.open(.Section { of })
         }
         .Unpair => {
             if s.sure {

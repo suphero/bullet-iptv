@@ -1,0 +1,93 @@
+namespace phoneapp
+
+const PARTS: [Part; 5] = [.List, .Guide, .Groups, .Playback, .About]
+
+/// The lines of the first page and of every part behind it.
+fn every_line(s: State) -> Vec<Setting> {
+    let out = s.setting_lines()
+    for p in PARTS { for l in s.part_lines(p) { out.push(l.clone()) } }
+    out
+}
+
+test "the_settings_begin_with_a_short_page" {
+    let s = watching(FILM)
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    let lines = s.setting_lines()
+    assert lines.len() <= 8
+    for l in lines { assert l.what.is_some() && l.msg.is_some() }
+}
+
+test "every_part_opens_and_leads_back" {
+    let s = ready()
+    s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+    for p in PARTS {
+        apply(mut s, .Settings)
+        apply(mut s, .Section { of: p })
+        assert s.nav.page() == .Section { of: p } && s.nav.part() == .Some(p)
+        assert !title(s.nav.page(), s.tongue).is_empty()
+        apply(mut s, .Back)
+        assert s.nav.page() == .Settings && s.nav.part().is_none()
+        apply(mut s, .Back)
+    }
+}
+
+test "a_part_of_one_line_is_that_line" {
+    let s = ready()
+    let there = false
+    for l in s.setting_lines() {
+        if l.msg is .Some(m) {
+            assert !(m is .Section { of } && of == .Playback)
+            if m is .SubSize { .. } { there = true }
+        }
+    }
+    assert there
+}
+
+test "to_forget_the_address_stands_last" {
+    let s = ready()
+    listed(mut s, "address\nhttp://h/a")
+    let lines = s.part_lines(.List)
+    assert lines[lines.len() - 1].msg is .Some(m) && m is .ListForget
+    let n: u64 = 0
+    for l in lines { if l.msg is .Some(x) { if x is .ListForget { n += 1 } } }
+    assert n == 1
+}
+
+test "a_part_scrolls_and_the_first_page_keeps_its_place" {
+    let s = two_lists()
+    s.view_h = 330.0
+    apply(mut s, .Settings)
+    s.put(SETTINGS, 60.0)
+    let at = s.y_of(SETTINGS)
+    apply(mut s, .Section { of: .List })
+    assert s.y_of(SECTION) == 0.0
+    s.put(SECTION, 100000.0)
+    assert s.y_of(SECTION) > 0.0
+    apply(mut s, .Back)
+    assert at > 0.0 && s.y_of(SETTINGS) == at
+}
+
+test "the_paired_box_can_be_let_go_on_its_card" {
+    let s = watching(FILM)
+    apply(mut s, .Devices)
+    let rid = ui.key("root").child("page").child("devices").index(0).child("device").child("card").child("box").child("rid")
+    assert shows(s, rid)
+    apply(mut s, .Unpair)
+    apply(mut s, .Unpair)
+    assert !shows(s, rid)
+}
+
+test "with_many_devices_their_page_scrolls_to_the_last_button" {
+    let s = watching(FILM)
+    s.view_h = 400.0
+    apply(mut s, .Devices)
+    s.put(SPOTS, 100000.0)
+    let few = s.y_of(SPOTS)
+    for i in 0..6u64 { s.linked(text_event(LINK_CAST_FOUND, 0, "c$i\nTV $i\n192.168.0.${20 + i}")) }
+    s.put(SPOTS, 100000.0)
+    assert few > 0.0 && s.y_of(SPOTS) >= few + 6.0 * 82.0 - 1.0
+    // It begins at its top again.
+    apply(mut s, .Back)
+    apply(mut s, .Devices)
+    assert s.y_of(SPOTS) == 0.0
+}

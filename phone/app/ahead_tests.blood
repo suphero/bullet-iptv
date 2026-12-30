@@ -35,7 +35,7 @@ test "the_next_channel_follows_the_choice" {
     apply(mut s, .Ahead)
     s.cast_fresh()
     assert s.cast.ahead == 20
-    let lines = s.setting_lines()
+    let lines = s.part_lines(.Playback)
     let there = false
     for i in 0..lines.len() { if lines[i].msg is .Some(m) { if m is .Ahead { there = lines[i].about.contains("20") } } }
     assert there

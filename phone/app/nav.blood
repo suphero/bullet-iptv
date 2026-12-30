@@ -2,7 +2,7 @@
 namespace phoneapp
 
 @derive(Copy, Eq)
-pub enum Page { Home, Live, Films, Shows, Find, Film { rec: u32 }, Show { show: u32 }, Groups { kind: liste.Kind }, Choose { kind: liste.Kind }, Settings, Device, Remote, Watch, Tracks { audio: bool }, Day { rec: u32 }, Pick { rec: u32 }, Hours { group: u32 }, Pin, Backup, NewList, ListOf { id: u32 } }
+pub enum Page { Home, Live, Films, Shows, Find, Film { rec: u32 }, Show { show: u32 }, Groups { kind: liste.Kind }, Choose { kind: liste.Kind }, Settings, Section { of: Part }, Device, Remote, Watch, Tracks { audio: bool }, Day { rec: u32 }, Pick { rec: u32 }, Hours { group: u32 }, Pin, Backup, NewList, ListOf { id: u32 } }
 
 pub struct Nav { tab: Page, over: Vec<Page> }
 
@@ -10,6 +10,12 @@ pub fn Nav.new() -> Nav { Nav { tab: .Home, over: [] } }
 
 /// The page the user sees.
 pub fn Nav.page(n: Nav) -> Page { if n.over.is_empty() { n.tab } else { n.over[n.over.len() - 1] } }
+
+/// The part of the settings that is open, also while a page lies over it.
+pub fn Nav.part(n: Nav) -> Option<Part> {
+    for p in n.over { if p is .Section { of } { return .Some(of) } }
+    .None
+}
 
 pub fn Nav.go(mut n: Nav, tab: Page) {
     n.tab = tab

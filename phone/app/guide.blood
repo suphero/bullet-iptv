@@ -290,7 +290,7 @@ fn State.guide_act(mut s: State, msg: Msg) {
 }
 
 /// How the last renewal went, in one line.
-priv fn State.guide_text(s: State) -> str {
+fn State.guide_text(s: State) -> str {
     let g = s.house.guide.clone()
     let busy = g.job == GUIDE_FETCH || g.wanted
     let why = g.why.clone()
@@ -320,16 +320,16 @@ priv fn State.guide_sources(s: State) -> Vec<Setting> {
     let own = !s.cat.guide_urls().is_empty() || s.house.list.own_guide
     let has = g.has_url
     if s.on_box() {
-        if g.old_box { return [fact(.Live, name, s.say("guide_old_box"))] }
-        if s.link.phase != .Up { return [item(.Live, name, s.say("shown_when_connected_to_the_mi_box"), .Devices)] }
+        if g.old_box { return [fact(.Guide, name, s.say("guide_old_box"))] }
+        if s.link.phase != .Up { return [item(.Guide, name, s.say("shown_when_connected_to_the_mi_box"), .Devices)] }
         let .Some(b) = g.from_box else { return [] }
         own = b.from_list
         has = b.has_url
     }
-    if own { return [fact(.Live, name, s.say("guide_from_list"))] }
-    if !has { return [item(.Live, name, s.say("guide_none"), .GuideAddress)] }
+    if own { return [fact(.Guide, name, s.say("guide_from_list"))] }
+    if !has { return [item(.Guide, name, s.say("guide_none"), .GuideAddress)] }
     [
-        item(.Live, name, s.say("saved_and_kept_hidden_tap_to_change"), .GuideAddress),
+        item(.Guide, name, s.say("saved_and_kept_hidden_tap_to_change"), .GuideAddress),
         item(.Again, s.say("refresh_now"), s.guide_text(), .GuideNow),
         item(.Close, s.say(if s.forgets == "guide" { "tap_again_to_remove" } else { "forget_the_address" }), "", .GuideForget),
     ]

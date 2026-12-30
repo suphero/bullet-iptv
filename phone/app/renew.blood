@@ -532,12 +532,10 @@ fn State.renew_text(s: State) -> str {
     else { s.say("not_refreshed_yet") }
 }
 
-fn State.list_lines(s: State) -> Vec<Setting> {
+/// The box holds back a list that is much shorter than its own until someone decides.
+fn State.short_list_lines(s: State) -> Vec<Setting> {
     let out: Vec<Setting> = []
-    let r = s.house.list.clone()
-    let far = s.on_box() && s.link.phase != .Up
-    let has = if s.on_box() { if r.from_box is .Some(b) { b.has_url } else { false } } else { r.has_url }
-    if r.from_box is .Some(b) {
+    if s.house.list.from_box is .Some(b) {
         if b.asks is .Some(n) {
             if s.box_is_up() {
                 out.push(item(.Check, s.say("use_the_short_list_that_came"), s.say_with("has_only", [grouped(n.to_u32(), s.tongue)]), .ListTake { yes: true }))
@@ -545,7 +543,23 @@ fn State.list_lines(s: State) -> Vec<Setting> {
             }
         }
     }
-    if far {
+    out
+}
+
+/// Whether the list in use has an address that is kept, here or on the box.
+fn State.list_kept(s: State) -> bool {
+    if !s.on_box() { return s.house.list.has_url }
+    if s.house.list.from_box is .Some(b) { b.has_url && s.link.phase == .Up } else { false }
+}
+
+fn State.forget_line(s: State) -> Setting {
+    item(.Close, s.say(if s.forgets == "list" { "tap_again_to_remove" } else { "forget_the_address" }), s.say("the_current_list_stays_and_is_not"), .ListForget)
+}
+
+fn State.list_lines(s: State) -> Vec<Setting> {
+    let out: Vec<Setting> = []
+    let has = s.list_kept()
+    if s.on_box() && s.link.phase != .Up {
         out.push(item(.Fetch, s.say("list_address"), s.say("shown_when_connected_to_the_mi_box"), .Devices))
         return out
     }
@@ -555,7 +569,6 @@ fn State.list_lines(s: State) -> Vec<Setting> {
         out.push(item(.Again, s.say("refresh_now"), s.renew_text(), .ListNow))
         out.push(item(.Gear, s.say("how_often_to_refresh"), every_text(s.list_every(), s.tongue), .ListEvery))
         if s.ends_line() is .Some(l) { out.push(l) }
-        out.push(item(.Close, s.say(if s.forgets == "list" { "tap_again_to_remove" } else { "forget_the_address" }), s.say("the_current_list_stays_and_is_not"), .ListForget))
     } else if s.cat.ends() > 0 { if s.ends_line() is .Some(l) { out.push(l) } }
     out
 }

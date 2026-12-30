@@ -373,7 +373,6 @@
   "choose_a_group": "Choose a group",
   "where_are_you_watching": "Where are you watching?",
   "remote": "Remote",
-  "watching": "Watching",
   "this_device_can_no_longer_control_the": "This device can no longer control the TV",
   "to_connect_again_you_need_to_scan": "To connect again you need to scan the code on the TV",
   "unpair_the_mi_box": "Unpair the Mi Box",
@@ -393,7 +392,6 @@
   "remove_list_sure": "Its address, file and guide are deleted",
   "list_in_use_stays": "Switch to another list to remove it",
   "lists_full": "There can be five lists. Remove one first",
-  "groups": "Groups",
   "show_groups": "Show groups",
   "film_groups": "Film groups",
   "live_groups": "Live groups",
@@ -550,5 +548,8 @@
   "guide_shift": "Move the guide's times",
   "guide_shift_none": "As in the guide",
   "guide_shift_by": "{0} h",
-  "tv_app_is_behind": "Another app is open on the TV. Open Bullet IPTV there, then try again."
+  "tv_app_is_behind": "Another app is open on the TV. Open Bullet IPTV there, then try again.",
+  "groups_and_pin": "Groups and PIN",
+  "playback": "Playback",
+  "atv.clear_history": "Clear history"
 }

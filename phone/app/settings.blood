@@ -11,33 +11,92 @@ fn item(move what: Icon, name: str, about: str, msg: Msg) -> Setting { Setting {
 /// One that only tells something.
 fn fact(move what: Icon, name: str, about: str) -> Setting { Setting { what: .Some(what), name: name.clone(), about: about.clone(), msg: .None } }
 
-fn State.setting_lines(s: State) -> Vec<Setting> {
-    let out: Vec<Setting> = [head(s.say("watching"))]
-    out.push(item(if s.far() { .Tv } else { .Phone }, s.say("where_are_you_watching"), s.where_now(), .Devices))
-    if s.link.known.is_some() {
-        out.push(item(.Close, if s.sure { s.say("tap_again_to_remove") } else { s.say("unpair_the_mi_box") }, if s.sure { s.say("to_connect_again_you_need_to_scan") } else { s.say("this_device_can_no_longer_control_the") }, .Unpair))
+/// What lies one touch behind the settings.
+@derive(Copy, Eq)
+pub enum Part { List, Guide, Groups, Playback, About }
+
+fn part_name(p: Part, k: Tongue) -> str {
+    match p {
+        .List => k.say("list")
+        .Guide => k.say("tv.guide")
+        .Groups => k.say("groups_and_pin")
+        .Playback => k.say("playback")
+        .About => k.say("about")
     }
-    out.push(item(.Tv, if s.link.known.is_some() { s.say("pair_another_box") } else { s.say("scan_the_code_on_the_tv") }, s.say("open_bullet_on_the_mi_box_and"), .Scan))
-    // The box has its own, and it may have been changed from another phone.
-    let big = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
-    out.push(item(.Subs, s.say("subtitle_size"), [s.say("small"), s.say("medium"), s.say("large")][big.to_u64()], .SubSize { size: (big + 1) % 3 }))
-    if s.casting() || !s.casts.is_empty() { out.push(item(.Tv, s.say("slides_on_the_tv"), s.say(if s.house.slides { "slides_are_on" } else { "slides_are_off" }), .Slides)) }
-    if s.casting() || !s.casts.is_empty() { out.push(item(.Live, s.say("channel_buffer"), if s.house.ahead == 0 { s.say("channel_buffer_off") } else { s.say_with("channel_buffer_n", ["${s.house.ahead}"]) }, .Ahead)) }
+}
+
+/// The first page: a line for each part, with how it stands now.
+fn State.setting_lines(s: State) -> Vec<Setting> {
+    // What waits for a word comes first.
+    let out = s.short_list_lines()
+    out.push(item(if s.far() { .Tv } else { .Phone }, s.say("where_are_you_watching"), s.where_now(), .Devices))
+    out.push(s.part_line(.Live, .List, s.list_now()))
+    let guide = s.guide_lines()
+    // A part of one line is that line.
+    if guide.len() == 1 { out.push(guide[0].clone()) }
+    else if guide.len() > 1 {
+        let has = guide[1].msg is .Some(m) && m is .GuideNow
+        out.push(s.part_line(.Guide, .Guide, if has { s.guide_text() } else { guide[0].about.clone() }))
+    }
+    let seen: u64 = 0
+    let all: u64 = 0
+    for i in 0..3u64 {
+        seen += s.visible(kind_at(i)).len()
+        all += s.cat.groups(kind_at(i)).len()
+    }
+    out.push(s.part_line(.Eye, .Groups, s.say_with("shown_hidden", ["$seen", "${all - seen}"])))
+    let play = s.playback_lines()
+    if play.len() == 1 { out.push(play[0].clone()) }
+    else { out.push(s.part_line(.Play, .Playback, "${play[0].name}: ${play[0].about}")) }
     out.push(item(.Globe, s.say("app_language"), s.say("language"), .Speak { code: s.tongue.next().code() }))
-    // With one list there is nothing to choose, and the lines are only about it.
-    let choices = s.choice_lines()
-    let several = choices.len() > 1 || choices.len() == 1 && s.open_place() == BOX_PLACE && !s.on_box()
+    out.push(item(.Fetch, s.say("backup"), s.say("backup_about"), .Backup))
+    out.push(s.part_line(.Check, .About, "${s.say("privacy")}, ${s.say("licences")}"))
+    out
+}
+
+priv fn State.part_line(s: State, move what: Icon, of: Part, about: str) -> Setting { item(what, part_name(of, s.tongue), about, .Section { of }) }
+
+fn State.part_lines(s: State, of: Part) -> Vec<Setting> {
+    match of {
+        .List => s.list_part()
+        .Guide => s.guide_lines()
+        .Groups => s.group_lines()
+        .Playback => s.playback_lines()
+        .About => [item(.Check, s.say("privacy"), s.say("privacy_about"), .Privacy), item(.Globe, s.say("licences"), s.say("licences_about"), .Licences)]
+    }
+}
+
+/// With several lists the one in use, else how fresh the only one is.
+priv fn State.list_now(s: State) -> str {
+    if s.several_lists() { for c in s.choices() { if c.used { return c.name.clone() } } }
+    if s.list_kept() { s.renew_text() } else { s.say_with("tv.entries", [grouped(s.cat.count().to_u32(), s.tongue)]) }
+}
+
+/// With one list there is nothing to choose, and the lines are only about it.
+priv fn State.several_lists(s: State) -> bool {
+    let n = s.choices().len()
+    n > 1 || n == 1 && s.open_place() == BOX_PLACE && !s.on_box()
+}
+
+priv fn State.list_part(s: State) -> Vec<Setting> {
+    let several = s.several_lists()
+    let out: Vec<Setting> = []
     if several {
         out.push(head(s.say("tv.lists")))
-        for l in choices { out.push(l.clone()) }
+        for l in s.choice_lines() { out.push(l.clone()) }
         if s.can_add() { out.push(s.add_line()) }
         out.push(head(s.say("list_in_use")))
-    } else { out.push(head(s.say("list"))) }
+    }
     for l in s.list_lines() { out.push(l.clone()) }
-    for l in s.guide_lines() { out.push(l.clone()) }
     out.push(item(.Plus, s.say("load_a_new_list_from_a_file"), s.say_with("current_has", [grouped(s.cat.count().to_u32(), s.tongue)]), .ChooseList))
     if !several && s.can_add() { out.push(s.add_line()) }
-    out.push(head(s.say("groups")))
+    // What cannot be brought back stands last.
+    if s.list_kept() { out.push(s.forget_line()) }
+    out
+}
+
+priv fn State.group_lines(s: State) -> Vec<Setting> {
+    let out: Vec<Setting> = []
     for i in 0..3u64 {
         let kind = kind_at(i)
         let all = s.cat.groups(kind).len()
@@ -46,13 +105,23 @@ fn State.setting_lines(s: State) -> Vec<Setting> {
         out.push(item(if kind == .Live { .Live } else if kind == .Film { .Film } else { .Show }, name, s.say_with("shown_hidden", ["$seen", "${all - seen}"]), .EditGroups { kind }))
     }
     for l in s.pin_lines() { out.push(l.clone()) }
-    out.push(head(s.say("backup")))
-    out.push(item(.Fetch, s.say("backup_row"), s.say("backup_about"), .Backup))
-    out.push(head(s.say("about")))
-    out.push(item(.Check, s.say("privacy"), s.say("privacy_about"), .Privacy))
-    out.push(item(.Globe, s.say("licences"), s.say("licences_about"), .Licences))
     out
 }
+
+/// The size of the subtitles first; the others only where there is a Chromecast.
+priv fn State.playback_lines(s: State) -> Vec<Setting> {
+    // The box has its own, and it may have been changed from another phone.
+    let big = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
+    let out: Vec<Setting> = [item(.Subs, s.say("subtitle_size"), [s.say("small"), s.say("medium"), s.say("large")][big.to_u64()], .SubSize { size: (big + 1) % 3 })]
+    if s.casting() || !s.casts.is_empty() {
+        out.push(item(.Tv, s.say("slides_on_the_tv"), s.say(if s.house.slides { "slides_are_on" } else { "slides_are_off" }), .Slides))
+        out.push(item(.Live, s.say("channel_buffer"), if s.house.ahead == 0 { s.say("channel_buffer_off") } else { s.say_with("channel_buffer_n", ["${s.house.ahead}"]) }, .Ahead))
+    }
+    out
+}
+
+/// Whether a touch opens another page, which the line shows with an arrow.
+priv fn leads(m: Msg) -> bool { m is .Section { .. } || m is .Devices || m is .Backup || m is .EditGroups { .. } || m is .ListAdd }
 
 /// What a channel on a Chromecast has in hand when it begins. The next channel follows it.
 const AHEAD_USUAL: u32 = 10
@@ -64,12 +133,16 @@ fn State.ahead_next(mut s: State) {
     s.house_write()
 }
 
-fn settings_page(s: State, mut v: ui.View<Msg>) {
-    let all = s.setting_lines()
-    let y = s.y_of(SETTINGS)
+fn settings_page(s: State, mut v: ui.View<Msg>) { setting_list(s, mut v, SETTINGS, s.setting_lines(), true) }
+fn part_page(s: State, mut v: ui.View<Msg>, of: Part) { setting_list(s, mut v, SECTION, s.part_lines(of), false) }
+
+/// Lines that scroll; `signed`: with the signature under them.
+priv fn setting_list(s: State, mut v: ui.View<Msg>, part: u32, all: [Setting], signed: bool) {
+    let count = all.len() + if signed { 1 } else { 0 }
+    let y = s.y_of(part)
     let first = std.num.min<u64>((y / LINE_H).to_u64(), all.len())
-    let end = std.num.min<u64>(all.len() + 1, first + (s.room(SETTINGS) / LINE_H).to_u64() + 2)
-    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - y, sticky: .None, count: all.len() + 1 }
+    let end = std.num.min<u64>(count, first + (s.room(part) / LINE_H).to_u64() + 2)
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - y, sticky: .None, count }
     v.list("settings", ui.Box { h: .Fill }, at) { mut v =>
         for i in at.first..at.end {
             if i == all.len() {
@@ -132,6 +205,6 @@ fn setting(mut v: ui.View<Msg>, what: Icon, name: str, about: str, msg: Option<M
                 v.on_click(m.clone())
                 icon(mut v, "icon", .Gear, 20.0, muted())
             }
-        }
+        } else if msg is .Some(m) { if leads(m) { icon(mut v, "leads", .On, 18.0, muted()) } }
     }
 }

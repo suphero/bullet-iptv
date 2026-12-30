@@ -337,7 +337,6 @@
   "choose_a_group": "Grup seç",
   "where_are_you_watching": "Nerede izliyorsun?",
   "remote": "Kumanda",
-  "watching": "İzleme",
   "this_device_can_no_longer_control_the": "Bu cihaz TV'yi artık yönetemez",
   "to_connect_again_you_need_to_scan": "Yeniden bağlanmak için TV'deki kodu okutman gerekir",
   "unpair_the_mi_box": "Mi Box eşleşmesini kaldır",
@@ -357,7 +356,6 @@
   "remove_list_sure": "Adresi, dosyası ve rehberi silinir",
   "list_in_use_stays": "Kaldırmak için önce başka listeye geç",
   "lists_full": "En çok beş liste olabilir. Önce birini kaldır",
-  "groups": "Gruplar",
   "show_groups": "Dizi grupları",
   "film_groups": "Film grupları",
   "live_groups": "Canlı grupları",
@@ -514,5 +512,8 @@
   "guide_shift": "Yayın akışının saatini kaydır",
   "guide_shift_none": "Kaydırılmadı",
   "guide_shift_by": "{0} saat",
-  "tv_app_is_behind": "TV'de başka bir uygulama açık. TV'de Bullet IPTV'yi aç, sonra yeniden dene."
+  "tv_app_is_behind": "TV'de başka bir uygulama açık. TV'de Bullet IPTV'yi aç, sonra yeniden dene.",
+  "groups_and_pin": "Gruplar ve PIN",
+  "playback": "Oynatma",
+  "atv.clear_history": "Geçmişi temizle"
 }

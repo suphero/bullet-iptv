@@ -45,26 +45,35 @@ class Setup(private val context: Context, private val remote: Remote, private va
     /** The groups may have changed; the answer comes a moment later. */
     fun learn() = book.ask({ k -> List(3) { kind -> k.ask(Ask.ALL_GROUPS, kind).map { Group(k.text(Text.GROUP, it), k.ask(Ask.GROUP, it)[2] == 1) } } }) { all -> all.forEachIndexed { i, g -> groups[i] = g }; screen.again() }
 
+    /** A line for each part, with how it stands now. */
     private fun root(): List<Menu.Row> {
-        val kinds = listOf("live_groups", "film_groups", "show_groups")
-        return listOf(
-            row(Said.say("app_language"), languages.find { it.first == Said.lang }?.second ?: Said.lang) { go { languages.map { (code, name) -> pick(name, code == Said.lang) { remote.speak(code) } } } },
+        val shown = lists.shown(); val known = groups.filterNotNull().flatten()
+        return asked() + listOf(
+            if (phones.all().isEmpty()) row(Said.say("tv.pair")) { screen.pair() } else row(Said.say("tv.paired_devices"), "${phones.all().size}") { go(::phoneRows) },
+            row(Said.say("list"), (if (shown.size > 1) shown.find { it.used }?.name else null) ?: if (renewal.hasUrl) lately() else if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
+            if (guide.ofList) row(Said.say("tv.guide"), Said.say("guide_from_list")) {}
+            else if (!guide.hasUrl) row(Said.say("tv.guide"), Said.say("guide_none")) { screen.askGuide() }
+            else row(Said.say("tv.guide"), guideLately()) { go(::guideRows) },
+            row(Said.say("groups_and_pin"), if (known.isEmpty()) "" else Said.say("shown_hidden", "${known.count { !it.hidden }}", "${known.count { it.hidden }}")) { go(::groupRows) },
             row(Said.say("subtitle_size"), sizes()[remote.size]) { go { sizes().mapIndexed { i, s -> pick(s, i == remote.size) { remote.resize(i) } } } },
-        ) + kinds.mapIndexedNotNull { kind, name -> groups[kind]?.takeIf { it.isNotEmpty() }?.let { g ->
-            row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } + listOf(
-            row(Said.say("tv.pin"), Said.say(if (gate.on) "tv.pin_on" else "tv.pin_off")) { if (gate.on) asking { go(::pinRows) } else gate.choose { saved() } },
-            row(Said.say("list"), if (list.there) Said.say("tv.entries", "${list.meta.count}") else "") { go(::listRows) },
-        ) + (if (lists.shown().isEmpty()) emptyList() else listOf(row(Said.say("tv.lists"), lists.shown().find { it.used }?.name ?: "") { go(::listsRows) })) + listOf(
-            if (guide.ofList) row(Said.say("guide_address"), Said.say("guide_from_list")) {}
-            else if (!guide.hasUrl) row(Said.say("guide_address"), Said.say("guide_none")) { screen.askGuide() }
-            else row(Said.say("guide_address"), guideLately()) { go(::guideRows) },
-            row(Said.say("tv.pair")) { screen.pair() },
-            row(Said.say("tv.paired_devices"), "${phones.all().size}") { if (phones.all().isNotEmpty()) go(::devices) },
-            row(Said.say("privacy"), "github.com/suphero/bullet-iptv/PRIVACY.md") {}, // a TV has no browser to open it in
-            row(Said.say("licences"), "github.com/suphero/bullet-iptv") {},
-            row(Said.say("version"), context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()) {},
+            row(Said.say("app_language"), languages.find { it.first == Said.lang }?.second ?: Said.lang) { go { languages.map { (code, name) -> pick(name, code == Said.lang) { remote.speak(code) } } } },
+            row(Said.say("about"), version()) { go(::aboutRows) },
         )
     }
+    private fun version() = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    private fun aboutRows() = listOf(
+        row(Said.say("privacy"), "github.com/suphero/bullet-iptv/PRIVACY.md") {}, // a TV has no browser to open it in
+        row(Said.say("licences"), "github.com/suphero/bullet-iptv") {},
+        row(Said.say("version"), version()) {},
+    )
+    private fun groupRows(): List<Menu.Row> = listOf("live_groups", "film_groups", "show_groups").mapIndexedNotNull { kind, name -> groups[kind]?.takeIf { it.isNotEmpty() }?.let { g ->
+        row(Said.say(name), Said.say("shown_hidden", "${g.count { !it.hidden }}", "${g.count { it.hidden }}")) { go { toggles(kind) } } } } +
+        row(Said.say("tv.pin"), Said.say(if (gate.on) "tv.pin_on" else "tv.pin_off")) { if (gate.on) asking { go(::pinRows) } else gate.choose { saved() } }
+    /** A list much shorter than the one in use waits for a word; it stands first. */
+    private fun asked(): List<Menu.Row> = list.asked?.let { n -> listOf(
+        row(Said.say("use_the_new_list"), Said.say("new_list_is_shorter", "$n", "${list.meta.count}")) { remote.desk("list_accept") },
+        row(Said.say("keep_the_old_one")) { remote.desk("list_discard") },
+    ) } ?: emptyList()
     private fun sizes() = listOf(Said.say("small"), Said.say("medium"), Said.say("large"))
 
     private fun toggles(kind: Int): List<Menu.Row> {
@@ -82,18 +91,17 @@ class Setup(private val context: Context, private val remote: Remote, private va
 
     private fun listRows(): List<Menu.Row> {
         val out = ArrayList<Menu.Row>()
-        list.asked?.let { n ->
-            out += row(Said.say("use_the_new_list"), Said.say("new_list_is_shorter", "$n", "${list.meta.count}")) { remote.desk("list_accept") }
-            out += row(Said.say("keep_the_old_one")) { remote.desk("list_discard") }
-        }
         out += row(Said.say("list_address"), Said.say(if (renewal.hasUrl) "saved_and_kept_hidden_tap_to_change" else "paste_the_address_from_your_provider")) { adding = false; screen.askAddress() }
         if (!renewal.hasUrl) out += row(Said.say("sign_in"), Said.say("sign_in_help")) { adding = false; screen.askAccount() }
         if (renewal.hasUrl) {
             out += row(Said.say("refresh_now"), lately()) { if (renewal.refresh() != null) screen.toast(Said.say("close_the_stream_first_your_subscription_plays")) }
             out += row(Said.say("how_often_to_refresh"), often(renewal.every)) { go { listOf(12, 24, 168, 0).map { h -> pick(often(h), h == renewal.every) { renewal.set(null, h) } } } }
-            out += row(if (sure == "forget") Said.say("tap_again_to_remove") else Said.say("forget_the_address"), Said.say("the_current_list_stays_and_is_not")) { twice("forget") { renewal.forget() } }
         }
-        endsRow()?.let { out.add(if (renewal.hasUrl) out.size - 1 else out.size, it) }
+        endsRow()?.let { out += it }
+        val all = lists.shown()
+        if (all.isNotEmpty()) out += row(Said.say("tv.lists"), all.find { it.used }?.name ?: "") { go(::listsRows) }
+        // What cannot be brought back stands last.
+        if (renewal.hasUrl) out += row(if (sure == "forget") Said.say("tap_again_to_remove") else Said.say("forget_the_address"), Said.say("the_current_list_stays_and_is_not")) { twice("forget") { renewal.forget() } }
         return out
     }
     /** What is typed is for another list, not for the one in use. */
@@ -134,7 +142,8 @@ class Setup(private val context: Context, private val remote: Remote, private va
     )
     fun guide(text: String) { if (guide.enter(text) != null) screen.toast(Said.say("the_address_must_begin_with_http_or")) }
 
-    private fun devices() = phones.all().map { p -> row(p.name, if (sure == p.id) Said.say("tap_again_to_remove") else "") { twice(p.id) { remote.unpair(p.id); if (phones.all().isEmpty()) back() } } }
+    private fun phoneRows() = phones.all().map { p -> row(p.name, if (sure == p.id) Said.say("tap_again_to_remove") else "") { twice(p.id) { remote.unpair(p.id); if (phones.all().isEmpty()) back() } } } +
+        row(Said.say("tv.pair")) { screen.pair() }
     /** The first press asks, the second does it. */
     private fun twice(what: String, act: () -> Unit) { if (sure == what) { sure = null; act() } else sure = what }
 
