@@ -287,6 +287,7 @@ def submit(version, apple, google):
     tag = 'v' + version
     if tag not in git('tag').split(): git('tag', '-a', tag, s['commit'], '-m', 'Bullet IPTV ' + version)
     git('push', 'origin', 'main', tag)
+    if subprocess.run(['gh', 'release', 'view', tag, '-R', REPO], cwd=ROOT, capture_output=True).returncode == 0: return  # another app came out with this version before
     subprocess.run(['gh', 'release', 'create', tag, '-R', REPO, '--title', 'Bullet IPTV ' + version, '--notes', listing.news(version, APPS, 'en')], cwd=ROOT, check=True)
 
 

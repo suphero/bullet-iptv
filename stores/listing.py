@@ -182,13 +182,13 @@ The app does not record, save or convert streams into files. Source code: {URL}'
 # An app without a line has nothing new and is left out of the release. The key is the version in the file VERSION.
 NEWS = {
     '1.1.0': [
-        ('ios mac',
+        ('ios mac tvos',
          'Programme guide: what is on now and next, and a guide by time. It comes from the guide your list names or from an address you enter.',
          'Yayın akışı: şimdi ve sırada ne var, ayrıca saat saat rehber. Listenin gösterdiği ya da senin girdiğin adresten gelir.'),
-        ('ios mac',
+        ('ios mac tvos',
          'Watch a programme that is over, on channels whose provider keeps their past.',
          'Sağlayıcının geçmişini sakladığı kanallarda biten bir programı sonradan izle.'),
-        ('ios mac',
+        ('ios mac tvos',
          'Up to five lists, and sign-in with a server, a user name and a password.',
          'Beş listeye kadar ekleme; sunucu, kullanıcı adı ve parolayla giriş.'),
         ('ios',
@@ -200,7 +200,10 @@ NEWS = {
         ('ios mac',
          'A PIN for hidden groups, and a backup of your favorites and places in a file.',
          'Gizli gruplar için PIN; favorilerin ve kaldığın yerler için dosyaya yedek.'),
-        ('ios mac',
+        ('tvos',
+         'A PIN for hidden groups.',
+         'Gizli gruplar için PIN.'),
+        ('ios mac tvos',
          'Series: episodes with their pictures, the oldest or the newest first.',
          'Diziler: bölümler resimleriyle, en eski ya da en yeni bölüm başta.'),
         ('ios mac android',

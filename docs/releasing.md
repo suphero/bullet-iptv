@@ -9,7 +9,7 @@ One command on the Mac makes a release of every app:
 ./release.sh submit 1.2.3   # goes on where a release stopped after its upload
 ```
 
-`--only ios mac tvos android tv` at the end limits any of these except `submit` to the apps named. Without a version, the one in `VERSION` counts.
+`--only ios mac tvos android tv` at the end limits any of these except `submit` to the apps named. The other apps can follow later with the same version: the tag and the release on GitHub then stay as they are. Without a version, the one in `VERSION` counts.
 
 ## For each release
 
