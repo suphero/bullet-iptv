@@ -4,7 +4,7 @@ Result of a read-only audit of the whole repository (branch `programme-guide`, c
 
 ## State on 2026-12-30
 
-Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was tried on a device or against a provider; the commits are on `programme-guide`, not pushed.
+Part 1 is done. Part 2 and Part 3 are done as far as the tables say. The Mi Box and an Android tablet were tried on 2026-12-30 (see "Tried on a device"); nothing is pushed.
 
 ### Part 1: bugs
 
@@ -57,9 +57,25 @@ Part 1 is done. Part 2 and Part 3 are done as far as the tables say. Nothing was
 | C5 | Decided on 2026-12-30: not frozen. There is still no device |
 | C7 | After the trials on devices |
 
-### To be tried on a device
+### Tried on a device
 
-A film that goes on from its buffer while the line comes back (box); the lock screen of an iPhone; quick channel changes; STOP and a new fetch on Android; whether a cast channel ends too early when the provider answers 403 for a moment after a cut; losing the network in mid-film on an iPhone; the box's guide, PIN and digit keys, and how smooth the guide is there; signing in with a real account; headers with a provider that wants them; several lists: an update that keeps the present list, a phone that gives the box a second one, the memory of the box while it changes between two large ones, the Android vault.
+On 2026-12-30, on the Mi Box and an Android tablet, with a made-up list from a server on the Mac except where it says otherwise:
+
+- An update keeps the present list (97,794 entries, ready in about 3 s, nothing fetched), also while there are two lists.
+- The guide by time on the box, with the real list: 1 of 389 frames late, 99 % within 11 ms.
+- Several lists: the tablet gave the box a second one with 100,400 entries. Six changes between the two took 2 to 3 s each; the box's app stayed between 174 and 186 MB. A change is refused while something plays, and the tablet says why. Removing the second list left favourites, places and recent channels as they were.
+- Digit keys, also for a number that does not exist.
+- Eight presses at once open one stream. The old connection is always closed first, about 0.6 s before the next one.
+- A film played on without a stop while the server refused everything for 14 s; the tries came after 1, 2, 4 and 8 s.
+- The PIN with the arrows alone, a wrong one, and removing it.
+
+A picture of the box's screen does not hold the video: the decoder draws it on a plane of its own. That it plays was read from the log and the server.
+
+Found and fixed there: one touch on "Forget the address" deleted it for the tablet and the box, and a notice was cut off in the tablet's small bar.
+
+### Still to be tried on a device
+
+The lock screen of an iPhone; losing the network in mid-film on an iPhone; STOP and a new fetch on Android; whether a cast channel ends too early when the provider answers 403 for a moment after a cut; signing in with a real account; headers with a provider that wants them; a programme that is over, against a real server; the Android vault with an address of a list.
 
 This file is written for whoever does the work next, person or model. Each item says where, what is wrong, how it shows, and what a fix could look like. Line numbers are those of commit `84db3b0`; find the code by the function name if they have moved.
 
