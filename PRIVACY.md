@@ -16,7 +16,7 @@ Devices that you pair share these with each other directly over your home networ
 
 - **Your provider** receives requests for the list and for the streams you open, like from any other player. When the address of your list is that of an account, each download of the list is followed by one request for the covers of its series. When you ask in the settings when your subscription ends, it receives one request for that.
 - **The servers your list or your provider names for pictures** receive requests for posters, covers and logos.
-- **The servers of the programme guide**, at the addresses that your list names or that you enter, receive one request a day for each address. Without such an address there are none.
+- **The servers of the programme guide** receive one request a day for an address that your list names, and one every six hours for an address that you enter. Without such an address there are none.
 - **A Chromecast or a Samsung TV**, if you choose one, receives the stream from your phone or tablet over your home network.
 
 Like every internet request, these show your IP address to the server that answers. What your provider and those servers do with it is in their own policies.
