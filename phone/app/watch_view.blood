@@ -41,8 +41,7 @@ fn State.frame_order(mut s: State) -> Option<str> {
 priv enum ArtAt { Off, Small, Under, Large }
 
 const ART_GAP: f32 = 24.0
-/// The three buttons, and with the word below them.
-const TRANSPORT_W: f32 = 256.0
+/// The buttons with the word below them.
 const TRANSPORT_H: f32 = 114.0
 const TOP_H: f32 = 72.0
 const INTO_H: f32 = 36.0
@@ -66,11 +65,22 @@ fn State.played_art(s: State) -> Option<(u32, Shape)> {
 /// Height between the title and the bar.
 fn State.middle_h(s: State) -> f32 { s.view_h - s.edges.top - s.edges.bottom - TOP_H - INTO_H - BOTTOM_H - if s.air_there().is_some() { AIR_MORE } else { 0.0 } }
 
+fn State.watch_side(s: State) -> f32 { std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right)) }
+
+/// Between the buttons in the middle: less on a narrow phone, so that the square fits, and on a low one a picture beside them.
+fn State.act_gap(s: State) -> f32 {
+    let art: f32 = if s.panel_beside() { ART_GAP + 100.0 } else { 0.0 }
+    std.num.clamp<f32>((s.view_w - 2.0 * (s.watch_side() + art) - 300.0) / 4.0, 2.0, 34.0)
+}
+
+/// Pause, with two places of 56 on each side; the first stays empty, so that pause is in the middle.
+fn State.act_w(s: State) -> f32 { 300.0 + 4.0 * s.act_gap() }
+
 /// The large picture's size: left of the buttons on a wide screen, above them on an upright one.
 fn State.large_art(s: State, shape: Shape) -> (f32, f32) {
     let ratio: f32 = if shape == .Logo { 1.6 } else { 1.0 / 1.5 }
-    let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
-    let (w, h) = if s.panel_beside() { ((s.view_w - TRANSPORT_W) / 2.0 - ART_GAP - side, s.middle_h()) } else { (s.view_w - 2.0 * side, s.middle_h() - TRANSPORT_H - ART_GAP) }
+    let side = s.watch_side()
+    let (w, h) = if s.panel_beside() { ((s.view_w - s.act_w()) / 2.0 - ART_GAP - side, s.middle_h()) } else { (s.view_w - 2.0 * side, s.middle_h() - TRANSPORT_H - ART_GAP) }
     let high = std.num.min<f32>(std.num.min<f32>(h, w / ratio), if shape == .Logo { 137.0 } else { 285.0 })
     (high * ratio, high)
 }
@@ -146,7 +156,7 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
     // The dark is there before the first word: a news channel has its white band right behind it.
     let into = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.0), to: dark.with_alpha(0.75), vertical: true }) })
     let down = v.style(ui.Style { gradient: .Some(ui.Gradient { from: dark.with_alpha(0.75), to: dark.with_alpha(0.9), vertical: true }) })
-    let side = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
+    let side = s.watch_side()
     let art = s.art_at()
     let (art_of, shape) = s.own_art() ?? (liste.NONE, Shape.Tall)
     let small_w: f32 = if art != .Small { 0.0 } else if shape == .Logo { 72.0 } else { 36.0 }
@@ -192,7 +202,7 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
                     // As much room on the right, so that the buttons stay where they are when the picture comes.
                     v.row("wide", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: ART_GAP }) { mut v =>
                         picture(s, mut v, art_of, cut, w, h, "")
-                        v.col("act", ui.Box { w: .Fixed(TRANSPORT_W), h: .Hug, align: .Center, gap: 16.0 }) { mut v => act(s, mut v, say, bold) }
+                        v.col("act", ui.Box { w: .Fixed(s.act_w()), h: .Hug, align: .Center, gap: 16.0 }) { mut v => act(s, mut v, say, bold) }
                         v.rect("room", ui.Box { w: .Fixed(w), h: .Fixed(1.0) })
                     }
                 } else {
@@ -229,7 +239,12 @@ priv fn controls(s: State, mut v: ui.View<Msg>) {
 
 /// The buttons in the middle and the word below them.
 priv fn act(s: State, mut v: ui.View<Msg>, say: str, look: ui.StyleId) {
-    transport(s, mut v, 76.0, 34.0, 34.0)
+    let gap = s.act_gap()
+    v.row("keys", ui.Box { w: .Hug, h: .Hug, align: .Center, gap }) { mut v =>
+        v.rect("room", ui.Box { w: .Fixed(56.0), h: .Fixed(1.0) })
+        transport(s, mut v, 76.0, 34.0, gap)
+        round(s.tongue, mut v, "stop", .Stop, 34.0, 56.0, .Command { what: "stop" })
+    }
     v.col("say", ui.Box { w: .Hug, h: .Fixed(22.0) }) { mut v => v.text("phase", say, look) }
 }
 

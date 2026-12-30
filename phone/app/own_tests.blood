@@ -39,6 +39,16 @@ test "without_a_box_it_plays_here" {
     assert given(mut s).is_empty()
 }
 
+test "the_square_ends_what_plays_here_and_keeps_its_place" {
+    let s = here(0)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":300000,\"dur\":600000}")
+    apply(mut s, .Command { what: "stop" })
+    let all = given(mut s)
+    assert s.nav.page() != .Watch && all.len() == 1 && all[0] == "{\"t\":\"close\"}"
+    heard(mut s, "{\"t\":\"closed\"}")
+    assert s.link.state.phase == .Idle && s.left_at(0) >= 290000
+}
+
 test "closed_comes_before_the_next_open" {
     let s = here(0)
     apply(mut s, .Play { rec: 1 })

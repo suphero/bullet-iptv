@@ -68,9 +68,18 @@ test "the_large_poster_leaves_room_for_the_buttons_on_every_screen" {
             let (w, h) = s.large_art(shape)
             let beside = z.0 > z.1
             assert w > 60.0 && h > 60.0 && h <= 285.0
-            if beside { assert w * 2.0 + TRANSPORT_W + 2.0 * ART_GAP <= z.0 && h <= s.middle_h() }
+            if beside { assert w * 2.0 + s.act_w() + 2.0 * ART_GAP <= z.0 && h <= s.middle_h() }
             else { assert w <= z.0 && h + ART_GAP + TRANSPORT_H <= s.middle_h() }
         }
+    }
+}
+
+test "the_buttons_with_the_square_fit_on_every_phone" {
+    for w in [320.0f32, 360.0, 390.0, 430.0, 600.0, 1280.0] {
+        let s = opening(0)
+        s.resize(w, w * 2.0)
+        // Only the narrowest one needs a part of the margins.
+        assert s.act_w() + (if w >= 360.0 { 2.0 * SIDE } else { 0.0 }) <= w
     }
 }
 
