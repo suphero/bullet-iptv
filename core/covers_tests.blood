@@ -1,0 +1,84 @@
+namespace liste
+
+const ANSWER: str = r##"[{"num":1,"name":"Dizi (2021) TR","cover":"https:\/\/p.example\/w780\/a.jpg","year":null},{"name":"Öbür Dizi","cover":"http://p.example/b.jpg"}]"##
+
+fn lines(answer: str) -> str { cover_lines(std.bytes.of_str(answer)) }
+
+fn with_covers(answer: str) -> str {
+    let s = "#EXTM3U\n"
+    s.push(entry("Dizi (2021) TR S01 Bölüm 1", "TR | DIZI", "http://h/series/u/p/9.mkv"))
+    s.push(entry("Dizi (2021) TR S01 Bölüm 2", "TR | DIZI", "http://h/series/u/p/10.mkv"))
+    s.push(entry("öbür dizi S02E03", "TR | DIZI", "http://h/series/u/p/11.mkv"))
+    s.push(entry("Dizi S01E01", "TR | DIZI", "http://h/series/u/p/12.mkv"))
+    s.push(entry("Film (2020)", "TR | FILM", "http://h/movie/u/p/13.mkv"))
+    s.push(lines(answer))
+    s
+}
+
+fn at(src: str, p: (u32, u32)) -> str { src[p.0.to_u64()..p.0.to_u64() + p.1.to_u64()].clone() }
+
+test "only_an_account_is_asked_for_covers" {
+    assert covers_url("http://h:80/get.php?username=u&password=p&type=m3u_plus") == "http://h:80/player_api.php?username=u&password=p&action=get_series"
+    assert covers_url("http://h/list.m3u").is_empty()
+}
+
+test "an_answer_becomes_one_line_for_each_series" {
+    assert lines(ANSWER) == "#X-SERIES-COVER:https://p.example/w780/a.jpg Dizi (2021) TR\n#X-SERIES-COVER:http://p.example/b.jpg Öbür Dizi\n"
+}
+
+test "what_is_no_cover_is_left_out" {
+    assert lines(r##"[{"name":"A","cover":""},{"name":"B","cover":null},{"name":"C"},{"cover":"http://p/c.jpg"},{"name":"D","cover":"file:///etc/x"},{"name":"E","cover":"http://p/a b.jpg"},{"name":1923,"cover":"http://p/n.jpg"},{"name":"F\n#EXTINF:-1,X","cover":"http://p/f.jpg"},7]"##)
+        == "#X-SERIES-COVER:http://p/n.jpg 1923\n#X-SERIES-COVER:http://p/f.jpg F #EXTINF:-1,X\n"
+}
+
+test "a_bad_answer_gives_nothing" {
+    for a in ["", "x", "[]", "{\"user_info\":{\"auth\":0}}", "[{\"name\":\"A\",\"cover\":\"http://p/a.jpg\"},{\"na", "<html>"] { assert lines(a).is_empty() }
+}
+
+test "a_series_has_its_cover_and_an_episode_keeps_its_picture" {
+    let src = with_covers(ANSWER)
+    let c = catalog(src)
+    assert c.count() == 5
+    assert at(src, c.poster(0)) == "https://p.example/w780/a.jpg"
+    assert at(src, c.poster(1)) == "https://p.example/w780/a.jpg"
+    assert at(src, (c.rec(1).logo_at, c.rec(1).logo_len)) == "http://h/a.png"
+    // Another way to write it is the same name; another year is another series.
+    assert at(src, c.poster(2)) == "http://p.example/b.jpg"
+    assert at(src, c.poster(3)) == "http://h/a.png"
+    assert at(src, c.poster(4)) == "http://h/a.png"
+    assert c.has_cover(0) && c.has_cover(2) && !c.has_cover(3) && !c.has_cover(4)
+}
+
+test "covers_are_no_part_of_the_verdict" {
+    let bare = catalog(with_covers("[]"))
+    let c = catalog(with_covers(ANSWER))
+    assert c.skipped == bare.skipped && !c.open_end && !c.odd_end
+    assert judge(5, c) == judge(5, bare)
+    // An entry that lost its address is still seen.
+    let cut = "#EXTM3U\n#EXTINF:-1,Film\n"
+    cut.push(lines(ANSWER))
+    assert catalog(cut).open_end
+}
+
+test "covers_come_in_pieces_too" {
+    let src = with_covers(ANSWER)
+    for size in [1u64, 7, 64, 200] {
+        let c = finish(read_in(src, size))
+        assert at(src, c.poster(0)) == "https://p.example/w780/a.jpg"
+    }
+}
+
+test "the_first_cover_of_a_name_stays" {
+    let src = with_covers(r##"[{"name":"Dizi (2021)","cover":"http://p/1.jpg"},{"name":"Dizi (2021) TR","cover":"http://p/2.jpg"}]"##)
+    assert at(src, catalog(src).poster(0)) == "http://p/1.jpg"
+}
+
+test "the_index_keeps_covers" {
+    let src = with_covers(ANSWER)
+    let d = std.bytes.Bytes.new()
+    encode(catalog(src), src.len(), mut d)
+    assert !stale(d, src.len())
+    let c = decode(d, src.len()) catch { Stale {} => return }
+    assert at(src, c.poster(0)) == "https://p.example/w780/a.jpg"
+    assert !c.has_cover(3)
+}

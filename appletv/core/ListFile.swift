@@ -16,7 +16,7 @@ final class ListFile {
     init(_ dir: URL, _ kept: Kept) {
         self.dir = dir; self.kept = kept
         if let m = try? JSONDecoder().decode(Meta.self, from: Data(kept.read("list").utf8)) { meta = m }
-        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent != file(meta).lastPathComponent { try? FileManager.default.removeItem(at: f) }
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where ![file(meta).lastPathComponent, "covers"].contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) }
     }
     var current: URL? { let f = file(meta); return meta.size > 0 && Self.size(f) == meta.size ? f : nil }
     var count: Int { current == nil ? 0 : meta.count }
@@ -25,21 +25,24 @@ final class ListFile {
 
     /// Judges a file and uses it when it is good; the file is gone afterwards. `announced` is the length its sender gave, or -1.
     /// A list packed with gzip is kept unpacked.
+    /// `covers` asks the account of the list about its series once the list is here; nil for a list from elsewhere. It may give nothing, and then the last ones stay.
     /// Reading a long list takes a while and may be done on any thread; `home` runs what looks at the list in use or changes it where its readers are.
-    func take(_ f: URL, announced: Int64, home: (() -> Outcome) -> Outcome = { $0() }) -> Outcome {
+    func take(_ f: URL, announced: Int64, covers: (() -> Data)? = nil, home: (() -> Outcome) -> Outcome = { $0() }) -> Outcome {
         let open = f.appendingPathExtension("open"), packed = Self.packed(f), all = Self.size(f)
         defer { for x in [f, open] { try? FileManager.default.removeItem(at: x) } }
         if packed, announced >= 0, all != announced { return home { discard(); return .cut } }
         if packed, let bad = Self.unpack(f, to: open) { return home { discard(); return bad } }
         let f = packed ? open : f, announced = packed ? Self.size(f) ?? -1 : announced // gzip knows its own end
         var before = 0; _ = home { before = count; return .same }
-        let (bad, ask, found, size, sha) = Self.judge(f, announced, before)
+        let seen = Self.judge(f, announced, before); var (bad, size, sha) = (seen.bad, seen.size, seen.sha)
+        if bad == nil, let covers { if let n = cover(f, covers()) { (size, sha) = n } else { bad = .io } }
+        let why = bad, m = Meta(version: 0, count: seen.count, size: size, sha: sha)
         return home {
             discard()
-            if let bad { return bad }
-            let m = Meta(version: meta.version + 1, count: found, size: size, sha: sha)
+            if let why { return why }
+            var m = m; m.version = meta.version + 1
             if m.sha == meta.sha && current != nil { return .same }
-            if ask {
+            if seen.ask {
                 guard move(f, waiting) else { return .io }
                 next = m; return .ask
             }
@@ -74,7 +77,21 @@ final class ListFile {
         let n = Int(liste_count_of(h)), v = liste_count_judge(h, UInt64(before), announced >= 0)
         if blood_last_trap_code() != 0 { return no(.io) }
         if v > 1 { return no(v == 2 ? .empty : v == 3 ? .notAList : .cut) }
-        return (nil, v == 1, n, size, SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined())
+        return (nil, v == 1, n, size, sum(d))
+    }
+    private static func sum(_ d: Data) -> String { SHA256.hash(data: d).map { String(format: "%02x", $0) }.joined() }
+    /// Writes the covers behind a list, but only behind a whole line. Its length and sum then; nil when it could not be written.
+    private func cover(_ f: URL, _ answer: Data) -> (Int64, String)? {
+        let last = dir.appendingPathComponent("covers"); var lines = Core.coverLines(answer)
+        if lines.isEmpty { lines = (try? Data(contentsOf: last)) ?? Data() }
+        else { try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); try? lines.write(to: last, options: .atomic) }
+        guard let h = try? FileHandle(forUpdating: f), let end = try? h.seekToEnd() else { return nil }
+        defer { try? h.close() }
+        if end > 0, !lines.isEmpty, Int64(end) + Int64(lines.count) <= Self.roof, (try? h.seek(toOffset: end - 1)) != nil, (try? h.read(upToCount: 1)) == Data([10]) {
+            guard (try? h.write(contentsOf: lines)) != nil else { return nil }
+        }
+        guard let d = try? Data(contentsOf: f, options: .alwaysMapped) else { return nil }
+        return (Int64(d.count), Self.sum(d))
     }
     func accept() -> Bool { guard let m = next else { return false }; next = nil; return use(waiting, m) }
     /// Its file goes to make room; what comes next is judged like a first one.

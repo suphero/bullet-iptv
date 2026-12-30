@@ -17,7 +17,7 @@ void lists_change_guide(uint32_t before);
 void link_list(NSString *text);
 nw_parameters_t link_parameters(NSString *print);
 /// From Keeper: takes in a list that came over a network, for this place. sure: a much shorter one too. Why not, or "". Waits.
-NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure, uint32_t place);
+NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure, uint32_t place, NSString *answer);
 /// From Keeper: hands the small programme guide to the screens.
 void shell_guide(NSData *small);
 /// Lets the person type an address. The words' keys.

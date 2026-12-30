@@ -38,9 +38,11 @@ final class Home {
     private func shelf(_ id: Int) -> Lists.Shelf {
         let kept = Named(Defaults(), id), list = ListFile(Self.caches.appendingPathComponent("list" + Lists.tail(id)), kept), file = GuideFile(Self.caches.appendingPathComponent("guide" + Lists.tail(id))), own = Lists.Own(Named(Vault(), id))
         let playing = { [unowned self] in session.status.item != nil }, used = { [unowned self] in lists.use == id }
-        let fetch = Fetch(list.fetched { [unowned self] o in if !used() { return }; if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } })
+        // One small request more after the list, for the covers of its series.
+        var from = ""
+        let fetch = Fetch(list.fetched(covers: { Fetch.small(Core.coversUrl(from)) }) { [unowned self] o in if !used() { return }; if o == .taken { read() } else { tell(false); (top as? Page)?.settled(); askShorter() } })
         let renewal = Renewal(kept, vault: Named(Vault(), id), now: clock, playing: playing, missing: { list.current == nil }, wait: { [unowned self] in lists.busyBeside(id, guide: false) }) { [unowned self] a, done in
-            fetch.start(a) { [unowned self] why in done(why); lists.landed(id, why) } }
+            from = a; return fetch.start(a) { [unowned self] why in done(why); lists.landed(id, why) } }
         let guides = GuideFetch(file, past: { UserDefaults.standard.bool(forKey: "past" + Lists.tail(id)) ? Hours.day : 0 })
         func get(_ a: String, _ look: Bool, _ done: @escaping (String?) -> Void) -> () -> Void { guides.start(a, look: look) { [unowned self] why in if why == nil, used() { showGuide() }; done(why); lists.beat() } }
         let guide = Renewal(kept, vault: Vault(), name: "guide-", now: clock, playing: playing,

@@ -25,6 +25,7 @@ import ev.iptv.box.data.GuideFetch
 import ev.iptv.box.data.GuideFile
 import ev.iptv.box.data.ListDesk
 import ev.iptv.box.data.ListFile
+import ev.iptv.box.data.small
 import ev.iptv.box.data.ListTransfer
 import ev.iptv.box.data.Lists
 import ev.iptv.box.data.Lock
@@ -36,6 +37,7 @@ import ev.iptv.box.link.Server
 import ev.iptv.box.link.Store
 import ev.iptv.box.list.BloodCore
 import ev.iptv.box.list.Book
+import ev.iptv.box.list.coversUrl
 import ev.iptv.box.list.endsIn
 import ev.iptv.box.list.endsUrl
 import ev.iptv.box.list.household
@@ -90,9 +92,10 @@ class BoxService : Service() {
         val list = ListFile(File(filesDir, of(id, "list"))); lateinit var p: Lists.Parts
         /** What the phones hear of a list is about the one in use. */
         fun used() = lists.now.parts === p
-        val download = Download(list.fetched { main.post { if (used()) p.desk.tell() } })
+        // One small request more after the list, for the covers of its series.
+        fun download(url: String) = Download(list.fetched({ small(coversUrl(url)) }) { main.post { if (used()) p.desk.tell() } })
         val renewal = Renewal(kept(of(id, "renewal.json")), Vault(this, of(id, "list-address")), System::currentTimeMillis,
-            playing = ::playing, fetch = { url, done -> download.start(url) { why -> main.post { done(why); lists.landed(id, why) } } }, wait = { lists.busyBeside(id, false) }, moved = { p.guide.give("") }) { if (used()) p.desk.tell() else tellLists(); main.post(lists::beat) }
+            playing = ::playing, fetch = { url, done -> download(url).start(url) { why -> main.post { done(why); lists.landed(id, why) } } }, wait = { lists.busyBeside(id, false) }, moved = { p.guide.give("") }) { if (used()) p.desk.tell() else tellLists(); main.post(lists::beat) }
         // What ended in the last day is kept only for a list whose channels can be watched after the hour ("past"; known also before the list is read again). A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on.
         val guideFile = GuideFile(File(filesDir, of(id, "guide"))) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000, if (prefs.getBoolean(of(id, "past"), false)) Hours.DAY else 0) } finally { c.close() } }
         val fetch = GuideFetch(guideFile)

@@ -140,8 +140,10 @@ fn Tv.about(t: Tv, rec: u32) -> Vec<u32> {
     } else { t.mine.contains(rec) }
     let episodes: u32 = if show is .Some(x) { t.cat.show(x).episodes } else { 0 }
     let year: u32 = if show is .Some(x) { t.cat.show(x).year } else { 0 }
+    // Of the whole series; 0 long without one, and for a film or a channel.
+    let (cover_at, cover_len) = if t.cat.has_cover(rec) { t.cat.poster(rec) } else { (0u32, 0u32) }
     [kind_no(r.kind), r.group, r.url_at, r.url_len, r.logo_at, r.logo_len, parts.season, parts.number ?? liste.NONE, episodes, year,
-        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }, t.cat.number(rec), t.cat.catchup_days(rec)]
+        w.pos / 1000, w.dur / 1000, if w.done { 1 } else { 0 }, if mine { 1 } else { 0 }, t.cat.number(rec), t.cat.catchup_days(rec), cover_at, cover_len]
 }
 
 pub const GROUPS: u32 = 0
@@ -500,3 +502,9 @@ pub fn c_guide_check(d: [u8]) -> bool { liste.guide_is_whole(d) }
 pub fn c_ends_url(address: [u8], mut out: [u8]) -> u32 { liste.url_into(address, mut out) }
 @export("tv_ends_in")
 pub fn c_ends_in(answer: [u8]) -> u64 { liste.ends_in(std.text.from_utf8_slice(answer) catch { _ => "" }) }
+
+/// Where an account tells about its series, and its answer as lines to write behind the list; see core/covers.blood.
+@export("liste_covers_url")
+pub fn c_covers_url(address: [u8], mut out: [u8]) -> u32 { liste.covers_url_into(address, mut out) }
+@export("liste_covers")
+pub fn c_covers(answer: [u8], mut out: [u8]) -> u64 { liste.covers_into(answer, mut out) }

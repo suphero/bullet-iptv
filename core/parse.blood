@@ -38,6 +38,8 @@ pub struct Builder {
     pub guide_recs: Vec<u32>
     pub guide_names: Vec<str>
     extras: Vec<Extra>
+    // The covers of series that stand behind the list.
+    covers: Vec<Cover>
     // What the list's first line says about the past of all channels.
     past: Catchup
     // Entries so far; only_count keeps nothing else of them.
@@ -59,7 +61,7 @@ pub fn Builder.new() -> Builder {
     Builder {
         recs: [], names: "", folded: std.bytes.Bytes.new(), group_names: [], group_kinds: [],
         skipped: 0, open_end: false, odd_end: false, guides: [], ends: 0, guide_recs: [], guide_names: [],
-        extras: [], past: Catchup.none(), n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
+        extras: [], covers: [], past: Catchup.none(), n: 0, only_count: false, plain: true, group_ids: Map.new(), base: 0, in_long: false, forms: [0; 9], last_form: 0, line_ended: true, last_hash: false,
     }
 }
 
@@ -358,6 +360,10 @@ pub fn feed(mut b: Builder, d: [u8], last: bool) -> u64 {
                 b.past = catchup_of(d, info(d, line.from, line.to), Catchup.none())
             }
             if !starts(d, line.from, line.to, b"#EXTINF") {
+                if starts(d, line.from, line.to, std.bytes.of_str(COVER)) {
+                    if !b.only_count { if cover_of(d, line, b.base) is .Some(v) { b.covers.push(move v) } }
+                    continue
+                }
                 if pending { more.take(d, line) }
                 continue
             }

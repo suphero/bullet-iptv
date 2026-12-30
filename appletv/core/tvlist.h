@@ -17,6 +17,10 @@ uint32_t tv_account(const uint8_t *text, size_t n, uint8_t *out, size_t room);
    seconds, 0 without one; UINT64_MAX when it says nothing, one less when the account is refused. */
 uint32_t tv_ends_url(const uint8_t *address, size_t n, uint8_t *out, size_t room);
 uint64_t tv_ends_in(const uint8_t *answer, size_t n);
+/* Where the same account tells about its series, and its answer as lines to write behind the list: the length, which may be more
+   than the room; 0 when it is no good. See core/covers.blood. */
+uint32_t liste_covers_url(const uint8_t *address, size_t n, uint8_t *out, size_t room);
+uint64_t liste_covers(const uint8_t *answer, size_t n, uint8_t *out, size_t room);
 /// Judges a list without keeping it: 0 take, 1 ask, 2 empty, 3 not a list, 4 cut.
 uint64_t liste_count_open(void);
 uint64_t liste_count_feed(uint64_t h, const uint8_t *d, size_t n, bool last);

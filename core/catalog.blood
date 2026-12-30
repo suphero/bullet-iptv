@@ -75,7 +75,7 @@ pub fn finish(move b: Builder) -> Catalog {
         let adult = begins(name, b"XXX")
         c.groups_.push(Group { name: name, kind: b.group_kinds[g], count: 0, hidden_by_default: adult })
     }
-    join_shows(mut c)
+    join_shows(mut c, b.covers)
     fill_groups(mut c)
     c
 }

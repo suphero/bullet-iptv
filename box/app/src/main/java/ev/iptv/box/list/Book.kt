@@ -6,8 +6,8 @@ import java.io.FileInputStream
 import java.io.RandomAccessFile
 import java.util.concurrent.Executor
 
-/** An entry with the address of its picture. */
-class Tile(val card: Card, val logo: String?)
+/** An entry with the address of its picture, and of what stands for it on an upright card: the cover of its series when there is one. */
+class Tile(val card: Card, val logo: String?, val poster: String? = logo)
 
 /**
  * The list on the TV. Blood works on the [own] thread; everything else, and every answer, is on the screen's.
@@ -124,7 +124,7 @@ class Book(private val make: () -> Core, private val own: Executor, private val 
         val t = turn
         own.execute {
             val c = core
-            val got = if (c == null) emptyList() else try { now.asList().mapNotNull { r -> Card.of(c, r)?.let { Tile(it, address(it.logoAt, it.logoLen)) } } } catch (e: Exception) { broken(e); emptyList() }
+            val got = if (c == null) emptyList() else try { now.asList().mapNotNull { r -> Card.of(c, r)?.let { val own = address(it.logoAt, it.logoLen); Tile(it, own, address(it.coverAt, it.coverLen) ?: own) } } } catch (e: Exception) { broken(e); emptyList() }
             main { if (t == turn) { asked = false; for (x in got) tiles[x.card.rec] = x; onTiles() } }
         }
     }

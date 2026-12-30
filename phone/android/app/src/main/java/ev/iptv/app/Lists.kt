@@ -142,7 +142,17 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         val can = net.getNetworkCapabilities(net.activeNetwork) ?: return "no_network"
         if (!can.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return "no_wifi"
         val file = File(context.cacheDir, "arriving.m3u")
-        return try { download(url, file, mine) { MainActivity.arrived(file, it, sure = false, place) } } finally { file.delete() }
+        val answer = File(context.cacheDir, "arriving.covers")
+        try {
+            var size = -1L
+            val why = download(url, file, mine) { size = it; "" }
+            if (why.isNotEmpty()) return why
+            // One small request more, for the covers of its series. Without them the list is as good.
+            val ask = Native.coversUrl(url.toByteArray()).takeIf { it.isNotEmpty() }?.let { String(it) }
+            answer.delete()
+            if (ask != null && download(ask, answer, mine, COVERS_MS) { "" } == "stopped") return "stopped"
+            return MainActivity.arrived(file, size, sure = false, place, if (ask != null) answer else null)
+        } finally { file.delete(); answer.delete() }
     }
 
     private fun endsUrl(place: Int) = vault(place).get()?.let { Native.endsUrl(it) }?.takeIf { it.isNotEmpty() }?.let { String(it) }
@@ -231,16 +241,18 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
 
     /** By what the sender of the last file tells it from an older one; empty when it does not say. */
     private var mark = ""
-    /** Into [file], and [take] with the length its sender announced. Why not, or "". Without a file it only asks for the [mark]. */
-    private fun download(url: String, file: File?, mine: Int, take: (Long) -> String): String {
+    /** Into [file], and [take] with the length its sender announced. Why not, or "". Without a file it only asks for the [mark]. [within]: the time it may take. */
+    private fun download(url: String, file: File?, mine: Int, within: Long = Long.MAX_VALUE, take: (Long) -> String): String {
         mark = ""
+        val began = System.nanoTime()
+        fun left() = within - (System.nanoTime() - began) / 1_000_000
         try {
             var at = URL(url)
             repeat(6) {
                 val c = (at.openConnection() as HttpURLConnection).also { web = it }
                 try {
                     if (stops.get() != mine) return "stopped" // asked after `web` is set: a stop from here on finds the connection
-                    c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 30_000; c.useCaches = false
+                    c.instanceFollowRedirects = false; c.connectTimeout = left().coerceIn(1, 15_000).toInt(); c.readTimeout = left().coerceIn(1, 30_000).toInt(); c.useCaches = false
                     if (file == null) c.requestMethod = "HEAD"
                     c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the file
                     when (c.responseCode) {
@@ -252,7 +264,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                             var n = 0L
                             file.outputStream().use { out ->
                                 val b = ByteArray(1 shl 16)
-                                while (true) { if (stops.get() != mine) return "stopped"; val k = c.inputStream.read(b); if (k < 0) break; n += k; if (n > MOST) return "too_big"; out.write(b, 0, k) }
+                                while (true) { if (stops.get() != mine) return "stopped"; if (left() <= 0) return "unavailable"; val k = c.inputStream.read(b); if (k < 0) break; n += k; if (n > MOST) return "too_big"; out.write(b, 0, k) }
                             }
                             return take(size)
                         }
@@ -281,6 +293,7 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         fun named(name: String, place: Int) = if (place == 1) name else "$name-$place"
         private const val PIECE = 256 * 1024
         private const val MOST = 100L * 1024 * 1024
+        private const val COVERS_MS = 15_000L
         private const val MOST_GUIDE = 8L * 1024 * 1024
         /** By the verdicts of the list store. The same list again is as good as a new one. */
         val WHY = listOf("", "", "empty", "not_a_list", "cut", "", "too_big")

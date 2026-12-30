@@ -1,8 +1,5 @@
 import Foundation
 
-/// An entry with the address of its picture.
-struct Tile { let card: Card, logo: String? }
-
 /// The list on the TV. Blood works on a thread of its own; everything else, and every answer, is on the main one.
 /// While a new list is read the old one can still be used; answers about an old list never arrive.
 final class Book {
@@ -79,6 +76,6 @@ final class Book {
     func known(_ rec: UInt32) -> Tile? { tiles[rec] }
     private func fetch() {
         let now = waiting; waiting = [:]; let recs = Array(now.keys)
-        ask({ c in recs.compactMap { r in c.card(r).map { Tile(card: $0, logo: c.address($0.logo)) } } }) { [self] got in for t in got { tiles[t.card.rec] = t; now[t.card.rec]?.forEach { $0(t) } } }
+        ask({ c in recs.compactMap { r in c.card(r).map(c.tile) } }) { [self] got in for t in got { tiles[t.card.rec] = t; now[t.card.rec]?.forEach { $0(t) } } }
     }
 }

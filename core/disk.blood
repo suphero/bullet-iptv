@@ -5,7 +5,7 @@ namespace liste
 pub struct Stale {}
 
 const MARK: u32 = 0x3154534C
-const VERSION: u32 = 6
+const VERSION: u32 = 7
 // Mark, version, length of the list, length of this file, checksum.
 const HEAD: u64 = 32
 
@@ -64,7 +64,7 @@ pub fn encode(c: Catalog, source_len: u64, mut out: std.bytes.Bytes) {
     for s in 0..c.shows_.len() {
         put_bytes(mut out, c.shows_[s].title)
         put_words(mut out, c.shows_[s].groups)
-        for v in [c.shows_[s].year, c.shows_[s].episodes, c.shows_[s].poster, c.shows_[s].first, c.shows_[s].fold_at, c.shows_[s].fold_to] { out.push_u32_le(v) }
+        for v in [c.shows_[s].year, c.shows_[s].episodes, c.shows_[s].poster, c.shows_[s].cover_at, c.shows_[s].cover_len, c.shows_[s].first, c.shows_[s].fold_at, c.shows_[s].fold_to] { out.push_u32_le(v) }
     }
     put_bytes(mut out, c.show_folds)
     put_words(mut out, c.starts)
@@ -159,7 +159,7 @@ pub fn decode(d: [u8], source_len: u64) -> Catalog fails { Stale } {
     }
     let shows: Vec<Show> = []
     for i in 0..word(mut r)?.to_u64() {
-        shows.push(Show { title: taken_text(mut r)?, groups: taken_words(mut r)?, year: word(mut r)?, episodes: word(mut r)?, poster: word(mut r)?, first: word(mut r)?, fold_at: word(mut r)?, fold_to: word(mut r)? })
+        shows.push(Show { title: taken_text(mut r)?, groups: taken_words(mut r)?, year: word(mut r)?, episodes: word(mut r)?, poster: word(mut r)?, cover_at: word(mut r)?, cover_len: word(mut r)?, first: word(mut r)?, fold_at: word(mut r)?, fold_to: word(mut r)? })
     }
     let show_folds = std.bytes.Bytes.from_vec(taken_bytes(mut r)?)
     let starts = taken_words(mut r)?

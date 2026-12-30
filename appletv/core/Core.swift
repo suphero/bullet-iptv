@@ -10,10 +10,15 @@ struct Card {
     let channel: Int
     /// How long a channel's programmes can be watched again.
     var days = 0
+    /// The place of the cover of its series, empty without one.
+    var cover: Range<UInt64> = 0..<0
     /// Its name in a row, a channel's number before it.
     var label: String { channel > 0 ? "\(channel)  \(title)" : title }
     var begun: Bool { kind != .live && pos >= 60 && dur > 0 && !done }
 }
+
+/// An entry with the address of its picture, and of what stands for it on an upright card: the cover of its series when there is one.
+struct Tile { let card: Card, logo, poster: String? }
 
 /// What a channel shows, in Unix seconds, and what the present one is about. Without a programme at the moment `title` is empty; without a next one `next` is.
 struct OnAir {
@@ -45,10 +50,13 @@ final class Core {
     }
 
     /// Where the account behind a list's address says when it ends; empty for any other address. Never logged.
-    static func endsUrl(_ address: String) -> String {
+    static func endsUrl(_ address: String) -> String { url(address, tv_ends_url) }
+    /// Where the same account tells about its series.
+    static func coversUrl(_ address: String) -> String { url(address, liste_covers_url) }
+    private static func url(_ address: String, _ what: (UnsafePointer<UInt8>?, Int, UnsafeMutablePointer<UInt8>?, Int) -> UInt32) -> String {
         guard blood_thread_enter() == 0 else { return "" }; defer { blood_thread_leave() }
         var a = address, out = [UInt8](repeating: 0, count: 8192)
-        let n = Int(a.withUTF8 { tv_ends_url($0.baseAddress, $0.count, &out, out.count) })
+        let n = Int(a.withUTF8 { what($0.baseAddress, $0.count, &out, out.count) })
         return blood_last_trap_code() == 0 && n <= out.count ? String(decoding: out[..<n], as: UTF8.self) : ""
     }
     /// Why its answer is none, or nil and the end in seconds, 0 when there is none.
@@ -57,6 +65,14 @@ final class Core {
         let at = [UInt8](answer).withUnsafeBufferPointer { tv_ends_in($0.baseAddress, $0.count) }
         if blood_last_trap_code() != 0 || at == .max { return ("odd", 0) }
         return at == .max - 1 ? ("refused", 0) : at > UInt64(Int64.max) ? ("odd", 0) : (nil, Int64(at))
+    }
+
+    /// Its answer as lines to write behind the list; empty when it is no good.
+    static func coverLines(_ answer: Data) -> Data {
+        guard !answer.isEmpty, answer.count <= 16 << 20, blood_thread_enter() == 0 else { return Data() }; defer { blood_thread_leave() }
+        var out = [UInt8](repeating: 0, count: answer.count) // a line says less than its part of the answer
+        let n = answer.withUnsafeBytes { liste_covers($0.bindMemory(to: UInt8.self).baseAddress, $0.count, &out, out.count) }
+        return blood_last_trap_code() == 0 && n <= UInt64(out.count) ? Data(out[..<Int(n)]) : Data()
     }
 
     /// Gives it a whole file, piece by piece. False: it could not be read.
@@ -120,10 +136,12 @@ final class Core {
         let a = ask(.about, rec); guard a.count >= 14, let kind = Kind(rawValue: a[0]) else { return nil }
         func range(_ i: Int) -> Range<UInt64> { UInt64(a[i])..<UInt64(a[i]) + UInt64(a[i + 1]) }
         return Card(rec: rec, kind: kind, group: a[1], title: text(.title, rec), own: kind == .show ? text(.episode, rec) : "", url: range(2), logo: range(4),
-                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1, channel: a.count > 14 ? Int(a[14]) : 0, days: a.count > 15 ? Int(a[15]) : 0)
+                    season: Int(a[6]), number: a[7] == .max ? nil : Int(a[7]), episodes: Int(a[8]), year: Int(a[9]), pos: Int(a[10]), dur: Int(a[11]), done: a[12] == 1, mine: a[13] == 1, channel: a.count > 14 ? Int(a[14]) : 0, days: a.count > 15 ? Int(a[15]) : 0, cover: a.count > 17 ? range(16) : 0..<0)
     }
     /// What a player opens: the address, and behind a bar what its server wants to be told (core/extra.blood).
     func stream(_ c: Card) -> String? { address(c.url).map { let h = text(.headers, c.rec); return h.isEmpty ? $0 : $0 + "|" + h } }
+    /// What the pages show of an entry.
+    func tile(_ c: Card) -> Tile { let own = address(c.logo); return Tile(card: c, logo: own, poster: address(c.cover) ?? own) }
     /// A piece of the list file. The addresses hold the subscription: they are never logged.
     func address(_ r: Range<UInt64>) -> String? {
         guard let file, (1...8000).contains(r.count), (try? file.seek(toOffset: r.lowerBound)) != nil, let d = try? file.read(upToCount: r.count), d.count == r.count else { return nil }

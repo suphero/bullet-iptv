@@ -41,11 +41,27 @@ final class Fetch: NSObject, URLSessionDownloadDelegate {
         end(stopped ? "stopped" : [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed].contains(e.code) ? "no_network" : e.code == .timedOut || e.code == .cannotConnectToHost ? "unavailable" : "io")
     }
 }
+extension Fetch {
+    private static let asker = Fetch { _, _ in nil }
+    /// The answer to a small request, or nothing when there is none in time. Waits, so never on the main thread; one at a time.
+    static func small(_ address: String, seconds: Int = 15) -> Data {
+        guard !address.isEmpty, !Thread.isMainThread else { return Data() }
+        final class Box { var all = Data() }
+        let got = Box(), done = DispatchSemaphore(value: 0); var stop: () -> Void = {}
+        DispatchQueue.main.sync {
+            asker.take = { f, _ in guard let d = try? Data(contentsOf: f) else { return "io" }; got.all = d; return nil }
+            stop = asker.start(address) { _ in done.signal() }
+        }
+        if done.wait(timeout: .now() + .seconds(seconds)) == .timedOut { stop(); return Data() }
+        return got.all
+    }
+}
 extension ListFile {
     /// For `Fetch`: why a file was not taken, in a word.
-    func fetched(_ changed: @escaping (Outcome) -> Void) -> (URL, Int64) -> String? {
+    /// `covers`: see `take`.
+    func fetched(covers: (() -> Data)? = nil, _ changed: @escaping (Outcome) -> Void) -> (URL, Int64) -> String? {
         { [self] f, n in
-            let o = take(f, announced: n) { change in DispatchQueue.main.sync(execute: change) } // the pages read it there
+            let o = take(f, announced: n, covers: covers) { change in DispatchQueue.main.sync(execute: change) } // the pages read it there
             if o == .taken || o == .ask { DispatchQueue.main.async { changed(o) } }
             return [.taken, .same, .ask].contains(o) ? nil : ["notAList": "not_a_list", "tooBig": "too_big"][o.rawValue] ?? o.rawValue
         }

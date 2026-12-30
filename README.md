@@ -20,6 +20,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 - A programme guide by time for a group of channels, and a channel's day with short texts. On a channel whose provider keeps its past (`catchup` in the list), what is over can be watched again
 - When a channel finds no programme or the wrong one, the phone, the tablet or the Mac can choose its channel in the guide by hand; the Mi Box then uses it too
 - Sign in with a server, a user name and a password instead of an address, when the provider gave you those
+- Series are shown with their own covers when the list comes from an account: after each download of the list the provider is asked once for them. Without an answer the last ones stay, and a series without a cover is shown with a picture of an episode
 - When the subscription ends: from the list itself if it says so; for an account, the provider is asked once when you press the row in the settings, never by itself
 - A backup of favourites, places, recent channels, hidden groups and settings in a file, on phones, tablets and the Mac. Addresses, the account and the PIN are not in it, and restoring only adds what is missing
 - Up to five lists, one of them in use. Changing back to one that was there before is immediate; favorites and continue watching are common to all

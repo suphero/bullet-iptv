@@ -41,6 +41,12 @@ class DownloadTest {
         assertEquals("refused", get("403?u=secret")); assertEquals("not_found", get("404")); assertEquals("unavailable", get("500")); assertEquals("not_a_list", get("page"))
         val f = CompletableFuture<String?>(); Download(file.fetched {}).start("http://127.0.0.1:1/pass") { f.complete(it) }; assertEquals("io", f.get(4, TimeUnit.SECONDS))
     }
+    @Test fun aSmallAnswerIsGivenWholeOrNotAtAll() {
+        val at = "http://127.0.0.1:${web.address.port}"
+        assertArrayEquals(list, small("$at/ok")); assertArrayEquals(list, small("$at/moved")); assertEquals(0, small("$at/404").size); assertEquals(0, small("").size)
+        val t = System.nanoTime(); assertEquals(0, small("$at/slow", 1).size); assertTrue(System.nanoTime() - t < 3_000_000_000)
+        assertEquals(0, small("$at/short").size) // this ends the server
+    }
     private val guide = "<tv></tv>".toByteArray()
     private fun guides(vararg path: String): Pair<GuideFile, String?> {
         web.createContext("/guide") { it.sendResponseHeaders(200, guide.size.toLong()); it.responseBody.write(guide); it.close() }

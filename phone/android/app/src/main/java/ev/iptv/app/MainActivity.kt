@@ -144,7 +144,7 @@ class MainActivity : Activity() {
         val place = Lists.next.takeIf { it >= 0 } ?: Lists.place
         Lists.next = -1
         askedPlace = place
-        val verdict = Native.listOffer(dir(place), file.path, -2, counts)
+        val verdict = Native.listOffer(dir(place), file.path, -2, null, counts)
         file.delete()
         note("APP offer verdict=$verdict")
         when (verdict) {
@@ -156,10 +156,10 @@ class MainActivity : Activity() {
     }
 
     /** The same for one that came over a network, without a word on the screen unless it must be asked. Why not, or "". */
-    private fun arrived(file: File, announced: Long, sure: Boolean, place: Int): String {
+    private fun arrived(file: File, announced: Long, sure: Boolean, place: Int, answer: File?): String {
         val counts = LongArray(2)
         askedPlace = place
-        val verdict = Native.listOffer(dir(place), file.path, announced, counts)
+        val verdict = Native.listOffer(dir(place), file.path, announced, answer?.path, counts)
         file.delete()
         note("APP arrived verdict=$verdict")
         when (verdict) {
@@ -258,10 +258,10 @@ class MainActivity : Activity() {
             val s = screen ?: return "io"
             return try { worker.submit<String> { s.use(place) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
         }
-        /** Takes a list that arrived, on the worker, and waits for it. */
-        fun arrived(file: File, announced: Long, sure: Boolean, place: Int): String {
+        /** Takes a list that arrived, on the worker, and waits for it. [answer]: what its account said about its series. */
+        fun arrived(file: File, announced: Long, sure: Boolean, place: Int, answer: File? = null): String {
             val s = screen ?: return "io"
-            return try { worker.submit<String> { s.arrived(file, announced, sure, place) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
+            return try { worker.submit<String> { s.arrived(file, announced, sure, place, answer) }.get() } catch (_: java.util.concurrent.ExecutionException) { "io" }
         }
         fun enterName(title: String, now: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.name(s, title, now, done) } } }
         fun enterAddress(title: String, help: String, done: (String) -> Unit) { screen?.let { s -> s.runOnUiThread { Lists.dialog(s, title, help, done) } } }

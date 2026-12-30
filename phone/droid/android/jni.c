@@ -62,13 +62,15 @@ static jobject JNICALL list_as_bytes(JNIEnv *env, jclass c) {
     return at && len ? (*env)->NewDirectByteBuffer(env, (void *)at, (jlong)len) : NULL;
 }
 
-/* counts: how many entries there were and are. announced: the length its sender gave, -1 when unknown, -2 for a file of this device. */
-static jint JNICALL offer(JNIEnv *env, jclass c, jstring dir, jstring file, jlong announced, jlongArray counts) {
+/* answer: the file with what the account said about its series, or NULL. counts: how many entries there were and are. announced: the length its sender gave, -1 when unknown, -2 for a file of this device. */
+static jint JNICALL offer(JNIEnv *env, jclass c, jstring dir, jstring file, jlong announced, jstring answer, jlongArray counts) {
     (void)c;
     const char *d = (*env)->GetStringUTFChars(env, dir, NULL);
     const char *f = d ? (*env)->GetStringUTFChars(env, file, NULL) : NULL;
+    const char *a = f && answer ? (*env)->GetStringUTFChars(env, answer, NULL) : NULL;
     struct list_offer out = { 0 };
-    const enum list_result r = f ? (announced == -2 ? list_offer(d, f, &out) : list_arrived(d, f, announced, &out)) : LIST_IO;
+    const enum list_result r = f ? (announced == -2 ? list_offer(d, f, &out) : list_arrived_with(d, f, announced, a, &out)) : LIST_IO;
+    if (a) (*env)->ReleaseStringUTFChars(env, answer, a);
     if (f) (*env)->ReleaseStringUTFChars(env, file, f);
     if (d) (*env)->ReleaseStringUTFChars(env, dir, d);
     const jlong n[2] = { (jlong)out.before, (jlong)out.now };
@@ -130,18 +132,20 @@ static jint JNICALL make_guide(JNIEnv *env, jclass c, jobjectArray files, jlong 
     if (o) (*env)->ReleaseStringUTFChars(env, out, o);
     return r;
 }
-/// Where an account can be asked when it ends, or nothing; and what it answered.
-static jbyteArray JNICALL ends_url(JNIEnv *env, jclass c, jbyteArray address) {
-    (void)c;
+static jbyteArray url_for(JNIEnv *env, jbyteArray address, size_t (*what)(const uint8_t *, size_t, uint8_t *, size_t)) {
     uint8_t out[8192];
     const jsize n = (*env)->GetArrayLength(env, address);
     jbyte *a = (*env)->GetByteArrayElements(env, address, NULL);
-    const size_t len = a ? list_ends_url((const uint8_t *)a, (size_t)n, out, sizeof out) : 0;
+    const size_t len = a ? what((const uint8_t *)a, (size_t)n, out, sizeof out) : 0;
     if (a) (*env)->ReleaseByteArrayElements(env, address, a, JNI_ABORT);
     jbyteArray r = (*env)->NewByteArray(env, (jsize)len);
     if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize)len, (const jbyte *)out);
     return r;
 }
+/// Where an account can be asked when it ends, or nothing; and what it answered.
+static jbyteArray JNICALL ends_url(JNIEnv *env, jclass c, jbyteArray address) { (void)c; return url_for(env, address, list_ends_url); }
+/// Where the same account tells about its series.
+static jbyteArray JNICALL covers_url(JNIEnv *env, jclass c, jbyteArray address) { (void)c; return url_for(env, address, list_covers_url); }
 static jlong JNICALL ends_in(JNIEnv *env, jclass c, jbyteArray answer) {
     (void)c;
     const jsize n = (*env)->GetArrayLength(env, answer);
@@ -176,13 +180,14 @@ int32_t app_register(uint64_t vm_bits) {
         { "zoom", "(IF)F", (void *)screen_zoom },
         { "listOpen", "(Ljava/lang/String;)I", (void *)open_list },
         { "listUse", "(Ljava/lang/String;)I", (void *)use_list },
-        { "listOffer", "(Ljava/lang/String;Ljava/lang/String;J[J)I", (void *)offer },
+        { "listOffer", "(Ljava/lang/String;Ljava/lang/String;JLjava/lang/String;[J)I", (void *)offer },
         { "listBytes", "()Ljava/nio/ByteBuffer;", (void *)list_as_bytes },
         { "listDiscard", "(Ljava/lang/String;)V", (void *)discard },
         { "listAccept", "(Ljava/lang/String;)I", (void *)accept_list },
         { "listReady", "()[B", (void *)ready },
         { "guideMake", "([Ljava/lang/String;JJLjava/lang/String;)I", (void *)make_guide },
         { "endsUrl", "([B)[B", (void *)ends_url },
+        { "coversUrl", "([B)[B", (void *)covers_url },
         { "endsIn", "([B)J", (void *)ends_in },
         { "guideTake", "(Ljava/lang/String;Ljava/lang/String;)I", (void *)take_guide },
         { "instead", "(Ljava/lang/String;)V", (void *)instead },

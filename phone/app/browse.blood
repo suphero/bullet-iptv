@@ -232,7 +232,7 @@ priv fn grid(s: State, mut v: ui.View<Msg>) {
                     else {
                         v.col_ix(i - from, ui.Box { w: .Fixed(w), h: .Fixed(w * 1.5) }) { mut v =>
                             v.on_click(if kind == .Episode { Msg.Show { show: items[i] } } else { Msg.Film { rec: items[i] } })
-                            picture(s, mut v, s.picture_of(items[i]), .Tall, w, w * 1.5, if kind == .Episode { s.cat.show(items[i]).title.clone() } else { "" })
+                            picture(s, mut v, s.picture_of(items[i]), .Tall, w, w * 1.5, s.over(s.picture_of(items[i])))
                         }
                     }
                 }

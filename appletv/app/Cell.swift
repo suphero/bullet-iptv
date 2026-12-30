@@ -36,7 +36,7 @@ final class Cell: UICollectionViewCell {
         let c = t.card
         name.text = c.label; accessibilityLabel = c.title; dot.isHidden = !c.mine; bar.isHidden = !c.begun
         if c.begun { width.isActive = false; width = done.widthAnchor.constraint(equalTo: bar.widthAnchor, multiplier: max(0.02, min(1, CGFloat(c.pos) / CGFloat(c.dur)))); width.isActive = true }
-        guard let l = t.logo else { plain.text = c.title; return }
+        guard let l = t.poster else { plain.text = c.title; return }
         if let i = Pictures.all.now(l, size) { image.image = i; plain.text = ""; return }
         plain.text = c.title
         let r = rec

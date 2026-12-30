@@ -8,7 +8,7 @@
 
 // The address and the list hold the subscription: nothing of them is ever logged, and a reason is one word of ours.
 
-enum { PIECE = 256 * 1024, MOST = 100 * 1024 * 1024, MOST_GUIDE = 8 * 1024 * 1024 };
+enum { PIECE = 256 * 1024, MOST = 100 * 1024 * 1024, MOST_GUIDE = 8 * 1024 * 1024, COVERS_S = 15 };
 
 static NSString *hex(const uint8_t *h) {
     NSMutableString *s = [NSMutableString stringWithCapacity:64];
@@ -154,7 +154,7 @@ static NSString *receive(Pipe *p, NSDictionary *ask, NSString *kind, NSString *p
 static NSString *get(Pipe *p, uint32_t place) {
     NSString *path = arriving(), *why = receive(p, @{ @"t": @"list_get", @"from": @0 }, @"list", path, MOST);
     // Whole by its hash, so its length is the announced one.
-    return why.length ? why : shell_arrived(path, (int64_t)[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize, YES, place);
+    return why.length ? why : shell_arrived(path, (int64_t)[NSFileManager.defaultManager attributesOfItemAtPath:path error:nil].fileSize, YES, place, nil);
 }
 
 // The programme guide
@@ -243,15 +243,15 @@ static BOOL stopped;
 static NSString *last_mark;
 
 /// far: on a network that costs something too. Waits. Without a path it only asks for the mark.
-static NSString *download(NSString *address, NSString *path, BOOL far, NSString *(^take)(int64_t announced)) {
+static NSString *download_within(int seconds, NSString *address, NSString *path, BOOL far, NSString *(^take)(int64_t announced)) {
     last_mark = @"";
     NSURL *url = [NSURL URLWithString:address ?: @""];
     if (!url) return @"io";
     NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
     how.allowsCellularAccess = far;
     how.allowsExpensiveNetworkAccess = far;
-    how.timeoutIntervalForRequest = 30;
-    how.timeoutIntervalForResource = 600;
+    how.timeoutIntervalForRequest = MIN(30, seconds);
+    how.timeoutIntervalForResource = seconds;
     how.HTTPAdditionalHeaders = @{ @"Accept-Encoding": @"identity" }; // packed, the length would say nothing about the file
     Fetcher *f = [Fetcher new];
     f.path = path;
@@ -270,9 +270,30 @@ static NSString *download(NSString *address, NSString *path, BOOL far, NSString 
     last_mark = f.mark ?: @"";
     return f.why;
 }
+static NSString *download(NSString *address, NSString *path, BOOL far, NSString *(^take)(int64_t announced)) { return download_within(600, address, path, far, take); }
+
+typedef size_t (*asks)(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
+/// Another question to the account behind a list's address; nil when it has none.
+static NSString *account_url(asks what, NSString *address) {
+    NSData *a = [address dataUsingEncoding:NSUTF8StringEncoding];
+    uint8_t out[8192];
+    const size_t len = a ? what(a.bytes, a.length, out, sizeof out) : 0;
+    return len ? [[NSString alloc] initWithBytes:out length:len encoding:NSUTF8StringEncoding] : nil;
+}
+/// The list, and then one small request for the covers of its series. Without them it is as good.
 static NSString *fetch(uint32_t place) {
-    NSString *path = arriving();
-    return download(address_get(@"list", place), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO, place); });
+    NSString *path = arriving(), *address = address_get(@"list", place);
+    __block int64_t size = -1;
+    NSString *why = download(address, path, NO, ^(int64_t announced) { size = announced; return @""; });
+    NSString *ask = why.length ? nil : account_url(list_covers_url, address), *answer = ask ? [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.covers"] : nil;
+    if (ask) {
+        [NSFileManager.defaultManager removeItemAtPath:answer error:nil];
+        if ([download_within(COVERS_S, ask, answer, NO, ^(int64_t announced) { (void)announced; return @""; }) isEqual:@"stopped"]) why = @"stopped";
+    }
+    if (!why.length) why = shell_arrived(path, size, NO, place, answer);
+    [NSFileManager.defaultManager removeItemAtPath:path error:nil];
+    if (answer) [NSFileManager.defaultManager removeItemAtPath:answer error:nil];
+    return why;
 }
 // What the senders of the kept addresses said to tell their files from others, behind a mark of the addresses and the time.
 // The addresses are not to be told from it.
@@ -342,12 +363,10 @@ static NSString *fetch_guide(NSString *own) {
 
 /// Asks an account when it ends: one small request, on any network. With "kind" behind the place it only tells whether it is one.
 static NSString *ask_ends(uint32_t place, BOOL kind) {
-    NSData *a = [address_get(@"list", place) dataUsingEncoding:NSUTF8StringEncoding];
-    uint8_t out[8192];
-    const size_t len = a ? list_ends_url(a.bytes, a.length, out, sizeof out) : 0;
-    if (kind) { link_list([NSString stringWithFormat:@"ends\n%u\nkind\n%d", place, len > 0]); return @""; }
-    if (!len) return @"odd";
-    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.ends"], *to = [[NSString alloc] initWithBytes:out length:len encoding:NSUTF8StringEncoding];
+    NSString *to = account_url(list_ends_url, address_get(@"list", place));
+    if (kind) { link_list([NSString stringWithFormat:@"ends\n%u\nkind\n%d", place, to != nil]); return @""; }
+    if (!to) return @"odd";
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"arriving.ends"];
     __block uint64_t at = LIST_ENDS_ODD;
     NSString *why = download(to, path, YES, ^(int64_t announced) {
         (void)announced;

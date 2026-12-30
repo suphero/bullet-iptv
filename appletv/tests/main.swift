@@ -168,6 +168,20 @@ test("a list of nothing but addresses is one, and a last address that is cut is 
     same(f.take(give(s + "#EXTINF:-1,Last\nhttp://x/li"), announced: -1), .ask) }
 test("a list that tvOS threw away is missed") { let (f, m, d) = lists(); _ = f.take(give(m3u(5)), announced: -1); try FileManager.default.removeItem(at: f.current!); same(f.current == nil, true); same(ListFile(d, m).current == nil, true) }
 
+test("the covers of an account go behind its list, and the last ones stay when it does not answer") { let (f, m, d) = lists(); let s = m3u(10)
+    func fetch(_ f: ListFile, _ s: String, _ answer: String) -> ListFile.Outcome { f.take(give(s), announced: Int64(s.utf8.count), covers: { Data(answer.utf8) }) }
+    func now(_ f: ListFile) -> String { (try? String(contentsOf: f.current!, encoding: .utf8)) ?? "" }
+    let answer = #"[{"name":"Dizi","cover":"http:\/\/p\/1.jpg"}]"#, line = "#X-SERIES-COVER:http://p/1.jpg Dizi\n"
+    same(fetch(f, s, ""), .taken); same(now(f), s); same(fetch(f, s, answer), .taken); same(now(f), s + line); same(f.count, 10)
+    same(fetch(f, s, answer), .same); same(fetch(f, s, "<html>"), .same)
+    let g = ListFile(d, m); same(g.current != nil, true); same(fetch(g, m3u(11), ""), .taken); same(now(g), m3u(11) + line)
+    let open = String(m3u(12).dropLast()); same(fetch(g, open, answer), .taken); same(now(g), open) }
+test("a refused list asks for no covers") { let (f, _, _) = lists(); var asked = 0
+    same(f.take(give("<html>"), announced: -1, covers: { asked += 1; return Data() }), .notAList); same(f.take(give(m3u(3)), announced: 999, covers: { asked += 1; return Data() }), .cut); same(asked, 0) }
+test("a series is shown with its cover, an episode with its own picture") {
+    same(Core.coversUrl("http://h/get.php?username=a&password=b"), "http://h/player_api.php?username=a&password=b&action=get_series"); same(Core.coversUrl("http://h/list.m3u"), "")
+    let c = Core(); _ = c.read(give("#EXTM3U\n#EXTINF:-1 tvg-logo=\"http://p/still.jpg\",Dizi S01E01\nhttp://h/series/u/p/1.mkv\n#EXTINF:-1 tvg-logo=\"http://p/film.jpg\",Film\nhttp://h/movie/u/p/2.mkv\n#X-SERIES-COVER:http://p/1.jpg Dizi\n"), house: "")
+    let t = c.tile(c.card(0)!), u = c.tile(c.card(1)!); same(t.logo, "http://p/still.jpg"); same(t.poster, "http://p/1.jpg"); same(u.poster, "http://p/film.jpg") }
 test("an account can be asked when it ends") {
     same(Core.endsUrl("http://h/get.php?username=a&password=b&type=m3u_plus"), "http://h/player_api.php?username=a&password=b"); same(Core.endsUrl("http://h/list.m3u"), "")
     func ends(_ t: String) -> String { let r = Core.endsIn(Data(t.utf8)); return r.why ?? "\(r.at)" }

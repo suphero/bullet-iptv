@@ -368,6 +368,48 @@ static void packed_list(void) {
     unlink(gz); list_close();
 }
 
+static void write_text(const char *path, const char *text) { FILE *f = fopen(path, "w"); fputs(text, f); fclose(f); }
+/* Whether the list in use has this text at its very end. */
+static bool ends_with(const char *text) {
+    size_t n; const uint8_t *b = list_bytes(list_version(), &n);
+    return b && n >= strlen(text) && memcmp(b + n - strlen(text), text, strlen(text)) == 0;
+}
+
+static void covers_go_behind_the_list(void) {
+    fresh();
+    char answer[300]; snprintf(answer, sizeof answer, "%s/answer", dir);
+    struct list_offer o; struct stat st;
+    const char *one = "#X-SERIES-COVER:http://p/1.jpg Dizi\n", *two = "#X-SERIES-COVER:http://p/2.jpg Dizi\n";
+    CHECK(list_open(dir) == LIST_NONE);
+    make(file, 100, "aa"); stat(file, &st);
+    write_text(answer, "[{\"name\":\"Dizi\",\"cover\":\"http:\\/\\/p\\/1.jpg\"}]");
+    CHECK(list_arrived_with(dir, file, st.st_size, answer, &o) == LIST_OK && o.verdict == LIST_TAKE && o.now == 100);
+    CHECK(list_accept(dir) == LIST_OK && holds("aa") && ends_with(one));
+    CHECK(list_arrived_with(dir, file, st.st_size, answer, &o) == LIST_OK && o.verdict == LIST_SAME);
+    /* No answer, or a bad one: the last covers stay, and the list is still the same one. */
+    CHECK(list_arrived_with(dir, file, -1, "/nowhere", &o) == LIST_OK && o.verdict == LIST_SAME);
+    write_text(answer, "<html>");
+    CHECK(list_arrived_with(dir, file, -1, answer, &o) == LIST_OK && o.verdict == LIST_SAME);
+    write_text(answer, "[{\"name\":\"Dizi\",\"cover\":\"http://p/2.jpg\"}]");
+    CHECK(list_arrived_with(dir, file, -1, answer, &o) == LIST_OK && o.verdict == LIST_TAKE);
+    CHECK(list_accept(dir) == LIST_OK && ends_with(two));
+    CHECK(list_open(dir) == LIST_OK && ends_with(two));
+    /* One that a person or the box gave stays as it is. */
+    make(file, 100, "bb");
+    CHECK(list_arrived(dir, file, -1, &o) == LIST_OK && o.verdict == LIST_TAKE);
+    CHECK(list_accept(dir) == LIST_OK && holds("bb") && !ends_with(two));
+    /* What stops inside a line or an entry stays suspicious. */
+    make(file, 100, "cc"); FILE *f = fopen(file, "a"); fputs("#EXTINF:-1,Film", f); fclose(f);
+    CHECK(list_arrived_with(dir, file, -1, answer, &o) == LIST_OK && o.verdict == LIST_CUT);
+    f = fopen(file, "a"); fputs("\n", f); fclose(f);
+    CHECK(list_arrived_with(dir, file, -1, answer, &o) == LIST_OK && o.verdict == LIST_CUT && holds("bb"));
+    CHECK(files_named("covers") == 1);
+    uint8_t to[200]; const char *a = "http://h/get.php?username=u&password=p", *q = "http://h/player_api.php?username=u&password=p&action=get_series";
+    CHECK(list_covers_url((const uint8_t *)a, strlen(a), to, sizeof to) == strlen(q) && memcmp(to, q, strlen(q)) == 0);
+    CHECK(list_covers_url((const uint8_t *)a, strlen(a), to, 10) == 0 && list_covers_url((const uint8_t *)"http://h/a.m3u", 14, to, sizeof to) == 0);
+    unlink(answer); list_close();
+}
+
 /* Several lists, each in a folder of its own: changing between them keeps the files, and no number means two lists. */
 static void another_folder(void) {
     fresh();
@@ -425,6 +467,7 @@ int main(int argc, char **argv) {
         when_an_account_ends();
         reader_during_swap();
         killed_while_importing(argc > 1 ? atoi(argv[1]) : 60);
+        covers_go_behind_the_list();
     }
     list_close();
     printf("failed %d\n", failed);

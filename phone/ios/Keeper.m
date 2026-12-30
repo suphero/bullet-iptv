@@ -118,12 +118,12 @@ static BOOL take(NSString *file) {
 
 void shell_guide(NSData *small) { tell(APP_GUIDE_READY, small); }
 
-NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure, uint32_t place) {
+NSString *shell_arrived(NSString *file, int64_t announced, BOOL sure, uint32_t place, NSString *answer) {
     __block NSString *why = @"io";
     dispatch_sync(store(), ^{
         struct list_offer o = { 0 };
         asked_place = place;
-        const enum list_result r = list_arrived(list_dir(place).fileSystemRepresentation, file.fileSystemRepresentation, announced, &o);
+        const enum list_result r = list_arrived_with(list_dir(place).fileSystemRepresentation, file.fileSystemRepresentation, announced, answer.fileSystemRepresentation, &o);
         [NSFileManager.defaultManager removeItemAtPath:file error:nil];
         note([NSString stringWithFormat:@"APP arrived result=%d verdict=%d", r, r == LIST_OK ? (int)o.verdict : -1]);
         if (r != LIST_OK) return;

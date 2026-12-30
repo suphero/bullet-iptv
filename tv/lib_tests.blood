@@ -314,3 +314,13 @@ test "a_guides_channel_chosen_by_hand" {
     assert(t.set_house("{\"fav\":[],\"recent\":[],\"arrived\":[],\"hidden\":[],\"places\":[]}"))
     assert(t.on(1, 1798561800) == [0, 0, 0, 0] && t.on(0, 1798561800)[0] == 1798560000)
 }
+
+test "the_cover_of_a_series" {
+    let text = text_list()
+    text.push("#X-SERIES-COVER:http://l/cover.jpg Dizi (2021) TR\n")
+    let t = made(text)
+    let a = t.ask(ABOUT, 8, 0, "")
+    assert text[a[16].to_u64()..(a[16] + a[17]).to_u64()] == "http://l/cover.jpg" && a[5] == 0
+    assert t.ask(ABOUT, 3, 0, "")[17] == 0 && t.ask(ABOUT, 0, 0, "")[17] == 0
+    assert made(text_list()).ask(ABOUT, 8, 0, "")[17] == 0
+}

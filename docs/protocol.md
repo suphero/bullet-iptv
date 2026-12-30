@@ -80,6 +80,8 @@ The list is the household's single copy: the box refreshes it from the address, 
 
 A separate connection is opened (with `hello`) for `list_get` and `list_put`. That connection closes when the transfer is done and carries no notifications in the meantime. The box does not download the list from the address while it is playing a stream.
 
+A list that a device downloaded from an account's address has the covers of its series behind its last line, one `#X-SERIES-COVER:<address> <name>` each, from one `get_series` request after the download. They are part of the file: `size` and `sha` include them, and whoever gets the list gets them too. Other players skip them as comments.
+
 ### Several lists
 
 The box can keep up to five lists. One is in use: `list_info`, `list_get`, `list_refresh`, `list_url`, `list_forget` and the guide are always about that one. The others wait with their address, their last file and their small guide, so changing to one that was there before needs no request to a provider; each is refreshed by its own time, and only while it is in use. Favourites, places, recent channels and hidden groups belong to the household, not to a list: what the list in use does not have is not shown and not forgotten.

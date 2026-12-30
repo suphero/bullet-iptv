@@ -17,6 +17,8 @@ extern uint64_t liste_count(const uint8_t *index, size_t len, uint64_t source_le
 extern uint32_t liste_judge(uint64_t before, const uint8_t *index, size_t len, uint64_t source_len);
 extern uint32_t liste_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
 extern uint64_t liste_ends_in(const uint8_t *answer, size_t len);
+extern uint32_t liste_covers_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
+extern uint64_t liste_covers(const uint8_t *answer, size_t len, uint8_t *out, size_t cap);
 extern int32_t blood_thread_enter(void);
 extern void blood_thread_leave(void);
 extern int32_t blood_last_trap_code(void);
@@ -265,7 +267,49 @@ static enum list_result copy_in(const char *file, const char *to, enum list_verd
     return ok ? LIST_OK : LIST_IO;
 }
 
-enum list_result list_offer(const char *dir, const char *file, struct list_offer *out) {
+enum { ANSWER_MAX = 16 << 20 };
+
+/* The covers for a list of this folder: from the answer, which is kept for the next time, or else those kept before. The
+   caller frees them; at == NULL without any. */
+static struct bytes covers_of(const char *dir, const char *answer) {
+    char kept[PATH_CAP], part[PATH_CAP];
+    struct bytes from = {0}, out = {0};
+    if (snprintf(part, sizeof part, "%s/covers.part", dir) >= (int)sizeof part) return out;
+    snprintf(kept, sizeof kept, "%s/covers", dir);
+    /* A line says less than its part of the answer. */
+    if (map_file(answer, &from) && from.at && from.len <= ANSWER_MAX && (out.at = malloc(from.len)) && blood_thread_enter() == 0) {
+        out.len = liste_covers(from.at, from.len, out.at, from.len);
+        if (blood_last_trap_code() != 0 || out.len > from.len) out.len = 0;
+        blood_thread_leave();
+    }
+    if (from.at) munmap(from.at, from.len);
+    if (out.len > 0) {
+        if (write_file(part, out.at, out.len) && rename(part, kept) != 0) unlink(part);
+        return out;
+    }
+    free(out.at);
+    out = (struct bytes){0};
+    if (map_file(kept, &from) && from.at) {
+        if ((out.at = malloc(from.len))) { memcpy(out.at, from.at, from.len); out.len = from.len; }
+        munmap(from.at, from.len);
+    }
+    return out;
+}
+
+/* Only behind a whole line: the end of a list tells whether something is missing. False: it was half done. */
+static bool add_covers(const char *m3u, struct bytes covers) {
+    if (!covers.at) return true;
+    int fd = open(m3u, O_RDWR | O_CLOEXEC);
+    if (fd < 0) return false;
+    struct stat st;
+    char last = 0;
+    bool ok = fstat(fd, &st) == 0;
+    if (ok && st.st_size > 0 && pread(fd, &last, 1, st.st_size - 1) == 1 && last == '\n' && (uint64_t)st.st_size + covers.len <= LIST_MAX_BYTES)
+        ok = lseek(fd, 0, SEEK_END) == st.st_size && write_all(fd, covers.at, covers.len) && settle(fd);
+    return close(fd) == 0 && ok;
+}
+
+static enum list_result offer(const char *dir, const char *file, const char *answer, struct list_offer *out) {
     list_discard(waits_in);
     const bool here = now.version && strcmp(dir, home) == 0;
     *out = (struct list_offer){.verdict = LIST_EMPTY, .before = here ? now.count : 0};
@@ -285,6 +329,12 @@ enum list_result list_offer(const char *dir, const char *file, struct list_offer
         forget(dir, version);
         out->verdict = v;
         return r;
+    }
+    if (answer) {
+        struct bytes covers = covers_of(dir, answer);
+        bool whole = add_covers(m3u, covers);
+        free(covers.at);
+        if (!whole) { forget(dir, version); return LIST_IO; }
     }
     struct bytes source;
     bool same = map_file(m3u, &source) && here && source.len == now.source.len
@@ -308,7 +358,11 @@ enum list_result list_offer(const char *dir, const char *file, struct list_offer
     return LIST_OK;
 }
 
-enum list_result list_arrived(const char *dir, const char *file, int64_t announced, struct list_offer *out) {
+enum list_result list_offer(const char *dir, const char *file, struct list_offer *out) { return offer(dir, file, NULL, out); }
+
+enum list_result list_arrived(const char *dir, const char *file, int64_t announced, struct list_offer *out) { return list_arrived_with(dir, file, announced, NULL, out); }
+
+enum list_result list_arrived_with(const char *dir, const char *file, int64_t announced, const char *answer, struct list_offer *out) {
     struct stat st;
     if (stat(file, &st) != 0) return LIST_IO;
     if (announced >= 0 && st.st_size != announced) {
@@ -316,7 +370,7 @@ enum list_result list_arrived(const char *dir, const char *file, int64_t announc
         *out = (struct list_offer){.verdict = LIST_CUT, .before = now.version && strcmp(dir, home) == 0 ? now.count : 0};
         return LIST_OK;
     }
-    enum list_result r = list_offer(dir, file, out);
+    enum list_result r = offer(dir, file, answer, out);
     if (r == LIST_OK && out->verdict == LIST_TAKE && announced < 0 && out->now * 100 < out->before * 95) out->verdict = LIST_ASK;
     return r;
 }
@@ -390,13 +444,18 @@ void list_close(void) {
     unmap(&waiting);
 }
 
-size_t list_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap) {
+typedef uint32_t (*asks)(const uint8_t *address, size_t len, uint8_t *out, size_t cap);
+
+static size_t url_for(asks what, const uint8_t *address, size_t len, uint8_t *out, size_t cap) {
     if (!address || blood_thread_enter() != 0) return 0;
-    size_t n = liste_ends_url(address, len, out, cap);
+    size_t n = what(address, len, out, cap);
     if (blood_last_trap_code() != 0 || n > cap) n = 0;
     blood_thread_leave();
     return n;
 }
+
+size_t list_ends_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap) { return url_for(liste_ends_url, address, len, out, cap); }
+size_t list_covers_url(const uint8_t *address, size_t len, uint8_t *out, size_t cap) { return url_for(liste_covers_url, address, len, out, cap); }
 
 uint64_t list_ends_in(const uint8_t *answer, size_t len) {
     if (!answer || blood_thread_enter() != 0) return LIST_ENDS_ODD;

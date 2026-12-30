@@ -934,13 +934,19 @@ pub fn State.fetch(mut s: State) needs { Shell } {
     }
 }
 
+/// Where the list names the picture. On an upright card an episode stands for its series.
+fn State.picture_place(s: State, rec: u32, shape: Shape) -> (u32, u32) {
+    if shape == .Tall || shape == .Big { return s.cat.poster(rec) }
+    (s.cat.rec(rec).logo_at, s.cat.rec(rec).logo_len)
+}
+
 fn State.need(mut s: State, rec: u32, shape: Shape) needs { Shell } {
     if rec == liste.NONE { return }
     let key = picture_key(rec, shape)
     if !s.posters.get(key).is_none() { return }
-    let r = s.cat.rec(rec)
-    if r.logo_len == 0 || !s.posters.want(key, s.now) { return }
-    let lost = Shell.want_poster(key, s.version, r.logo_at, r.logo_len)
+    let (at, len) = s.picture_place(rec, shape)
+    if len == 0 || !s.posters.want(key, s.now) { return }
+    let lost = Shell.want_poster(key, s.version, at, len)
     if lost != liste.NONE { s.posters.dropped(lost) }
 }
 

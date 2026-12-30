@@ -34,7 +34,7 @@ final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
             let n = k.ask(.nextUp, r).first ?? r, c = k.card(r), at = open ?? UInt32(k.card(n)?.season ?? 0), e = k.ask(.episodes, r, at)
             // Many lists give every episode the poster of the series: the same picture again and again says nothing.
             let own = Set((e.count > 1 ? Array(e.prefix(12)) : e + [r]).compactMap { k.card($0).flatMap { k.address($0.logo) } }).count > 1
-            return (c.map { Tile(card: $0, logo: k.address($0.logo)) }, n, k.ask(.seasons, r), at, e, (e + [n]).compactMap(k.card), k.ask(.goingOn).contains(n), c.map { k.text(.group, $0.group) } ?? "", k.ask(.newest).first == 1, own)
+            return (c.map(k.tile), n, k.ask(.seasons, r), at, e, (e + [n]).compactMap(k.card), k.ask(.goingOn).contains(n), c.map { k.text(.group, $0.group) } ?? "", k.ask(.newest).first == 1, own)
         }) { [weak self] t, n, s, at, e, c, on, g, order, own in
             guard let self else { return }
             let first = me == nil, turned = order != newest
@@ -47,7 +47,7 @@ final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
         name.text = c.title
         var f = c.year > 0 ? ["\(c.year)"] : []; if !group.isEmpty { f.append(group) }; if c.kind == .show { f.append(Said.count("episodes", c.episodes)) } else if c.begun { f.append(Said.count("minutes_left", (c.dur - c.pos + 59) / 60)) }
         facts.text = f.joined(separator: ", ")
-        if first, let l = me?.logo { _ = Pictures.all.get(l, CGSize(width: 460, height: 690), whole: false) { [weak self] in self?.poster.image = $0 } }
+        if first, let l = me?.poster { _ = Pictures.all.get(l, CGSize(width: 460, height: 690), whole: false) { [weak self] in self?.poster.image = $0 } }
         let n = cards[coming] ?? c, rec = rec, coming = coming
         var all: [(String, () -> Void)] = [(c.kind == .show ? Said.say(n.begun ? "continue_episode" : "play_episode", n.number.map(String.init) ?? "").trimmingCharacters(in: .whitespaces) : Said.say(n.begun ? "continue" : "play"), { Home.one.play(coming) })]
         if n.begun { all.append((Said.say("from_the_start"), { Home.one.play(coming, from: 0) })) }

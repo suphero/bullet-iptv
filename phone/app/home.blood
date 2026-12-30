@@ -297,9 +297,10 @@ fn list_button(s: State, mut v: ui.View<Msg>, rec: u32, wide: bool) {
     }
 }
 
-/// The pictures of series are stills without a name on them, so the name is written there.
+/// The picture of a series without a cover is a still without a name on it, so the name is written there.
 fn State.over(s: State, rec: u32) -> str {
-    if s.cat.show_of(rec) is .Some(show) { s.cat.show(show).title.clone() } else { "" }
+    if s.cat.show_of(rec) is .Some(show) { if !s.cat.has_cover(rec) { return s.cat.show(show).title.clone() } }
+    ""
 }
 
 /// A film's name, or that of the series an episode stands for.
@@ -316,7 +317,7 @@ fn picture(s: State, mut v: ui.View<Msg>, rec: u32, shape: Shape, w: f32, h: f32
     let card = v.style(ui.Style { bg: fill, radius: 8.0, clip_children: true })
     v.stack("picture", ui.Box { w: .Fixed(w), h: .Fixed(h), style: card }) { mut v =>
         if !image.is_none() { v.image("image", ui.Size { w, h }, image) }
-        let say = if !over.is_empty() { over.clone() } else if image.is_none() && rec != liste.NONE && w > 90.0 && (shape == .Tall || shape == .Big) { s.cat.name(rec).to_owned() } else { "" }
+        let say = if !over.is_empty() { over.clone() } else if image.is_none() && rec != liste.NONE && w > 90.0 && (shape == .Tall || shape == .Big) { s.name_of(rec) } else { "" }
         if say.is_empty() { return }
         if !over.is_empty() {
             let fade = v.style(ui.Style { gradient: .Some(ui.Gradient { from: ground().with_alpha(0.0), to: ground().with_alpha(0.94), vertical: true }) })

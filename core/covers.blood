@@ -1,0 +1,99 @@
+namespace liste
+
+// A list has pictures of episodes, never one of the series. An account of the usual servers knows the covers of all its series
+// at once. They are written behind the list, one line each, so that they go wherever the list goes: into its index, to
+// another device, and to whoever asks for a place in the file.
+
+const COVER: str = "#X-SERIES-COVER:"
+
+/// A cover's place in the file and the name of its series.
+struct Cover { at: u32, len: u32, name: str }
+
+/// Where an account tells about its series, for the address of its list; empty for any other address. It holds the subscription.
+pub fn covers_url(address: str) -> str {
+    let account = ends_url(address)
+    if account.is_empty() { "" } else { "$account&action=get_series" }
+}
+
+/// The lines for the answer to `covers_url`; empty when it is not whole or says nothing.
+pub fn cover_lines(answer: [u8]) -> str { told_covers(answer) catch { _ => "" } }
+
+fn told_covers(answer: [u8]) -> str fails { std.json.Bad } {
+    let out = ""
+    let all = std.json.Cursor.new(answer)
+    while all.next_elem()? is .Some(x) {
+        let (url, name) = told_cover(x) catch { _ => continue }
+        if name.is_empty() || !is_picture(url) { continue }
+        out.push("$COVER$url $name\n")
+    }
+    out
+}
+
+fn told_cover(x: std.json.Cursor) -> (str, str) fails { std.json.Bad } {
+    let url = scalar(x, "cover")? ?? ""
+    let name = scalar(x, "name")? ?? ""
+    (url.trim().clone(), name.replace("\r", " ").replace("\n", " ").trim().clone())
+}
+
+fn is_picture(url: str) -> bool {
+    if !url.starts_with("http://") && !url.starts_with("https://") || url.len() > 2000 { return false }
+    let d = std.bytes.of_str(url)
+    for i in 0..d.len() { if d[i] <= ' ' { return false } }
+    true
+}
+
+// `line` is one of a list, `base` where its piece begins in the file.
+fn cover_of(d: [u8], line: Piece, base: u64) -> Option<Cover> {
+    let from = line.from + COVER.len()
+    let to = std.bytes.find_byte(d, from, line.to, ' ')
+    if to == line.to || to == from { return .None }
+    .Some(Cover { at: (base + from).to_u32(), len: (to - from).to_u32(), name: text_of(d[to + 1..line.to]) })
+}
+
+// What a series is known by in a list: its name as it is searched for, and its year.
+fn series_key(title: [u8], year: u32) -> std.bytes.Bytes {
+    let key = std.bytes.Bytes.new()
+    fold(title, mut key)
+    key.push_byte('|')
+    key.push_u64(year.to_u64())
+    key
+}
+
+fn join_covers(mut c: Catalog, by_key: Map<str, u32>, covers: [Cover]) {
+    for i in 0..covers.len() {
+        // The name is read as those of the list are, and there an episode follows it.
+        let name = "${covers[i].name} S01E01"
+        let t = cut(name)
+        let key = series_key(name[0..t.show], t.year)
+        let .Some(s) = by_key.lookup(std.text.from_utf8_lossy(key.view_of())) else { continue }
+        if c.shows_[s.to_u64()].cover_len > 0 { continue }
+        c.shows_[s.to_u64()].cover_at = covers[i].at
+        c.shows_[s.to_u64()].cover_len = covers[i].len
+    }
+}
+
+/// Whether an entry belongs to a series with a cover of its own.
+pub fn Catalog.has_cover(c: Catalog, r: u32) -> bool {
+    if c.show_of(r) is .Some(s) { c.show(s).cover_len > 0 } else { false }
+}
+
+/// The place and the length of what stands for an entry on an upright card: the cover of its series, or else its own picture.
+pub fn Catalog.poster(c: Catalog, r: u32) -> (u32, u32) {
+    if c.show_of(r) is .Some(s) { if c.show(s).cover_len > 0 { return (c.show(s).cover_at, c.show(s).cover_len) } }
+    (c.rec(r).logo_at, c.rec(r).logo_len)
+}
+
+/// For a shell; returns the length, and writes nothing that does not fit.
+pub fn covers_url_into(address: [u8], mut out: [u8]) -> u32 { put_text(covers_url(std.text.from_utf8_slice(address) catch { _ => "" }), mut out).to_u32() }
+/// The same for the lines, but the length is told also when they do not fit.
+pub fn covers_into(answer: [u8], mut out: [u8]) -> u64 {
+    let s = cover_lines(answer)
+    if s.len() > out.len() { s.len() } else { put_text(s, mut out) }
+}
+
+fn put_text(s: str, mut out: [u8]) -> u64 {
+    let d = std.bytes.of_str(s)
+    if d.len() > out.len() { return 0 }
+    for i in 0..d.len() { out[i] = d[i] }
+    d.len()
+}

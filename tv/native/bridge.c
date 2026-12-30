@@ -138,15 +138,32 @@ JNIEXPORT jbyteArray JNICALL J(account)(JNIEnv *env, jobject self, jlong h, jbyt
   return r;
 }
 
-JNIEXPORT jbyteArray JNICALL J(endsUrl)(JNIEnv *env, jobject self, jlong h, jbyteArray address) {
-  Tv *t = (Tv *)(intptr_t)h;
+typedef u32 (*asks)(w2c_tvlist *, u32, u32, u32, u32);
+static jbyteArray url_for(JNIEnv *env, Tv *t, jbyteArray address, asks what) {
   GUARD(0)
   if (put(env, t, address, (*env)->GetArrayLength(env, address))) return 0;
   if (!room(t, &t->out, &t->out_len, TEXT)) { fail(env, "out of memory"); return 0; }
-  u32 n = w2c_tvlist_tv_ends_url(&t->core, t->in, (*env)->GetArrayLength(env, address), t->out, t->out_len);
+  u32 n = what(&t->core, t->in, (*env)->GetArrayLength(env, address), t->out, t->out_len);
   if (n > t->out_len) n = 0;
   jbyteArray r = (*env)->NewByteArray(env, n);
   if (r) (*env)->SetByteArrayRegion(env, r, 0, n, (jbyte *)at(t, t->out));
+  return r;
+}
+
+JNIEXPORT jbyteArray JNICALL J(endsUrl)(JNIEnv *env, jobject self, jlong h, jbyteArray address) { return url_for(env, (Tv *)(intptr_t)h, address, w2c_tvlist_tv_ends_url); }
+JNIEXPORT jbyteArray JNICALL J(coversUrl)(JNIEnv *env, jobject self, jlong h, jbyteArray address) { return url_for(env, (Tv *)(intptr_t)h, address, w2c_tvlist_liste_covers_url); }
+
+// The lines for what the account said about its series; empty when that is no good.
+JNIEXPORT jbyteArray JNICALL J(covers)(JNIEnv *env, jobject self, jlong h, jbyteArray answer, jint len) {
+  Tv *t = (Tv *)(intptr_t)h;
+  GUARD(0)
+  if (put(env, t, answer, len)) return 0;
+  // A line says less than its part of the answer.
+  if (!room(t, &t->out, &t->out_len, len > 0 ? len : 16)) { fail(env, "out of memory"); return 0; }
+  u64 n = w2c_tvlist_liste_covers(&t->core, t->in, len, t->out, t->out_len);
+  if (n > t->out_len) n = 0;
+  jbyteArray r = (*env)->NewByteArray(env, (jsize)n);
+  if (r) (*env)->SetByteArrayRegion(env, r, 0, (jsize)n, (jbyte *)at(t, t->out));
   return r;
 }
 

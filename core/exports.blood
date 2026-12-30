@@ -93,3 +93,9 @@ pub fn c_guide_check(d: [u8]) -> bool { guide_is_whole(d) }
 pub fn c_ends_url(address: [u8], mut out: [u8]) -> u32 { url_into(address, mut out) }
 @export("liste_ends_in")
 pub fn c_ends_in(answer: [u8]) -> u64 { ends_in(std.text.from_utf8_slice(answer) catch { _ => "" }) }
+
+/// Where an account tells about its series, and its answer as lines to write behind the list; see core/covers.blood.
+@export("liste_covers_url")
+pub fn c_covers_url(address: [u8], mut out: [u8]) -> u32 { covers_url_into(address, mut out) }
+@export("liste_covers")
+pub fn c_covers(answer: [u8], mut out: [u8]) -> u64 { covers_into(answer, mut out) }

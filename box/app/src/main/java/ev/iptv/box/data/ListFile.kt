@@ -1,6 +1,7 @@
 package ev.iptv.box.data
 
 import ev.iptv.box.list.Judge
+import ev.iptv.box.list.coverLines
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.EOFException
@@ -42,8 +43,26 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
         dir.listFiles()?.forEach { if (it.name.endsWith(".m3u") && it != file(meta)) it.delete() }
     }
 
-    /** [announced] is the length the sender gave, or -1. A list packed with gzip is kept unpacked; [sha] is that of the unpacked one. */
-    fun take(input: InputStream, announced: Long, sha: String?): Outcome {
+    /** The covers that the account gave last, for a time when it does not answer. */
+    private val coversFile = File(dir, "covers")
+    /** Writes the covers behind a list that came from an account's address, but only behind a whole line. The new [Meta]. */
+    private fun cover(m: Meta, sum: MessageDigest, answer: ByteArray): Meta {
+        var lines = coverLines(answer)
+        if (lines.isNotEmpty()) try { val draft = File(dir, "covers.new"); draft.writeBytes(lines); draft.renameTo(coversFile) } catch (_: IOException) { }
+        else lines = try { coversFile.readBytes() } catch (_: IOException) { return m }
+        java.io.RandomAccessFile(new, "rw").use { f ->
+            if (f.length() == 0L || f.length() + lines.size > roof) return m
+            f.seek(f.length() - 1); if (f.read() != '\n'.code) return m
+            f.write(lines); f.fd.sync()
+        }
+        sum.update(lines)
+        return m.copy(size = m.size + lines.size, sha = hex(sum))
+    }
+    private fun hex(sum: MessageDigest) = (sum.clone() as MessageDigest).digest().joinToString("") { "%02x".format(it) }
+
+    /** [covers] asks the account of the list about its series once the list is here; null for a list from elsewhere. It may give nothing, and then the last ones stay.
+        [announced] is the length the sender gave, or -1. A list packed with gzip is kept unpacked; [sha] is that of the unpacked one. */
+    fun take(input: InputStream, announced: Long, sha: String?, covers: (() -> ByteArray)? = null): Outcome {
         // Only one at a time arrives. Whoever wants the old list meanwhile is not held up.
         if (!arriving.compareAndSet(false, true)) return Outcome.BUSY
         var packed = false
@@ -57,13 +76,13 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
                 val copy = FileOutputStream(new).use { out -> Copy(if (packed) GZIPInputStream(from, 64 * 1024) else from, out).also { judge.read(it); out.fd.sync() } }
                 if (packed) { val b = ByteArray(4096); while (wire.size <= roof && from.read(b) > 0) {} } // what lies behind the packed list belongs to the length
                 val (count, verdict) = judge.end(meta.count, announced >= 0 || packed) // gzip knows its own end
-                val m = Meta(meta.version + 1, copy.size, copy.sum.digest().joinToString("") { "%02x".format(it) }, count)
+                val m = Meta(meta.version + 1, copy.size, hex(copy.sum), count)
                 if (announced >= 0 && wire.size != announced || sha != null && sha != m.sha) return Outcome.CUT
                 return when (verdict) {
                     Judge.Verdict.EMPTY -> Outcome.EMPTY
                     Judge.Verdict.NOT_A_LIST -> Outcome.NOT_A_LIST
                     Judge.Verdict.CUT -> Outcome.CUT
-                    else -> settle(m, verdict == Judge.Verdict.ASK)
+                    else -> settle(if (covers == null) m else cover(m, copy.sum, covers()), verdict == Judge.Verdict.ASK)
                 }
             }
         } catch (_: TooBig) { return Outcome.TOO_BIG
@@ -97,8 +116,8 @@ class ListFile(private val dir: File, private val roof: Long = 100L * 1024 * 102
     }
 
     /** For [Download]: why it was not taken, in a word. */
-    fun fetched(changed: () -> Unit): (InputStream, Long) -> String? = { input, announced ->
-        val o = take(input, announced, null)
+    fun fetched(covers: (() -> ByteArray)? = null, changed: () -> Unit): (InputStream, Long) -> String? = { input, announced ->
+        val o = take(input, announced, null, covers)
         if (o == Outcome.TAKEN || o == Outcome.ASK) changed()
         if (o == Outcome.TAKEN || o == Outcome.SAME || o == Outcome.ASK) null else o.name.lowercase()
     }

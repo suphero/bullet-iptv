@@ -57,6 +57,8 @@ object Native {
     external fun account(h: Long, text: ByteArray): ByteArray
     external fun endsUrl(h: Long, address: ByteArray): ByteArray
     external fun endsIn(h: Long, answer: ByteArray): Long
+    external fun coversUrl(h: Long, address: ByteArray): ByteArray
+    external fun covers(h: Long, answer: ByteArray, len: Int): ByteArray
     external fun countFeed(h: Long, piece: ByteArray, len: Int, last: Boolean): Int
     external fun countEnd(h: Long, before: Long, sized: Boolean): IntArray
     external fun guideOpen(h: Long, nowS: Long, pastS: Long)
@@ -111,6 +113,18 @@ fun endsIn(from: InputStream): Long {
     if (n == all.size) return -1
     val h = Native.open()
     try { return Native.endsIn(h, all.copyOf(n)) } catch (_: IllegalStateException) { return -1 } finally { Native.close(h) }
+}
+
+/** Where the same account tells about its series; empty for any other address. */
+fun coversUrl(address: String): String {
+    val h = Native.open()
+    try { return String(Native.coversUrl(h, address.toByteArray())) } catch (_: IllegalStateException) { return "" } finally { Native.close(h) }
+}
+/** Its answer as lines to write behind the list; empty when it is no good. */
+fun coverLines(answer: ByteArray): ByteArray {
+    if (answer.isEmpty() || answer.size > 16 shl 20) return ByteArray(0)
+    val h = Native.open()
+    try { return Native.covers(h, answer, answer.size) } catch (_: IllegalStateException) { return ByteArray(0) } finally { Native.close(h) }
 }
 
 /** The small guide out of the files, in the order of their rank. */
@@ -181,7 +195,7 @@ const val LIVE = 0; const val FILM = 1; const val SHOW = 2
 /** An entry as the screens show it. [own] is what an episode's name says besides its number; [number] is -1 without one, [channel] 0; [days] is how long a channel's programmes can be watched again; places are in seconds. */
 class Card(
     val rec: Int, val kind: Int, val group: Int, val title: String, val own: String, val urlAt: Int, val urlLen: Int, val logoAt: Int, val logoLen: Int,
-    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean, val channel: Int = 0, val days: Int = 0,
+    val season: Int, val number: Int, val episodes: Int, val year: Int, val pos: Int, val dur: Int, val done: Boolean, val mine: Boolean, val channel: Int = 0, val days: Int = 0, val coverAt: Int = 0, val coverLen: Int = 0,
 ) {
     /** Its name in a row, a channel's number before it. */
     val label = if (channel > 0) "$channel  $title" else title
@@ -193,7 +207,7 @@ class Card(
         /** Null for a number that is not in the list. */
         fun of(core: Core, rec: Int): Card? {
             val a = core.ask(Ask.ABOUT, rec); if (a.size < 14) return null
-            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1, a.getOrElse(14) { 0 }, a.getOrElse(15) { 0 })
+            return Card(rec, a[0], a[1], core.text(Text.TITLE, rec), if (a[0] == SHOW) core.text(Text.EPISODE, rec) else "", a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], a[12] == 1, a[13] == 1, a.getOrElse(14) { 0 }, a.getOrElse(15) { 0 }, a.getOrElse(16) { 0 }, a.getOrElse(17) { 0 })
         }
     }
 }

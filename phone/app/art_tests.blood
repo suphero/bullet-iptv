@@ -99,3 +99,18 @@ test "on_an_upright_phone_the_small_poster_leaves_the_title_its_line" {
         assert s.art_at() == .Small
     }
 }
+
+priv fn place_said(t: str, p: (u32, u32)) -> str { t[p.0.to_u64()..(p.0 + p.1).to_u64()].clone() }
+
+test "an_upright_card_shows_the_cover_of_the_series_a_wide_one_the_episode" {
+    let t = "#EXTM3U\n"
+    for n in ["Gece S01E01", "Gece S01E02", "Dağ S01E01"] { t.push("#EXTINF:-1 tvg-logo=\"http://p/still.jpg\" group-title=\"TR\",$n\nhttp://h/series/u/p/${t.len()}.mkv\n") }
+    t.push("#X-SERIES-COVER:http://p/cover.jpg Gece\n")
+    let s = ready()
+    let _ = s.attach(list(t), 2)
+    for shape in [Shape.Tall, Shape.Big] { assert place_said(t, s.picture_place(1, shape)) == "http://p/cover.jpg" }
+    assert place_said(t, s.picture_place(1, .Wide)) == "http://p/still.jpg"
+    assert place_said(t, s.picture_place(2, .Tall)) == "http://p/still.jpg"
+    // A cover has the name on it, a still has not.
+    assert s.over(1).is_empty() && s.over(2) == "Dağ"
+}

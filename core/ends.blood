@@ -1,7 +1,7 @@
 namespace liste
 
-// When a subscription ends. Only an account of the usual servers can be asked, and only a person asks; a list may also say
-// it in its first line.
+// When a subscription ends. Only an account of the usual servers can be asked, and only a person asks for this; a list may
+// also say it in its first line.
 
 /// The provider does not know this account, or its answer says nothing.
 pub const ENDS_REFUSED: u64 = std.u64.MAX - 1
@@ -35,12 +35,7 @@ pub fn ends_url(address: str) -> str {
 }
 
 /// The same for a shell; returns the length, and writes nothing that does not fit.
-pub fn url_into(address: [u8], mut out: [u8]) -> u32 {
-    let d = std.bytes.of_str(ends_url(std.text.from_utf8_slice(address) catch { _ => "" }))
-    if d.len() > out.len() { return 0 }
-    for i in 0..d.len() { out[i] = d[i] }
-    d.len().to_u32()
-}
+pub fn url_into(address: [u8], mut out: [u8]) -> u32 { put_text(ends_url(std.text.from_utf8_slice(address) catch { _ => "" }), mut out).to_u32() }
 
 /// When it ends by the answer to `ends_url`, in seconds since 1970; 0 when it never does.
 pub fn ends_in(answer: str) -> u64 { told_end(answer) catch { _ => ENDS_ODD } }

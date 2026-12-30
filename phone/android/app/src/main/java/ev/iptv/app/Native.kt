@@ -25,14 +25,17 @@ object Native {
     @JvmStatic external fun listUse(dir: String): Int
     /** The verdict, or -1 when the file could not be taken in. 0 and 1 wait for [listAccept] or [listDiscard].
         [announced] is the length the sender gave, -1 when unknown, -2 for a file of this device.
+        [answer] is the file with what the account said to [coversUrl], for a list that came from its address.
         [counts] gets how many entries there were and are. */
-    @JvmStatic external fun listOffer(dir: String, file: String, announced: Long, counts: LongArray): Int
+    @JvmStatic external fun listOffer(dir: String, file: String, announced: Long, answer: String?, counts: LongArray): Int
     /** The list in use as it was given, or null. Read it on the worker or before two more lists were accepted. */
     @JvmStatic external fun listBytes(): java.nio.ByteBuffer?
     @JvmStatic external fun listDiscard(dir: String)
 
     /** Where the account behind a list's address can be asked when it ends; empty for any other address. Never to be logged. */
     @JvmStatic external fun endsUrl(address: ByteArray): ByteArray
+    /** Where the same account tells about its series. */
+    @JvmStatic external fun coversUrl(address: ByteArray): ByteArray
     /** The end by its answer in seconds since 1970, 0 when there is none; -1 when it says nothing, -2 when the account is refused. */
     @JvmStatic external fun endsIn(answer: ByteArray): Long
 
