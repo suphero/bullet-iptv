@@ -9,6 +9,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.LinearLayout
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.DataInputStream
@@ -144,31 +145,54 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
     }
 
     /** The guide's files, on any network: from the addresses that the list names, or else the kept ones. */
-    private fun fetchGuide(body: String, mine: Int): String {
+    private fun fetchGuide(order: String, mine: Int): String {
         val at = place
+        // "look" first: only when there is something new. "early": nobody can say, and the last files are less than a day old.
+        val look = order.startsWith("look\n")
+        val body = order.removePrefix("look\n")
         // "past N" before the addresses: that many seconds of what is over are kept too.
         val past = if (body.startsWith("past ")) body.substringBefore('\n').drop(5).toLongOrNull() ?: 0 else 0
         val own = if (body.startsWith("past ")) body.substringAfter('\n', "") else body
         val urls = (if (own == "own") guideVault(at).get()?.let { String(it) } ?: return "io" else own.ifEmpty { guides.get()?.let { String(it) } ?: return "io" }).split("\n")
         val net = context.getSystemService(ConnectivityManager::class.java)
         if (net.activeNetwork == null) return "no_network"
+        val now = System.currentTimeMillis()
+        if (look) marks(urls, now)?.let { old ->
+            if (old.size != urls.size || "" in old) return "early"
+            if (urls.indices.all { i -> download(urls[i], null, mine) { "" } == "" && mark == old[i] }) return ""
+            if (stops.get() != mine) return "stopped"
+        }
         val files = mutableListOf<File>()
+        val marks = mutableListOf<String>()
         var missing = ""
         try {
             urls.forEachIndexed { i, url ->
                 val f = File(context.cacheDir, "arriving-$i.xml")
                 val why = download(url, f, mine) { "" }
                 if (why == "stopped") { f.delete(); return why }
+                marks += mark
                 if (why.isEmpty()) files += f else { f.delete(); if (missing.isEmpty()) missing = why }
             }
             if (files.isEmpty()) return missing
             val why = GUIDE_WHY[Native.guideMake(files.map { it.path }.toTypedArray(), System.currentTimeMillis() / 1000, past, (if (own.isEmpty()) guideOfAll else guide(at)).path)]
             if (why.isNotEmpty()) return why
-            if (own.isEmpty()) guide(at).delete()
+            if (own.isEmpty()) { guide(at).delete(); keepMarks(urls, now, if (missing.isEmpty()) marks else emptyList()) }
         } finally { files.forEach { it.delete() } }
         tellGuide()
         return if (missing.isEmpty()) "" else "\n$missing"
     }
+
+    /** What the senders of the kept addresses said to tell their files from others. The addresses are not to be told from it. */
+    private val markFile = File(context.filesDir, "guide-marks.json")
+    private fun keepMarks(urls: List<String>, now: Long, marks: List<String>) {
+        try { markFile.writeText(JSONObject().put("of", urls.hashCode()).put("at", now).put("marks", JSONArray(marks)).toString()) } catch (_: IOException) { markFile.delete() }
+    }
+    /** Null when the files have to be fetched anyway: others, a day old, or gone. */
+    private fun marks(urls: List<String>, now: Long): List<String>? = try {
+        val m = JSONObject(markFile.readText())
+        val all = m.getJSONArray("marks")
+        if (guideOfAll.exists() && m.getInt("of") == urls.hashCode() && now - m.getLong("at") in 0 until 86_400_000L) List(all.length()) { all.getString(it) } else null
+    } catch (_: IOException) { null } catch (_: JSONException) { null }
 
     private fun getGuide(box: Box): String {
         val at = place
@@ -190,8 +214,11 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
         MainActivity.guide(small)
     }
 
-    /** Into [file], and [take] with the length its sender announced. Why not, or "". */
-    private fun download(url: String, file: File, mine: Int, take: (Long) -> String): String {
+    /** By what the sender of the last file tells it from an older one; empty when it does not say. */
+    private var mark = ""
+    /** Into [file], and [take] with the length its sender announced. Why not, or "". Without a file it only asks for the [mark]. */
+    private fun download(url: String, file: File?, mine: Int, take: (Long) -> String): String {
+        mark = ""
         try {
             var at = URL(url)
             repeat(6) {
@@ -199,9 +226,12 @@ class Lists(private val context: Context, private val trust: (print: String) -> 
                 try {
                     if (stops.get() != mine) return "stopped" // asked after `web` is set: a stop from here on finds the connection
                     c.instanceFollowRedirects = false; c.connectTimeout = 15_000; c.readTimeout = 30_000; c.useCaches = false
+                    if (file == null) c.requestMethod = "HEAD"
                     c.setRequestProperty("Accept-Encoding", "identity") // packed, the length would say nothing about the file
                     when (c.responseCode) {
                         200 -> {
+                            mark = c.getHeaderField("ETag") ?: c.getHeaderField("Last-Modified") ?: ""
+                            if (file == null) return ""
                             val size = c.contentLengthLong
                             if (size > MOST) return "too_big"
                             var n = 0L

@@ -204,6 +204,8 @@ static NSString *put(Pipe *p, NSString *name) {
 @property NSString *path;
 @property (copy) NSString *(^take)(int64_t announced);
 @property (readonly) dispatch_semaphore_t done;
+/// By what its sender tells this file from an older one; empty when it does not say.
+@property (copy) NSString *mark;
 @end
 @implementation Fetcher
 - (instancetype)init { if ((self = [super init])) { _done = dispatch_semaphore_create(0); _why = @"io"; } return self; }
@@ -215,6 +217,9 @@ static NSString *put(Pipe *p, NSString *name) {
     (void)s;
     const NSInteger code = [t.response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)t.response).statusCode : 0;
     if (code != 200) { self.why = code == 401 || code == 403 || code == 429 ? @"refused" : code == 404 || code == 410 ? @"not_found" : @"unavailable"; return; }
+    NSHTTPURLResponse *said = (NSHTTPURLResponse *)t.response;
+    self.mark = [said valueForHTTPHeaderField:@"ETag"] ?: [said valueForHTTPHeaderField:@"Last-Modified"] ?: @"";
+    if (!self.path) { self.why = @""; return; }
     [NSFileManager.defaultManager removeItemAtPath:self.path error:nil];
     if (![NSFileManager.defaultManager moveItemAtPath:at.path toPath:self.path error:nil]) return;
     self.why = self.take(t.response.expectedContentLength);
@@ -234,9 +239,12 @@ static NSString *put(Pipe *p, NSString *name) {
 
 static NSURLSession *fetching;
 static BOOL stopped;
+/// The mark of the last file. Only the mover's thread reads and writes it.
+static NSString *last_mark;
 
-/// far: on a network that costs something too. Waits.
+/// far: on a network that costs something too. Waits. Without a path it only asks for the mark.
 static NSString *download(NSString *address, NSString *path, BOOL far, NSString *(^take)(int64_t announced)) {
+    last_mark = @"";
     NSURL *url = [NSURL URLWithString:address ?: @""];
     if (!url) return @"io";
     NSURLSessionConfiguration *how = NSURLSessionConfiguration.ephemeralSessionConfiguration;
@@ -253,32 +261,70 @@ static NSString *download(NSString *address, NSString *path, BOOL far, NSString 
         if (stopped) { [s invalidateAndCancel]; return @"stopped"; }
         fetching = s;
     }
-    [[s downloadTaskWithURL:url] resume];
+    NSMutableURLRequest *ask = [NSMutableURLRequest requestWithURL:url];
+    if (!path) ask.HTTPMethod = @"HEAD";
+    [[s downloadTaskWithRequest:ask] resume];
     dispatch_semaphore_wait(f.done, DISPATCH_TIME_FOREVER);
     [s finishTasksAndInvalidate];
     @synchronized (Fetcher.class) { fetching = nil; }
+    last_mark = f.mark ?: @"";
     return f.why;
 }
 static NSString *fetch(uint32_t place) {
     NSString *path = arriving();
     return download(address_get(@"list", place), path, NO, ^(int64_t announced) { return shell_arrived(path, announced, NO, place); });
 }
+// What the senders of the kept addresses said to tell their files from others, behind a mark of the addresses and the time.
+// The addresses are not to be told from it.
+static NSString *mark_file(void) { return [keeper_support() stringByAppendingPathComponent:@"guide-marks.plist"]; }
+static NSString *mark_of(NSArray<NSString *> *all) {
+    uint32_t h = 5381;
+    const char *c = [all componentsJoinedByString:@"\n"].UTF8String;
+    for (; c && *c; c++) h = h * 33 + (uint8_t)*c;
+    return [NSString stringWithFormat:@"%u", h];
+}
+static void keep_marks(NSArray<NSString *> *all, NSArray<NSString *> *marks) {
+    [@{ @"of": mark_of(all), @"at": NSDate.date, @"marks": marks } writeToURL:[NSURL fileURLWithPath:mark_file()] error:nil];
+}
+/// nil when the files have to be fetched anyway: others, a day old, or gone.
+static NSArray<NSString *> *kept_marks(NSArray<NSString *> *all) {
+    NSDictionary *m = [NSDictionary dictionaryWithContentsOfURL:[NSURL fileURLWithPath:mark_file()] error:nil];
+    NSDate *at = m[@"at"];
+    const NSTimeInterval age = at ? -at.timeIntervalSinceNow : -1;
+    return age >= 0 && age < 86400 && [m[@"of"] isEqual:mark_of(all)] && [NSFileManager.defaultManager fileExistsAtPath:guide_of_all()] ? m[@"marks"] : nil;
+}
+/// "look" first: only when there is something new. "early": nobody can say, and the last files are less than a day old.
 /// own: the addresses that the list names; empty: the kept ones. "past N" before them: that many seconds of what is over are kept too.
 static NSString *fetch_guide(NSString *own) {
     const uint32_t place = keeper_place();
     uint64_t past = 0;
+    const BOOL look = [own hasPrefix:@"look\n"];
+    if (look) own = [own substringFromIndex:5];
     if ([own hasPrefix:@"past "]) {
         NSRange end = [own rangeOfString:@"\n"];
         past = (uint64_t)MAX(0, [own substringFromIndex:5].longLongValue);
         own = end.length ? [own substringFromIndex:NSMaxRange(end)] : @"";
     }
     NSArray<NSString *> *all = [[own isEqual:@"own"] ? address_get(@"guide", place) ?: @"" : own.length ? own : address_get(@"guide", 1) ?: @"" componentsSeparatedByString:@"\n"];
-    NSMutableArray<NSString *> *files = [NSMutableArray array];
+    NSArray<NSString *> *old = look ? kept_marks(all) : nil;
+    if (old && (old.count != all.count || [old containsObject:@""])) return @"early";
+    if (old) {
+        NSUInteger same = 0;
+        while (same < all.count) {
+            NSString *w = download(all[same], nil, YES, nil);
+            if ([w isEqual:@"stopped"]) return w;
+            if (w.length || ![last_mark isEqual:old[same]]) break;
+            same++;
+        }
+        if (same == all.count) return @"";
+    }
+    NSMutableArray<NSString *> *files = [NSMutableArray array], *marks = [NSMutableArray array];
     NSString *missing = @"", *why = @"";
     for (NSUInteger i = 0; i < all.count && i < 4; i++) @autoreleasepool {
         NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"arriving-%lu.xml", (unsigned long)i]];
         NSString *w = download(all[i], path, YES, ^(int64_t announced) { (void)announced; return @""; });
         if ([w isEqual:@"stopped"]) { why = w; break; }
+        [marks addObject:last_mark];
         if (!w.length) [files addObject:path];
         else if (!missing.length) missing = [w isEqual:@"no_wifi"] ? @"no_network" : w;
     }
@@ -287,7 +333,7 @@ static NSString *fetch_guide(NSString *own) {
         const char *f[4];
         for (NSUInteger i = 0; i < files.count; i++) f[i] = files[i].fileSystemRepresentation;
         why = why_no_guide(guide_make(f, files.count, (uint64_t)NSDate.date.timeIntervalSince1970, past, (own.length ? guide_file(place) : guide_of_all()).fileSystemRepresentation));
-        if (!why.length && !own.length) [NSFileManager.defaultManager removeItemAtPath:guide_file(place) error:nil];
+        if (!why.length && !own.length) { [NSFileManager.defaultManager removeItemAtPath:guide_file(place) error:nil]; keep_marks(all, missing.length ? @[] : marks); }
         if (!why.length) { tell_guide(); why = missing.length ? [@"\n" stringByAppendingString:missing] : @""; }
     }
     for (NSString *f in files) [NSFileManager.defaultManager removeItemAtPath:f error:nil];

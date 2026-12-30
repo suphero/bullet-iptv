@@ -15,15 +15,19 @@ final class Renewal {
     private var resting = false
     /// Fetches, then says why it did not work, or nil. Returns what stops it.
     private let fetch: (String, @escaping (String?) -> Void) -> () -> Void
+    /// Like `fetch`, but only when it changed; "early" when nobody can say. Every six hours, and not for `own`: that may lie with the provider.
+    private let peek: ((String, @escaping (String?) -> Void) -> () -> Void)?
+    /// What runs only looks whether there is something new.
+    private var light = false
     private var s = State(), url: String, stop: (() -> Void)?, wanted = false
     var onChange: () -> Void = {}
     /// The address is another one, or gone.
     var onMove: () -> Void = {}
 
     init(_ kept: Kept, vault: Kept, name: String = "", now: @escaping () -> Int64, playing: @escaping () -> Bool, missing: @escaping () -> Bool,
-         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
+         good: @escaping (String) -> Bool = Renewal.good, own: @escaping () -> String = { "" }, wait: @escaping () -> Bool = { false }, look: ((String, @escaping (String?) -> Void) -> () -> Void)? = nil, fetch: @escaping (String, @escaping (String?) -> Void) -> () -> Void) {
         self.kept = kept; self.vault = vault; self.now = now; self.playing = playing; self.missing = missing; self.fetch = fetch
-        self.name = name; self.good = good; self.own = own; self.wait = wait
+        self.name = name; self.good = good; self.own = own; self.wait = wait; self.peek = look
         url = vault.read(name + "address")
         if let o = try? JSONDecoder().decode(State.self, from: Data(kept.read(name + "renewal").utf8)) { s = o }
     }
@@ -69,18 +73,21 @@ final class Renewal {
         // What was thrown away after it came is fetched at once, but no address is asked twice in a minute; after a failure the provider has an hour of peace, list or not.
         // Which of `own` was fetched last; the address cannot be told from it.
         let o = own(), of = o.isEmpty ? s.of : o.utf8.reduce(5381) { ($0 &* 33 &+ Int($1)) & 0xFFFF_FFFF }
-        guard wanted || of != s.of || s.soon != nil && since(s.tried) >= Self.minute || due && since(s.tried) >= (gone && !halted && s.why.isEmpty ? Self.minute : hour) else { return }
+        let whole = wanted || of != s.of || s.soon != nil && since(s.tried) >= Self.minute || due && since(s.tried) >= (gone && !halted && s.why.isEmpty ? Self.minute : hour)
+        light = !whole && peek != nil && o.isEmpty && s.every > 0 && s.why.isEmpty && since(s.last) >= 6 * hour && since(s.tried) >= hour
+        guard whole || light else { return }
         wanted = false; halted = false; s.soon = nil; s.tried = t; s.of = of; let asked = target
         stop = {}
-        let cancel = fetch(asked) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }
+        let cancel = (light ? peek! : fetch)(asked) { [weak self] why in guard let self else { return }; stop = nil; ended(why, asked) }
         if stop != nil { stop = cancel }
         save()
     }
     private func ended(_ why: String?, _ asked: String) {
-        if resting { resting = false; halted = true; if why == nil { s.last = now(); s.why = "" } }
+        if resting { resting = false; halted = !light; if why == nil { s.last = now(); s.why = "" } }
         else if asked != target { wanted = hasUrl } // another address was given meanwhile
         else if why == nil { s.last = now(); s.why = "" }
-        else if why == "stopped" { halted = true }
+        else if why == "early" {}
+        else if why == "stopped" { halted = !light }
         else { s.why = why! }
         save(); if wanted { beat() }
     }

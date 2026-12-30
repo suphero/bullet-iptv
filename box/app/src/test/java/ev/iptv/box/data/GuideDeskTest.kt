@@ -74,4 +74,24 @@ class GuideDeskTest {
         info().let { assertEquals("not_found", it.getString("why")); assertEquals(1, it.getInt("version")); assertEquals(9, it.getInt("size")); assertEquals(t, it.getLong("last")) }
     }
     @Test fun otherMessagesAreNotForIt() = assertNull(desk.answer(JSONObject("""{"t":"list_info"}""")))
+
+    private val looked = ArrayList<List<String>>()
+    private val looking by lazy { GuideDesk(file, kept, vault, { t }, { playing }, { waits }, { urls, f -> asked += urls; done = f; { stopped++ } }, look = { urls, f -> looked += urls; done = f; { stopped++ } }) { sent += it } }
+    @Test fun everySixHoursItIsLookedAtAndOnceADayFetched() {
+        looking.set(listOf("http://h/a")); end(null); val first = looking.last
+        t += 6 * hour - 1; looking.beat(); assertEquals(0, looked.size); t += 1; looking.beat(); assertEquals(1, looked.size); end(null); assertTrue(looking.last > first)
+        // Its sender cannot say whether it changed: the time stays, and a day after the last fetch it is fetched.
+        val then = looking.last; repeat(3) { t += 6 * hour; looking.beat(); end("early") }; assertEquals(4, looked.size); assertEquals(then, looking.last); assertEquals("", looking.why)
+        t += 6 * hour; looking.beat(); assertEquals(4, looked.size); assertEquals(2, asked.size)
+    }
+    @Test fun aLookThatAStreamStoppedIsNoReasonToFetch() {
+        looking.set(listOf("http://h/a")); end(null); t += 6 * hour; looking.beat(); playing = true; looking.beat(); end("stopped"); playing = false
+        looking.beat(); assertEquals(1, looked.size); t += hour; looking.beat(); assertEquals(2, looked.size); assertEquals(1, asked.size)
+    }
+    /** It may lie with the provider of the streams. */
+    @Test fun theGuideOfTheListIsNotLookedAt() { looking.fromList(listOf("http://l/x")); end(null); t += 23 * hour; looking.beat(); assertEquals(0, looked.size); assertEquals(1, asked.size) }
+    @Test fun notLookedAtWhileSomethingPlaysOrAfterAFailure() {
+        looking.set(listOf("http://h/a")); end(null); t += 6 * hour; playing = true; looking.beat(); assertEquals(0, looked.size); playing = false
+        looking.beat(); end("io"); t += 7 * hour; looking.beat(); assertEquals(1, looked.size)
+    }
 }

@@ -8,13 +8,14 @@ class GuideDesk(
     private val file: GuideFile, state: Store, vault: Store, clock: () -> Long, playing: () -> Boolean, wait: () -> Boolean,
     fetch: (urls: List<String>, done: (why: String?) -> Unit) -> (() -> Unit),
     /** Added to the version, see [Lists.Now]. */ private val more: () -> Int = { 0 },
-    /** The address of a guide that came with the list, as an account has one. */ private val given: Store? = null, private val cast: (JSONObject) -> Unit,
+    /** The address of a guide that came with the list, as an account has one. */ private val given: Store? = null,
+    /** Like [fetch], but only when something changed. */ look: ((urls: List<String>, done: (why: String?) -> Unit) -> (() -> Unit))? = null, private val cast: (JSONObject) -> Unit,
 ) {
     private var own = ""
     /** Which guide the list names is not known before it is read; until then nothing is fetched for one that just came into use. */
     private var unread = false
     private val renewal: Renewal by lazy {
-        Renewal(state, vault, clock, playing, { url, done -> fetch(url.split('\n'), done) }, good = { a -> a.split('\n').let { it.size <= MOST && it.all(Renewal::address) } }, own = { mine }, wait = { unread && !hasGiven || wait() }) { cast(info()) }
+        Renewal(state, vault, clock, playing, { url, done -> fetch(url.split('\n'), done) }, good = { a -> a.split('\n').let { it.size <= MOST && it.all(Renewal::address) } }, own = { mine }, wait = { unread && !hasGiven || wait() }, look = look?.let { l -> { url, done -> l(url.split('\n'), done) } }) { cast(info()) }
     }
     val busy get() = renewal.busy
     val hasUrl get() = renewal.hasUrl

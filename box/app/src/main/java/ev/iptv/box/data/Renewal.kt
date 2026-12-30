@@ -20,6 +20,8 @@ class Renewal(
     private val wait: () -> Boolean = { false },
     /** The address is another one, or gone. */
     private val moved: () -> Unit = {},
+    /** Like [fetch], but only when it changed; "early" when nobody can say. Every six hours, and not for [own]: that may lie with the provider. */
+    private val look: ((url: String, done: (why: String?) -> Unit) -> (() -> Unit))? = null,
     private val changed: () -> Unit,
 ) {
     var every = 24; private set
@@ -30,6 +32,7 @@ class Renewal(
     private var of = 0 // which of the addresses in [own] were fetched last, not to be told from it
     private var stop: (() -> Unit)? = null
     private var now = false // wanted at once, as soon as nothing plays
+    private var light = false // what runs only looks whether there is something new
     private var halted = false // stopped for a stream: due again after the usual hour, or channel after channel would fetch it anew
     private var soon = false // like [now], but the address is left alone for a minute after its last try; kept over a restart
     val busy get() = stop != null
@@ -82,15 +85,17 @@ class Renewal(
         if (!hasUrl || busy || wait()) return
         val a = own(); val new = a.isNotEmpty() && a.hashCode() != of
         val t = clock()
-        if (!now && !new && !(soon && since(tried, t) >= MINUTE) && (!halted && (every == 0 || since(last, t) < every * HOUR) || since(tried, t) < HOUR)) return
+        val whole = now || new || soon && since(tried, t) >= MINUTE || (halted || every != 0 && since(last, t) >= every * HOUR) && since(tried, t) >= HOUR
+        light = !whole && look != null && a.isEmpty() && every != 0 && why.isEmpty() && since(last, t) >= LOOK * HOUR && since(tried, t) >= HOUR
+        if (!whole && !light) return
         now = false; soon = false; halted = false; tried = t; if (a.isNotEmpty()) of = a.hashCode()
-        stop = fetch(a.ifEmpty { url }) { reason -> stop = null; end(reason) }
+        stop = (if (light) look!! else fetch)(a.ifEmpty { url }) { reason -> stop = null; end(reason) }
         save()
     }
 
     private fun end(reason: String?) {
         if (reason == null) { last = clock(); why = "" }
-        else if (reason == "stopped") halted = true
+        else if (reason == "early") {} else if (reason == "stopped") halted = !light
         else why = reason
         save()
         if (now) beat() // another address was given meanwhile
@@ -100,7 +105,7 @@ class Renewal(
     private fun since(then: Long, t: Long) = if (then == 0L || then > t) Long.MAX_VALUE else t - then
     private fun save() { kept.write(JSONObject().put("every", every).put("last", last).put("tried", tried).put("why", why).apply { if (of != 0) put("of", of); if (soon) put("soon", true) }.toString()); changed() }
     companion object {
-        private const val HOUR = 3_600_000L; private const val MINUTE = 60_000L; private val EVERY = setOf(0, 12, 24, 168)
+        private const val HOUR = 3_600_000L; private const val MINUTE = 60_000L; private const val LOOK = 6; private val EVERY = setOf(0, 12, 24, 168)
         /** Whether something can be fetched from it. */
         fun address(a: String) = a.length <= 2000 && try { URI(a.replace("|", "%7C").replace(" ", "%20")).let { (it.scheme == "http" || it.scheme == "https") && !it.host.isNullOrEmpty() } } catch (_: Exception) { false }
     }

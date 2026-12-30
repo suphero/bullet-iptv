@@ -40,7 +40,7 @@ test "guide_alone" {
     listed(mut s, "guide_address\nhttp://g/a")
     assert jobs(s) == [GUIDE_ADDRESS, GUIDE_FETCH] && bodies(s) == ["http://g/a", ""]
     listed(mut s, "done\n9\n")
-    at_ms(mut s, 86399000)
+    at_ms(mut s, 6 * 3600000 - 1000)
     assert jobs(s).len() == 2
     for p in [PlayPhase.Opening, .Playing, .Waiting, .Paused] {
         s.link.state.phase = p
@@ -466,4 +466,38 @@ test "guide_with_a_wrong_clock_is_put_right" {
 fn shift_said(s: State) -> str {
     for l in s.guide_lines() { if l.name == s.say("guide_shift") { return l.about.clone() } }
     ""
+}
+
+test "guide_is_looked_at_every_six_hours" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://g/a")
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 6 * 3600000 - 1000)
+    assert jobs(s).len() == 2
+    at_ms(mut s, 6 * 3600000)
+    assert jobs(s).len() == 3 && bodies(s)[2] == "look\n"
+    // Nothing new, or something new that came: both count from now on.
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 12 * 3600000)
+    assert jobs(s).len() == 4 && bodies(s)[3] == "look\n"
+    // A sender that does not say: the time stays, and a day after it all is fetched.
+    listed(mut s, "done\n9\nearly")
+    assert s.house.guide.why.is_empty() && s.house.guide.job == 0
+    at_ms(mut s, 12 * 3600000 + 3599000)
+    assert jobs(s).len() == 4
+    at_ms(mut s, 30 * 3600000)
+    assert bodies(s)[jobs(s).len() - 1] == ""
+}
+
+test "a_look_that_a_stream_stopped_is_no_reason_to_fetch_it_all" {
+    let s = lone("")
+    listed(mut s, "guide_address\nhttp://g/a")
+    listed(mut s, "done\n9\n")
+    at_ms(mut s, 6 * 3600000)
+    played(mut s, .Playing)
+    listed(mut s, "done\n9\nstopped")
+    played(mut s, .Idle)
+    let n = jobs(s).len()
+    at_ms(mut s, 7 * 3600000)
+    assert jobs(s).len() == n + 1 && bodies(s)[n] == "look\n"
 }

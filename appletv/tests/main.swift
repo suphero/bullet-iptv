@@ -247,6 +247,18 @@ func guiding(_ m: Memory = Memory(), _ v: Memory = Memory(), own: @escaping () -
 test("the guide is fetched once a day, not within an hour of a failure, and not while something plays") { let (r, n, c, b) = guiding()
     same(r.set("http://a\nhttp://b", every: 24), true); same(n.asked, ["http://a\nhttp://b"]); n.done!(nil); c.pass(24 * 3_600_000 - 1); r.beat(); same(n.asked.count, 1); c.pass(1); r.beat(); same(n.asked.count, 2)
     n.done!("io"); r.beat(); same(n.asked.count, 2); c.pass(3_600_000); b.playing = true; r.beat(); same(n.asked.count, 2); b.playing = false; r.beat(); same(n.asked.count, 3) }
+test("a guide that did not change is not fetched again") { let g = guideFile(), s = Shelf(); var t = onAt, tag = "1", looked = 0, why: String?
+    let f = GuideFetch(g, now: { t }, one: s.one, mark: { tag }, look: { looked += 1; $1(tag); return {} }, work: { $1($0()) })
+    func go(_ a: String, look: Bool) -> [String] { s.files = ["a": give(xmltv("a.tr", t)), "b": give(xmltv("b.tr", t))]; s.asked = []; why = "?"; _ = f.start(a, look: look) { why = $0 }; return s.asked }
+    same(go("a\nb", look: false), ["a", "b"]); same(looked, 0); t += 6 * 3600; same(go("a\nb", look: true), []); same(why, nil); same(looked, 2)
+    same(go("a", look: true), ["a"]); tag = "2"; same(go("a", look: true), ["a"]); same(why, nil); same(go("a", look: true), []); t += 86_400; same(go("a", look: true), ["a"]); same(go("a", look: false), ["a"])
+    tag = ""; same(go("a", look: false), ["a"]); same(go("a", look: true), []); same(why, "early"); g.clear(); same(go("a", look: true), ["a"]) }
+test("every six hours the guide is looked at, not that of the list, and a stopped look is no reason to fetch it") { let n = Net(), l = Net(), c = Clock(), b = Box(), h = 3_600_000; var own = ""
+    let r = Renewal(Memory(), vault: Memory(), name: "guide-", now: { c.now }, playing: { b.playing }, missing: { false }, good: GuideFile.good, own: { own }, look: l.fetch, fetch: n.fetch)
+    _ = r.set("http://a", every: 24); n.done!(nil); c.pass(6 * h - 1); r.beat(); same(l.asked.count, 0); c.pass(1); r.beat(); same(l.asked, ["http://a"]); l.done!(nil); same(r.last, c.now)
+    let then = r.last; c.pass(6 * h); r.beat(); l.done!("early"); same(r.last, then); same(r.why, ""); r.beat(); same(l.asked.count, 2)
+    c.pass(h); r.beat(); same(l.asked.count, 3); b.playing = true; l.done!("stopped"); b.playing = false; r.beat(); same(n.asked.count, 1); c.pass(h); r.beat(); same(l.asked.count, 4); same(n.asked.count, 1); l.done!(nil)
+    own = "http://l"; r.beat(); n.done!(nil); c.pass(23 * h); r.beat(); same(l.asked.count, 4); same(n.asked.count, 2) }
 test("addresses as they are typed") { same(GuideFile.addresses(" http://a  https://b\n"), "http://a\nhttps://b"); for bad in ["", " ", "a", "http://a b", (1...5).map { "http://\($0)" }.joined(separator: " ")] { same(GuideFile.addresses(bad), nil) } }
 test("the list's own guide goes before entered ones and is fetched when it is new") { var own = ""; let m = Memory(), v = Memory(); let (r, n, _, _) = guiding(m, v, own: { own }); _ = r.set("http://a", every: 24); n.done!(nil)
     own = "http://l/secret"; r.beat(); same(n.asked.last, own); n.done!(nil); r.beat(); same(n.asked.count, 2); let (r2, n2, _, _) = guiding(m, v, own: { own }); r2.beat(); same(n2.asked.count, 0)

@@ -94,7 +94,7 @@ The box can keep up to five lists. One is in use: `list_info`, `list_get`, `list
 
 ## Programme guide
 
-The box makes one small guide out of the XMLTV files at its addresses, once a day and never while something plays, and the phones get it from the box. Its form is that of `core/guide.blood`; times in it are Unix seconds. An address may hold the subscription; the box does not give it back in any reply.
+The box makes one small guide out of the XMLTV files at its addresses, once a day and never while something plays, and the phones get it from the box. Every six hours it asks the entered addresses, not one that the list names, whether a file changed (`HEAD`, then `ETag` or `Last-Modified`), and fetches them anew only then; `last` is when it last knew that it was up to date. Its form is that of `core/guide.blood`; times in it are Unix seconds. An address may hold the subscription; the box does not give it back in any reply.
 
 | Message | Fields | Reply |
 |---|---|---|

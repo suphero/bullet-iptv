@@ -93,8 +93,9 @@ class BoxService : Service() {
         // What ended in the last day is kept only for a list whose channels can be watched after the hour ("past"; known also before the list is read again). A core of its own makes the small guide: whatever a downloaded file does to it, the list on the TV goes on.
         val guideFile = GuideFile(File(filesDir, of(id, "guide"))) { files -> val c = BloodCore(); try { smallGuide(files, c, System.currentTimeMillis() / 1000, if (prefs.getBoolean(of(id, "past"), false)) Hours.DAY else 0) } finally { c.close() } }
         val fetch = GuideFetch(guideFile)
+        fun came(done: (String?) -> Unit): (String?) -> Unit = { why -> main.post { if (why == null && used()) showGuide(); done(why); lists.beat() } }
         val guide = GuideDesk(guideFile, kept(of(id, "guide.json")), Vault(this, "guide-address"), System::currentTimeMillis, ::playing, wait = { lists.busyBeside(id, true) },
-            fetch = { urls, done -> fetch.start(urls) { why -> main.post { if (why == null && used()) showGuide(); done(why); lists.beat() } } }, more = { lists.now.guideMore }, given = Vault(this, of(id, "list-guide"))) { if (used()) { server?.broadcast(it); MainActivity.shown?.settled() } }
+            fetch = { urls, done -> fetch.start(urls, false, came(done)) }, look = { urls, done -> fetch.start(urls, true, came(done)) }, more = { lists.now.guideMore }, given = Vault(this, of(id, "list-guide"))) { if (used()) { server?.broadcast(it); MainActivity.shown?.settled() } }
         val desk = ListDesk(list, renewal, more = { lists.now.more }) { server?.broadcast(it); tellLists(); MainActivity.shown?.let { a -> readList(); a.settled() } }
         return Lists.Parts(list, renewal, guideFile, guide, desk).also { p = it }
     }

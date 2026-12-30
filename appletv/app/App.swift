@@ -42,10 +42,10 @@ final class Home {
         let renewal = Renewal(kept, vault: Named(Vault(), id), now: clock, playing: playing, missing: { list.current == nil }, wait: { [unowned self] in lists.busyBeside(id, guide: false) }) { [unowned self] a, done in
             fetch.start(a) { [unowned self] why in done(why); lists.landed(id, why) } }
         let guides = GuideFetch(file, past: { UserDefaults.standard.bool(forKey: "past" + Lists.tail(id)) ? Hours.day : 0 })
+        func get(_ a: String, _ look: Bool, _ done: @escaping (String?) -> Void) -> () -> Void { guides.start(a, look: look) { [unowned self] why in if why == nil, used() { showGuide() }; done(why); lists.beat() } }
         let guide = Renewal(kept, vault: Vault(), name: "guide-", now: clock, playing: playing,
             missing: { [unowned self] in lists.all[id].map { file.current == nil && $0.guide.last > 0 && $0.guide.why.isEmpty } ?? false }, // tvOS throws files away
-            good: GuideFile.good, own: { own.mine }, wait: { [unowned self] in own.unread && own.given.isEmpty || lists.busyBeside(id, guide: true) }) { [unowned self] a, done in
-                guides.start(a) { [unowned self] why in if why == nil, used() { showGuide() }; done(why); lists.beat() } }
+            good: GuideFile.good, own: { own.mine }, wait: { [unowned self] in own.unread && own.given.isEmpty || lists.busyBeside(id, guide: true) }, look: { get($0, true, $1) }, fetch: { get($0, false, $1) })
         renewal.onChange = { [unowned self] in tell(false, settingsOnly: true); _ = after(0) { [unowned self] in lists.beat() } }
         renewal.onMove = { own.give("") }
         guide.onChange = { [unowned self] in tell(false, settingsOnly: true) }
