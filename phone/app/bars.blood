@@ -15,7 +15,8 @@ fn State.under(s: State) -> f32 {
     TABS_H + s.edges.bottom + if s.strip_shown() { STRIP_H + 8.0 } else { 0.0 }
 }
 
-/// Tells the shell what the bars show, when that changed.
+/// Tells the shell what the bars show, when that changed. `edge`: a finger from the left edge leads back. Not out of
+/// the player: that ends the stream, and one begun again at once is a new connection to the provider.
 fn State.bars_order(mut s: State) -> Option<str> {
     if !s.glass { return .None }
     let page = s.nav.page()
@@ -25,7 +26,7 @@ fn State.bars_order(mut s: State) -> Option<str> {
     let x = s.link.state
     let strip = if shown && s.strip_shown() { "{\"title\":${std.json.encode<str>(x.title)},\"sub\":${std.json.encode<str>(x.sub)},\"on\":${x.phase != .Paused && x.phase != .Ended}}" } else { "null" }
     let where_ = s.where_told()
-    let text = "{\"shown\":$shown,\"tab\":$tab,\"tabs\":${page != .Remote && s.status == .Ready},\"back\":${!s.nav.over.is_empty()},\"gear\":${s.nav.over.is_empty() && page != .Find},\"device\":${std.json.encode<str>(where_)},\"tv\":${s.far()},\"up\":${s.casting() || (s.on_box() && s.link.phase == .Up)},\"strip\":$strip}"
+    let text = "{\"shown\":$shown,\"tab\":$tab,\"tabs\":${page != .Remote && s.status == .Ready},\"back\":${!s.nav.over.is_empty()},\"edge\":${!s.nav.over.is_empty() && page != .Watch},\"gear\":${s.nav.over.is_empty() && page != .Find},\"device\":${std.json.encode<str>(where_)},\"tv\":${s.far()},\"up\":${s.casting() || (s.on_box() && s.link.phase == .Up)},\"strip\":$strip}"
     if text == s.told_bars { return .None }
     s.told_bars = text.clone()
     .Some(text)

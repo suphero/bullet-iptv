@@ -11,7 +11,7 @@
 }
 @end
 
-@interface Bars : NSObject <UITabBarDelegate>
+@interface Bars : NSObject <UITabBarDelegate, UIGestureRecognizerDelegate>
 @end
 
 @implementation Bars {
@@ -21,6 +21,7 @@
     UILabel *_title, *_sub;
     UIButton *_play, *_stop, *_gear, *_device, *_back;
     NSLayoutConstraint *_low;
+    BOOL _edge;
     void (^_touched)(uint8_t);
     void (^_tab)(uint8_t);
 }
@@ -62,6 +63,11 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     _all.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     _all.hidden = YES;
     [over addSubview:_all];
+
+    UIScreenEdgePanGestureRecognizer *edge = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edge:)];
+    edge.edges = UIRectEdgeLeft;
+    edge.delegate = self;
+    [over addGestureRecognizer:edge];
 
     _tabs = [UITabBar new];
     _tabs.delegate = self;
@@ -123,9 +129,16 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
 }
 
 - (void)strip { _touched(0); }
+/// On a tab itself nothing lies behind: there the finger goes on to the lists.
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)g { (void)g; return _edge; }
+- (void)edge:(UIScreenEdgePanGestureRecognizer *)g {
+    if (g.state != UIGestureRecognizerStateEnded) return;
+    if ([g translationInView:g.view].x > 60 || [g velocityInView:g.view].x > 500) _touched(4);
+}
 - (void)tabBar:(UITabBar *)bar didSelectItem:(UITabBarItem *)item { (void)bar; _tab((uint8_t)item.tag); }
 
 - (void)show:(NSDictionary *)o {
+    _edge = [o[@"edge"] boolValue];
     _all.hidden = ![o[@"shown"] boolValue];
     if (_all.hidden) return;
     NSUInteger n = [o[@"tab"] unsignedIntegerValue];

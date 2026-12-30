@@ -1,0 +1,124 @@
+namespace phoneapp
+
+const LIFTED: u32 = LIFT << 16
+
+fn finger(mut s: State, kind: u32, mods: u32, x: f32, y: f32) -> bool {
+    s.sense(ui.engine.HostEvent { kind, mods, a: std.f32.to_i32(x * 16.0), b: std.f32.to_i32(y * 16.0), t_ns: 1000000000 })
+}
+
+/// A finger that goes down at a place, moves in two reports and is lifted.
+fn swipe(mut s: State, x: f32, y: f32, dx: f32, dy: f32) {
+    let _ = finger(mut s, ui.engine.EV_DOWN, 0, x, y)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, dx * 0.5, dy * 0.5)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, dx * 0.5, dy * 0.5)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 0.0)
+}
+
+fn on_tab(page: Page) -> State {
+    let s = wide(390.0, 844.0)
+    apply(mut s, .Tab { page })
+    s
+}
+
+test "a_swipe_opens_the_tab_beside" {
+    let s = on_tab(.Live)
+    swipe(mut s, 200.0, 500.0, -120.0, 8.0)
+    assert s.nav.page() == .Films
+    swipe(mut s, 200.0, 500.0, 120.0, 8.0)
+    assert s.nav.page() == .Live
+    swipe(mut s, 200.0, 500.0, 120.0, 0.0)
+    assert s.nav.page() == .Home
+}
+
+test "the_first_and_the_last_tab_are_ends" {
+    let s = on_tab(.Find)
+    swipe(mut s, 200.0, 500.0, -120.0, 0.0)
+    assert s.nav.page() == .Find
+    let h = on_tab(.Home)
+    h.turn_tab(-1)
+    assert h.nav.page() == .Home
+}
+
+test "the_tab_opens_when_the_finger_is_lifted_and_only_then" {
+    let s = on_tab(.Live)
+    let _ = finger(mut s, ui.engine.EV_DOWN, 0, 200.0, 500.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, -150.0, 0.0)
+    assert s.nav.page() == .Live
+    // Taken back: the finger ends near where it began.
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, 130.0, 0.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 0.0)
+    assert s.nav.page() == .Live
+}
+
+test "short_and_slanting_ways_open_nothing" {
+    let s = on_tab(.Live)
+    swipe(mut s, 200.0, 500.0, -40.0, 0.0)
+    assert s.nav.page() == .Live
+    swipe(mut s, 200.0, 500.0, -100.0, -90.0)
+    assert s.nav.page() == .Live
+}
+
+test "scrolling_down_opens_no_tab" {
+    let s = on_tab(.Films)
+    let _ = finger(mut s, ui.engine.EV_DOWN, 0, 200.0, 500.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, 0.0, -12.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, -200.0, -100.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 0.0)
+    assert s.nav.page() == .Films && s.y_of(GRID) == 100.0
+}
+
+test "a_row_under_the_finger_moves_and_the_tab_stays" {
+    let s = ready()
+    swipe(mut s, 200.0, s.row_top(0) + 60.0, -200.0, 0.0)
+    assert s.nav.page() == .Home && s.rows[0].strip.x == 100.0
+}
+
+test "only_the_tabs_themselves_turn" {
+    let s = on_tab(.Films)
+    s.nav.open(.Settings)
+    swipe(mut s, 200.0, 500.0, -120.0, 0.0)
+    assert s.nav.page() == .Settings
+    s.nav.go(.Films)
+    s.nav.open(.Watch)
+    swipe(mut s, 200.0, 500.0, -120.0, 0.0)
+    assert s.nav.page() == .Watch
+    let mac = on_tab(.Films)
+    mac.mac = true
+    swipe(mut mac, 200.0, 500.0, -120.0, 0.0)
+    assert mac.nav.page() == .Films
+}
+
+test "what_coasts_after_a_swipe_neither_scrolls_nor_eats_a_touch" {
+    let s = on_tab(.Live)
+    swipe(mut s, 200.0, 500.0, -120.0, 0.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, COASTING << 19, -30.0, -30.0)
+    assert s.nav.page() == .Films && s.y_of(GRID) == 0.0
+    assert !finger(mut s, ui.engine.EV_DOWN, 0, 200.0, 500.0)
+}
+
+// A mouse wheel and a screen reader scroll without a finger.
+test "a_wheel_after_a_swipe_still_scrolls" {
+    let s = on_tab(.Live)
+    swipe(mut s, 200.0, 500.0, -120.0, 0.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, 0.0, -50.0)
+    assert s.y_of(GRID) == 50.0
+}
+
+test "a_touch_that_the_system_took_away_opens_nothing" {
+    let s = on_tab(.Live)
+    let _ = finger(mut s, ui.engine.EV_DOWN, 0, 200.0, 500.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, 0, -150.0, 0.0)
+    let _ = finger(mut s, ui.engine.EV_BLUR, 0, 0.0, 0.0)
+    let _ = finger(mut s, ui.engine.EV_SCROLL, LIFTED, 0.0, 0.0)
+    assert s.nav.page() == .Live
+}
+
+test "the_edge_leads_back_from_a_page_but_not_out_of_the_player" {
+    let s = floating(390.0, 790.0)
+    assert (s.bars_order() ?? "").contains("\"edge\":false")
+    s.nav.open(.Settings)
+    assert (s.bars_order() ?? "").contains("\"edge\":true")
+    s.nav.go(.Live)
+    s.nav.open(.Watch)
+    assert (s.bars_order() ?? "").contains("\"edge\":false")
+}

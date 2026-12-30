@@ -418,16 +418,45 @@ pub fn State.sense(mut s: State, ev: ui.engine.HostEvent) -> bool {
         s.pan.up()
         s.lifted_ns = std.perf.now_ns()
     }
+    // Also sent when a drag begins, before the finger has chosen its way.
+    else if ev.kind == ui.engine.EV_BLUR { let _ = s.pan.lift() }
     else if ev.kind == ui.engine.EV_SCROLL {
+        if (ev.mods >> 19) & 7 != 0 && s.pan.spent() { return false }
         if ev.mods == WHEEL_BEGINS { let _ = s.touch(s.mouse_x, s.mouse_y, ev.t_ns) }
         if (ev.mods >> 19) & 7 == COASTING { s.coasted(ev.t_ns) }
         s.moved(a, b)
+        let phase = (ev.mods >> 16) & 7
+        if phase == LIFT || phase == TAKEN {
+            let way = s.pan.lift()
+            if phase == LIFT && way != 0 { s.turn_tab(way) }
+        }
     }
     false
 }
 
+/// Fingers open the tab beside only on the tabs themselves; what lies over them has its own way back.
+fn State.turns(s: State) -> bool { !s.mac && s.status == .Ready && s.nav.over.is_empty() && s.editing.is_none() }
+
+fn State.turn_tab(mut s: State, way: i64) {
+    // On a wide screen the search is a button, not a tab.
+    let count: i64 = if s.frame().tabs_below { 5 } else { 4 }
+    for i in 0..count {
+        if s.nav.tab != TABS[i.to_u64()] { continue }
+        let to = i + way
+        if to < 0 || to >= count { return }
+        apply(mut s, .Tab { page: TABS[to.to_u64()] })
+        // A wheel or a screen reader scrolls the new page without touching it first.
+        let (under, _) = s.zone(s.view_w * 0.5, s.view_h * 0.5)
+        s.under = under
+        return
+    }
+}
+
 /// The momentum phase both hosts send while something moves by itself.
 const COASTING: u32 = 3
+/// The phases of a finger both hosts send: it was lifted, or the system took it away.
+const LIFT: u32 = 5
+const TAKEN: u32 = 6
 /// The Mac: the first movement of a turn of the wheel, or of two fingers on the trackpad.
 const WHEEL_BEGINS: u32 = 1 << 19
 /// A little longer than three frames.
@@ -447,6 +476,7 @@ pub fn State.touch(mut s: State, x: f32, y: f32, now: u64) -> bool {
 /// The finger is down on this row. Rows may come and go before it is up, so the row is known by what it is.
 fn State.take_row(mut s: State, row: Option<u32>) {
     s.pan.down(row)
+    s.pan.turns = s.turns()
     s.held_row = .None
     if row is .Some(i) { if i.to_u64() < s.rows.len() {
         let r = s.rows[i.to_u64()].clone()

@@ -6,25 +6,32 @@ namespace phoneapp
 pub enum Move { None, Page { dy: f32 }, Row { row: u32, dx: f32 } }
 
 @derive(Copy, Eq)
-priv enum Axis { Open, Page, Row }
+/// `Side`: no row lies there, so the finger may be on its way to the tab beside. `Done`: that finger is up.
+priv enum Axis { Open, Page, Row, Side, Done }
 
 /// How far a finger goes before the axis is chosen for good. Both hosts wait for about as much themselves
 /// before they report a movement, and the iPhone then reports all of it, so this is usually the first report.
 const CHOOSE: f32 = 6.0
+/// How far sideways a finger goes to open the tab beside.
+const TURN: f32 = 60.0
+/// Sideways has to be this much more than down, or it is an untidy scroll.
+const FLAT: f32 = 1.5
 
 /// One finger: its first points choose the page or the row under it, and coasting keeps that choice.
 @derive(Copy)
 pub struct Pan {
     row: Option<u32>
     axis: Axis
+    /// Whether the way sideways leads to another tab where no row is.
+    turns: bool
     dx: f32
     dy: f32
 }
 
-pub fn Pan.new() -> Pan { Pan { row: .None, axis: .Page, dx: 0.0, dy: 0.0 } }
+pub fn Pan.new() -> Pan { Pan { row: .None, axis: .Page, turns: false, dx: 0.0, dy: 0.0 } }
 
 pub fn Pan.down(mut p: Pan, row: Option<u32>) {
-    p = Pan { row, axis: .Open, dx: 0.0, dy: 0.0 }
+    p = Pan { row, axis: .Open, turns: false, dx: 0.0, dy: 0.0 }
 }
 
 /// The finger is up. Coasting goes on the way it went.
@@ -36,11 +43,27 @@ pub fn Pan.drag(mut p: Pan, dx: f32, dy: f32) -> Move {
         p.dy += dy
         let wide = std.f32.abs(p.dx)
         let tall = std.f32.abs(p.dy)
-        if wide >= CHOOSE || tall >= CHOOSE { p.axis = if wide > tall && p.row.is_some() { .Row } else { .Page } }
+        if wide >= CHOOSE || tall >= CHOOSE { p.axis = if wide > tall && p.row.is_some() { .Row } else if p.turns && wide > tall * FLAT { .Side } else { .Page } }
+        return .None
+    }
+    if p.axis == .Side {
+        p.dx += dx
+        p.dy += dy
         return .None
     }
     if p.axis == .Row && p.row is .Some(row) { .Row { row, dx } } else { .Page { dy } }
 }
+
+/// The finger is up, or the system took it away. Which way the tabs turn: 1 to the next, -1 to the one before, 0 not at all.
+fn Pan.lift(mut p: Pan) -> i64 {
+    if p.axis != .Side { return 0 }
+    p.axis = .Done
+    if std.f32.abs(p.dx) < TURN || std.f32.abs(p.dx) < std.f32.abs(p.dy) * FLAT { return 0 }
+    if p.dx < 0.0 { 1 } else { -1 }
+}
+
+/// What coasts after a way sideways belongs to no page.
+fn Pan.spent(p: Pan) -> bool { p.axis == .Done }
 
 /// A row of equal items, scrolled by `x` points.
 @derive(Copy)

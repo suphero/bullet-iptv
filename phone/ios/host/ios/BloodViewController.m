@@ -8,6 +8,8 @@
 enum { Tick = 1, Resize, Move, Down, Up, Scroll, Key };
 // ui.ios.EV_SELECT: UTF-16 selection ends in a and b.
 enum { Select = 256 };
+// ui_host_abi.h: the phase of a drag in mods; 5 is its end.
+enum { DragEnded = 5u << 16 };
 // Bit 3 (8) is reserved for host key-handled replies.
 enum { WantsFrame = 1, WantsKeyboard = 2, Snapshot = 4, Dragging = 16 };
 
@@ -580,6 +582,7 @@ static CGPoint releaseVelocity(double now) {
     if (!wasDragging) [self point:Up at:paged([touch locationInView:self])];
     else {
         [self syncKeyboard:NO];
+        [self send:Scroll mods:DragEnded a:0 b:0 text:nil];
         if (!pulled) [self startFling:paged(releaseVelocity(touch.timestamp))];
     }
 }
