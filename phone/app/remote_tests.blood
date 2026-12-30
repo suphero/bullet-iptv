@@ -219,3 +219,12 @@ test "a_long_title_fits_into_two_lines" {
     let (short_one, large) = title_of("Gece Treni")
     assert short_one == "Gece Treni" && large == 26.0
 }
+
+test "a_notice_stands_above_what_the_tv_plays" {
+    let s = watching(FILM)
+    s.nav.go(.Live)
+    for w in [400.0f32, 1000.0] {
+        s.view_w = w
+        assert s.strip_shown() && s.toast_low() >= s.strip_h() + 10.0
+    }
+}

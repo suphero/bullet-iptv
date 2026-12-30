@@ -24,7 +24,7 @@ pub fn screen(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
         return
     }
     if s.toast_now() is .Some(t) {
-        if page != .Remote && !s.strip_shown() {
+        if page != .Remote {
             v.stack("told", ui.Box { h: .Fill }) { mut v =>
                 pages(s, mut v, f, page, field)
                 toast_over(s, mut v, t)
@@ -35,9 +35,15 @@ pub fn screen(s: State, mut v: ui.View<Msg>, field: (mut ui.View<Msg>) -> ()) {
     pages(s, mut v, f, page, field)
 }
 
-/// A word that goes by itself, above the tabs.
+/// How far from the bottom a word stands that goes by itself: above the tabs and what the TV plays.
+fn State.toast_low(s: State) -> f32 {
+    let film = if s.nav.page() == .Watch { 0.0 } else { s.strip_h() }
+    s.edges.bottom + film + if s.frame().tabs_below { TABS_H + 10.0 } else { 16.0 }
+}
+
+/// A word that goes by itself.
 priv fn toast_over(s: State, mut v: ui.View<Msg>, text: str) {
-    let low = s.edges.bottom + if s.frame().tabs_below { TABS_H + 10.0 } else { 16.0 }
+    let low = s.toast_low()
     v.col("over", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: low } }) { mut v =>
         let back = v.style(ui.Style { bg: .Some(ink()), radius: 12.0 })
         let say = v.style(words(15.0, SEMIBOLD, ground()))

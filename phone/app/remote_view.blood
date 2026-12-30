@@ -219,10 +219,8 @@ fn tv_strip(s: State, mut v: ui.View<Msg>) {
                 v.col("words", ui.Box { w: .Fill, h: .Fixed(44.0), gap: 1.0, justify: .Center, style: clip }) { mut v =>
                     let bold = v.style(words(15.0, SEMIBOLD, ink()))
                     let quiet = v.style(words(13.0, REGULAR, muted()))
-                    let warn = v.style(words(13.0, SEMIBOLD, amber()))
                     v.text("title", x.title.clone(), bold)
-                    if s.toast_now() is .Some(t) { v.text("toast", t, warn) }
-                    else { v.text("sub", if x.phase == .Playing { x.sub.clone() } else if x.phase == .Failed { s.say("did_not_open") } else { s.phase_text() }, quiet) }
+                    v.text("sub", if x.phase == .Playing { x.sub.clone() } else if x.phase == .Failed { s.say("did_not_open") } else { s.phase_text() }, quiet)
                 }
             }
             if !wide {
