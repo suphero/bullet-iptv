@@ -19,7 +19,7 @@
     UITabBar *_tabs;
     UIVisualEffectView *_strip;
     UILabel *_title, *_sub;
-    UIButton *_play, *_gear, *_device, *_back;
+    UIButton *_play, *_stop, *_gear, *_device, *_back;
     NSLayoutConstraint *_low;
     void (^_touched)(uint8_t);
     void (^_tab)(uint8_t);
@@ -36,6 +36,7 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     _gear.accessibilityLabel = words(@"settings");
     _device.accessibilityLabel = words(@"where_are_you_watching");
     _back.accessibilityLabel = words(@"back");
+    _stop.accessibilityLabel = words(@"stop_on_the_tv");
 }
 
 - (UIButton *)button:(NSString *)symbol say:(NSString *)say what:(uint8_t)what {
@@ -89,8 +90,11 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
     lines.axis = UILayoutConstraintAxisVertical; lines.spacing = 1;
     __weak Bars *me = self;
     _play = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; Bars *s = me; if (s) s->_touched(1); }]];
-    _play.tintColor = UIColor.whiteColor;
-    for (UIView *v in @[ tv, lines, _play ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [_strip.contentView addSubview:v]; }
+    _stop = [UIButton buttonWithType:UIButtonTypeSystem primaryAction:[UIAction actionWithHandler:^(UIAction *a) { (void)a; Bars *s = me; if (s) s->_touched(5); }]];
+    [_stop setImage:[UIImage systemImageNamed:@"stop.fill" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:17]] forState:UIControlStateNormal];
+    _stop.accessibilityLabel = words(@"stop_on_the_tv");
+    _play.tintColor = _stop.tintColor = UIColor.whiteColor;
+    for (UIView *v in @[ tv, lines, _play, _stop ]) { v.translatesAutoresizingMaskIntoConstraints = NO; [_strip.contentView addSubview:v]; }
 
     _gear = [self button:@"gearshape.fill" say:words(@"settings") what:3];
     _device = [self button:@"iphone" say:words(@"where_are_you_watching") what:2];
@@ -107,7 +111,9 @@ static UIColor *dark(void) { return [UIColor colorWithRed:0.059 green:0.118 blue
         [tv.leadingAnchor constraintEqualToAnchor:in.leadingAnchor constant:20], [tv.centerYAnchor constraintEqualToAnchor:in.centerYAnchor], [tv.widthAnchor constraintEqualToConstant:24],
         [lines.leadingAnchor constraintEqualToAnchor:tv.trailingAnchor constant:12], [lines.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
         [lines.trailingAnchor constraintLessThanOrEqualToAnchor:_play.leadingAnchor constant:-8],
-        [_play.trailingAnchor constraintEqualToAnchor:in.trailingAnchor constant:-10], [_play.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
+        [_stop.trailingAnchor constraintEqualToAnchor:in.trailingAnchor constant:-10], [_stop.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
+        [_stop.widthAnchor constraintEqualToConstant:48], [_stop.heightAnchor constraintEqualToConstant:48],
+        [_play.trailingAnchor constraintEqualToAnchor:_stop.leadingAnchor constant:-8], [_play.centerYAnchor constraintEqualToAnchor:in.centerYAnchor],
         [_play.widthAnchor constraintEqualToConstant:48], [_play.heightAnchor constraintEqualToConstant:48],
         [_device.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8], [_device.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
         [_gear.topAnchor constraintEqualToAnchor:_device.topAnchor], [_gear.trailingAnchor constraintEqualToAnchor:_device.leadingAnchor constant:-8], [_gear.widthAnchor constraintEqualToConstant:44],

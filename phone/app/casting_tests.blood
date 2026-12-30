@@ -76,6 +76,17 @@ test "the_next_film_waits_until_the_first_is_closed" {
     assert some_line(sent_out(mut s), "http://p/1")
 }
 
+test "a_film_stopped_on_the_cast_goes_on_where_it_was" {
+    let s = film_on_cast(0)
+    from_cast(mut s, "{\"type\":\"MEDIA_STATUS\",\"status\":[{\"mediaSessionId\":7,\"playerState\":\"PLAYING\",\"currentTime\":300,\"media\":{\"contentId\":\"http://h/1/0.mkv\"}}]}")
+    apply(mut s, .Back)
+    assert s.strip_shown()
+    s.bar_touched(5)
+    assert some_line(sent_out(mut s), "\"STOP\"")
+    s.linked(text_event(LINK_SERVE, s.own.turn, "dropped"))
+    assert !s.strip_shown() && s.left_at(0) >= 290000
+}
+
 test "going_on_here_closes_there_first" {
     let s = film_on_cast(0)
     apply(mut s, .LeaveBox)

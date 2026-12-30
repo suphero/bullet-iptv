@@ -136,6 +136,25 @@ test "the_strip_takes_its_room" {
     assert !s.strip_shown() && s.room(HOME) == with + STRIP_H
 }
 
+test "the_square_on_the_glass_strip_stops_the_tv" {
+    let s = watching(FILM)
+    let _ = sent(mut s)
+    s.bar_touched(5)
+    let all = sent(mut s)
+    assert all.len() == 1 && all[0].contains("\"t\":\"stop\"")
+}
+
+test "a_wide_strip_leaves_out_what_does_not_fit" {
+    let small = strip_fits(700.0, false)
+    assert !small.place && small.tracks && !small.loud
+    let upright = strip_fits(830.0, false)
+    assert upright.place && !upright.tracks && !upright.loud && upright.title >= 220.0
+    let channel = strip_fits(830.0, true)
+    assert !channel.place && channel.tracks && channel.loud
+    let wide = strip_fits(1280.0, false)
+    assert wide.place && wide.tracks && wide.loud && wide.title == 300.0
+}
+
 test "times_are_written_like_a_clock" {
     assert clock(0) == "0:00" && clock(61000) == "1:01" && clock(3725000) == "1:02:05"
 }

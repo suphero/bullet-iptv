@@ -243,16 +243,32 @@ fn State.track_window(s: State, count: u64) -> ui.ListAt {
     ui.ListAt { first, end, anchor: first, top: first.to_f32() * TRACK_H - y, sticky: .None, count }
 }
 
+/// What a wide strip has room for beside its buttons, and how wide the title is. The rest is on the remote's own page.
+struct Fits { place: bool, tracks: bool, loud: bool, title: f32 }
+
+fn strip_fits(view_w: f32, live: bool) -> Fits {
+    // Without the buttons, the gaps and the shortest title.
+    let left = view_w - 520.0
+    let place = !live && left >= 256.0
+    if place { left -= 256.0 }
+    let tracks = left >= 120.0
+    if tracks { left -= 120.0 }
+    let loud = tracks && left >= 132.0
+    if loud { left -= 132.0 }
+    Fits { place, tracks, loud, title: std.num.clamp<f32>(220.0 + left, 220.0, 300.0) }
+}
+
 /// What the TV plays, below every page. A wide screen has the whole control in it.
 fn tv_strip(s: State, mut v: ui.View<Msg>) {
     let x = s.link.state
     let wide = columns(s.view_w) > 1
     let h = s.strip_h()
+    let fits = strip_fits(s.view_w, x.live)
     let back = v.style(ui.Style { bg: .Some(raised_more()), clip_children: true })
     let bottom = if wide { s.edges.bottom } else { 0.0 }
     v.stack("strip", ui.Box { h: .Fixed(h + bottom), style: back }) { mut v =>
         v.row("in", ui.Box { h: .Fixed(h), align: .Center, gap: 12.0, pad: ui.Insets.xy(if wide { 16.0 } else { 10.0 }, 0.0) }) { mut v =>
-            v.row("what", ui.Box { w: if wide { .Fixed(300.0) } else { .Fill }, h: .Fixed(h), align: .Center, gap: 12.0 }) { mut v =>
+            v.row("what", ui.Box { w: if wide { .Fixed(fits.title) } else { .Fill }, h: .Fixed(h), align: .Center, gap: 12.0 }) { mut v =>
                 v.on_click(.Remote)
                 let ph = h - 20.0
                 picture(s, mut v, s.on_tv ?? liste.NONE, if x.live { .Logo } else { .Wide }, ph * 1.6, ph, "")
@@ -266,20 +282,22 @@ fn tv_strip(s: State, mut v: ui.View<Msg>) {
             }
             if !wide {
                 round(s.tongue, mut v, "toggle", if x.phase == .Playing || x.phase == .Opening || x.phase == .Waiting { .Pause } else { .Play }, 26.0, 52.0, .Toggle)
+                round(s.tongue, mut v, "stop", .Stop, 26.0, 52.0, .Command { what: "stop" })
                 return
             }
             transport(s, mut v, 56.0, 28.0, 6.0)
-            let w = std.num.max<f32>(120.0, s.view_w - 1000.0)
+            round(s.tongue, mut v, "stop", .Stop, 26.0, 48.0, .Command { what: "stop" })
+            let w = std.num.max<f32>(120.0, s.view_w - 1060.0)
             let small = v.style(words(14.0, REGULAR, ink()))
-            if !x.live {
+            if fits.place {
                 v.text("now", clock(s.shown_pos()), small)
                 if s.guest() { v.col("position", ui.Box { w: .Fixed(w), h: .Fixed(4.0) }) { mut v => progress(mut v, w, s.part()) } } else { slider(s.tongue, mut v, "position", w, s.part(), .Position) }
                 v.text("end", if x.dur == 0 { "" } else { clock(x.dur) }, small)
             } else { v.rect("space", ui.Box {}) }
             v.rect("gap", ui.Box {})
-            if x.audio.len() > 1 { round(s.tongue, mut v, "audio", .Sound, 24.0, 48.0, .Tracks { audio: true }) }
-            if x.subs.len() > 0 { round(s.tongue, mut v, "subs", .Subs, 24.0, 48.0, .Tracks { audio: false }) }
-            slider(s.tongue, mut v, "level", 120.0, x.vol.to_f32() / 100.0, .Loudness)
+            if fits.tracks && x.audio.len() > 1 { round(s.tongue, mut v, "audio", .Sound, 24.0, 48.0, .Tracks { audio: true }) }
+            if fits.tracks && x.subs.len() > 0 { round(s.tongue, mut v, "subs", .Subs, 24.0, 48.0, .Tracks { audio: false }) }
+            if fits.loud { slider(s.tongue, mut v, "level", 120.0, x.vol.to_f32() / 100.0, .Loudness) }
         }
         if !wide && !x.live {
             v.col("foot", ui.Box { h: .Fixed(h), justify: .End }) { mut v => progress(mut v, s.view_w, s.part()) }

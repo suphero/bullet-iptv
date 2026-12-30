@@ -12,6 +12,7 @@ import android.media.MediaMetadata
 import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Bundle
 import android.os.Looper
 import android.os.Handler
 import android.os.IBinder
@@ -42,6 +43,7 @@ class RemoteService : Service() {
                 override fun onFastForward() = MainActivity.press("on")
                 override fun onRewind() = MainActivity.press("back")
                 override fun onStop() = MainActivity.press("stop")
+                override fun onCustomAction(what: String, more: Bundle?) = MainActivity.press(what)
                 override fun onSeekTo(pos: Long) = MainActivity.press("seek $pos")
             })
         }
@@ -66,7 +68,12 @@ class RemoteService : Service() {
         val can = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP or
             if (live) PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS
             else PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND
-        session.setPlaybackState(PlaybackState.Builder().setActions(can)
+        // From Android 13 the system draws the buttons from this state, not from the notification's own.
+        val state = PlaybackState.Builder().setActions(can)
+        if (!live) state.addCustomAction("back", Said.say("back_10_seconds"), android.R.drawable.ic_media_rew)
+            .addCustomAction("on", Said.say("forward_10_seconds"), android.R.drawable.ic_media_ff)
+        state.addCustomAction("stop", Said.say("stop_on_the_tv"), R.drawable.stop)
+        session.setPlaybackState(state
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, f[2].toLongOrNull() ?: 0, if (playing) 1f else 0f).build())
         session.isActive = true
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
@@ -75,6 +82,7 @@ class RemoteService : Service() {
             .addAction(button(if (live) "prev" else "back", if (live) android.R.drawable.ic_media_previous else android.R.drawable.ic_media_rew, if (live) Said.say("previous_channel") else Said.say("back_10_seconds")))
             .addAction(button("toggle", if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) Said.say("pause") else Said.say("resume")))
             .addAction(button(if (live) "next" else "on", if (live) android.R.drawable.ic_media_next else android.R.drawable.ic_media_ff, if (live) Said.say("next_channel") else Said.say("forward_10_seconds")))
+            .addAction(button("stop", R.drawable.stop, Said.say("stop_on_the_tv")))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build())
         return START_NOT_STICKY
     }

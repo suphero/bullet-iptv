@@ -43,6 +43,7 @@ fn State.bar_touched(mut s: State, what: u8) {
     else if what == 2 { apply(mut s, .Devices) }
     else if what == 3 { apply(mut s, .Settings) }
     else if what == 4 { apply(mut s, .Back) }
+    else if what == 5 { apply(mut s, .Command { what: "stop" }) }
 }
 
 /// The way back at the left of a bar. The glass brings its own; only its place is kept.
