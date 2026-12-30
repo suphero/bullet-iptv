@@ -130,6 +130,9 @@ test("the house survives a new start") { let m = Memory(); var h = House(m, now:
     let o = try JSONSerialization.jsonObject(with: Data(h.json.utf8)) as! [String: Any]
     same(o["arrived"] as! [String], ["x"]); same((o["hidden"] as! [[String: Any]])[0]["name"] as! String, "G"); same((o["places"] as! [[String: Any]]).count, 1)
 }
+test("the order of episodes is kept like a place, and never dropped for room") { let c = Clock(), m = Memory(); let h = House(m, now: { c.now }); h.order(true); h.order(false); h.order(true)
+    same(h.places.map(\.key), ["-order"]); same(h.places[0].pos, 1); same(h.places[0].at >= c.now + 2, true)
+    for i in 0..<6000 { h.save("a rather long name of a film to fill the room \(i)", 90_000, 1_000_000) }; same(h.places.count < 6000, true); same(House(m, now: { 9 }).places.contains { $0.key == "-order" && $0.pos == 1 }, true) }
 test("the recent channels are the last fifty, each once") { let h = House(Memory(), now: { 1 }); for i in 0..<60 { h.seen("\(i)") }; h.seen("30"); same(h.recent.count, 50); same(h.recent[0], "30"); same(h.recent[1], "59")
     h.unseen(nil); same(h.recent, []) }
 test("two thousand things fit on the list of the household, as on the other devices") { let h = House(Memory(), now: { 1 }); h.mine((0..<2100).map { "1:\($0):0:4:FilmA title of the usual length" }, true); same(h.fav.count, 2000); same(h.fav[0].hasPrefix("1:2099:"), true) }

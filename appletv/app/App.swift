@@ -85,6 +85,7 @@ final class Home {
     }
     func mine(_ rec: UInt32, _ on: Bool) { book.ask({ c in on ? [c.text(.listKey, rec)] : c.text(.keptKeys, rec).split(separator: "\n").map(String.init) }) { [self] in house.mine($0, on) } }
     func off(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.off($0) } }
+    func order(_ newest: Bool) { house.order(newest) }
     func unseen(_ rec: UInt32) { book.ask({ $0.text(.key, rec) }) { [self] in house.unseen($0) } }
     func resize(_ s: Int) { size = s; UserDefaults.standard.set(s, forKey: "size"); player.size(s) }
 

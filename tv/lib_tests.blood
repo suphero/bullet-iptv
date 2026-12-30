@@ -84,6 +84,16 @@ test "seasons_and_episodes" {
     assert(t.ask(SEASONS, 0, 0, "").is_empty())
 }
 
+test "the_newest_episode_first" {
+    let t = made(text_list())
+    assert(t.ask(NEWEST, 0, 0, "") == [0])
+    with(mut t, [], [place(t, 6, 990000, 7), Spot { key: liste.NEWEST, pos: 1, dur: 0, at: 8 }], [])
+    assert(t.ask(NEWEST, 0, 0, "") == [1])
+    assert(t.ask(SEASONS, 7, 0, "") == [2, 1] && t.ask(EPISODES, 7, 1, "") == [7, 6])
+    // What is played next goes on as ever.
+    assert(t.ask(NEXT_UP, 7, 0, "") == [7] && t.ask(CONTINUE, 0, 0, "") == [7] && t.ask(PLAYS, 6, 0, "") == [0, 6, 7, 8])
+}
+
 test "what_plays_along" {
     let t = made(text_list())
     assert(t.ask(PLAYS, 1, 0, "") == [1, 0, 1, 2])

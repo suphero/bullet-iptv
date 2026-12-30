@@ -112,6 +112,7 @@ class Browser(context: Context, private val s: BoxService, private val rest: () 
     private fun stream(c: Core, x: Card) = s.book.address(x.urlAt, x.urlLen)?.let { u -> u + c.text(Text.HEADERS, x.rec).let { if (it.isEmpty()) "" else "|$it" } }
     override fun mine(rec: Int, on: Boolean) = s.book.ask({ c -> if (on) listOf(c.text(Text.LIST_KEY, rec)) else c.text(Text.KEPT_KEYS, rec).split('\n').filter { it.isNotEmpty() } }) { s.remote.mine(it, on) }
     override fun off(rec: Int) = s.book.ask({ it.text(Text.KEY, rec) }) { s.remote.off(it) }
+    override fun order(newest: Boolean) = s.remote.order(newest)
     override fun settings(): List<Menu.Row> = setup.rows()
     override fun depth() = setup.depth
     override fun back() = setup.back()

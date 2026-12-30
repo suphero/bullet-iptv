@@ -3,7 +3,7 @@ namespace phoneapp
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 484] = [
+const WORD_KEYS: [str; 486] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -243,6 +243,7 @@ const WORD_KEYS: [str; 484] = [
     "my_list",
     "new_arrivals",
     "new_list_is_shorter",
+    "newest_first",
     "next",
     "next_at",
     "next_channel",
@@ -257,6 +258,7 @@ const WORD_KEYS: [str; 484] = [
     "nothing_is_playing_on_the_tv",
     "now",
     "off",
+    "oldest_first",
     "on_mi_box",
     "on_this_mac",
     "on_this_phone",
@@ -490,7 +492,7 @@ const WORD_KEYS: [str; 484] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 484] = [
+const WORDS: [[str; 2]; 486] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -730,6 +732,7 @@ const WORDS: [[str; 2]; 484] = [
     ["My list", "Listem"],
     ["New arrivals", "Yeni gelenler"],
     ["The new list has {0} entries, the current one {1}. The file may be incomplete. Switch anyway?", "Yeni listede {0} kayıt var, şimdikinde {1}. Dosya eksik olabilir. Yine de geçilsin mi?"],
+    ["Newest first", "Yeniden eskiye"],
     ["Next", "Sonraki"],
     ["Next {0}  {1}", "Sırada {0}  {1}"],
     ["Next channel", "Sonraki kanal"],
@@ -744,6 +747,7 @@ const WORDS: [[str; 2]; 484] = [
     ["Nothing is playing on the TV", "TV'de bir şey oynamıyor"],
     ["Now", "Şimdi"],
     ["Off", "Kapalı"],
+    ["Oldest first", "Eskiden yeniye"],
     ["On Mi Box", "Mi Box'ta"],
     ["On this Mac", "Bu Mac'te"],
     ["On this phone", "Bu telefonda"],

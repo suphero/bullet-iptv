@@ -75,6 +75,7 @@ pub enum Msg {
     Query { text: str }
     Clear
     Season { season: u32 }
+    Order
     Play { rec: u32 }
     ChooseList
     Privacy
@@ -435,7 +436,7 @@ pub fn State.moved(mut s: State, dx: f32, dy: f32) {
         .None => {}
         .Page { dy } => { s.scroll(dy) }
         .Row { row, dx } => {
-            if row == SEASONS { let _ = s.seasons.shift(dx, s.detail_w()) }
+            if row == SEASONS { let _ = s.seasons.shift(dx, s.seasons_w()) }
             else if row == ALIKE { let _ = s.alike.strip.shift(dx, s.detail_w()) }
             else if s.held_row is .Some(h) {
                 for i in 0..s.rows.len() {
@@ -667,6 +668,7 @@ fn State.act(mut s: State, msg: Msg) {
             s.season = season
             s.put(DETAIL, s.y_of(DETAIL))
         }
+        .Order => { s.turn_order() }
         .Play { rec } => { s.play(rec, .None) }
         .Remote => { if s.nav.page() != .Remote { s.nav.open(.Remote) } }
         .Tracks { audio } => {

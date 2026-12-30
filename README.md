@@ -10,7 +10,7 @@ The apps are in English and Turkish; more languages are [one file each](#languag
 
 ## What it does
 
-- Live, Movie and Series sections; episodes are grouped by series and season
+- Live, Movie and Series sections; episodes are grouped by series and season, the oldest or the newest first. That choice holds for the whole household and changes only what a page shows, not which episode comes next
 - Search that is not tripped up by Turkish letter differences and returns results on every letter
 - The TV app also works with the Mi Box's own remote alone: home, live, films, shows, search and settings. Hold OK on a film or channel to add it to your list; while something plays, up opens sound and subtitles, down the episodes, and on a live channel both change the channel
 - TV remote control from the phone: seeking, volume, subtitles, next episode, iPhone lock screen buttons

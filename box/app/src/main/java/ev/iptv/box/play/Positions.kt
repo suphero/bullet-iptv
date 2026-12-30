@@ -28,6 +28,8 @@ class Positions(private val shelf: Shelf, private val clock: () -> Long) {
     }
     /** Says that the entry is off the row of what was begun, the way the phones do: a place under "-" and its key, later than any other. */
     fun off(key: String) { newest = maxOf(newest + 1, clock()); put(Entry("-$key", 0, 0, maxOf(clock(), (all[key]?.at ?: 0) + 1), newest)) }
+    /** How every device of the household shows episodes, kept as a place like [off]: 1 for the newest first. */
+    fun order(newest: Boolean) { this.newest = maxOf(this.newest + 1, clock()); put(Entry(ORDER, if (newest) 1 else 0, 0, maxOf(clock(), (all[ORDER]?.at ?: 0) + 1), this.newest)) }
     private fun put(e: Entry) { all[e.key] = e; shelf.put(e) }
 
     /** Where to start: the beginning after a mere glance or when it was watched to the end. */
@@ -41,4 +43,6 @@ class Positions(private val shelf: Shelf, private val clock: () -> Long) {
         return all.takeWhile { it.rev <= end } to (all.last().rev > end)
     }
     fun since(rev: Long): List<Entry> = all.values.filter { it.rev > rev }.sortedBy { it.rev }
+
+    private companion object { const val ORDER = "-order" }
 }

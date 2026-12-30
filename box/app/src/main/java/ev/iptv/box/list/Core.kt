@@ -37,7 +37,9 @@ object Ask { const val GROUPS = 0; const val ITEMS = 1; const val CONTINUE = 2; 
     /** Entry a from second b to the second in the text: from, to, from, to …; [Text.DAY] has "title TAB about" by line. */
     const val BETWEEN = 18
     /** Entry a, a programme that began at second b; the text: its end, now, minutes east of UTC, the address. [Text.PAST_URL] is there when the answer is not empty. */
-    const val PAST = 19 }
+    const val PAST = 19
+    /** [1] when the newest episodes come first. */
+    const val NEWEST = 20 }
 object Text { const val TITLE = 0; const val KEY = 1; const val LIST_KEY = 2; const val GROUP = 3; const val EPISODE = 4; const val KEPT_KEYS = 5; const val PLAY_KEYS = 6; const val NEWS = 7; const val BILLING = 8
     const val ON = 9; const val NEXT = 10; const val GUIDE_URLS = 11; const val HEADERS = 12; const val ABOUT_IT = 13; const val DAY = 14; const val PAST_URL = 15 }
 

@@ -34,6 +34,8 @@ interface Hands {
     fun again(rec: Int, s: Slot)
     fun mine(rec: Int, on: Boolean)
     fun off(rec: Int)
+    /** Which episodes of a series come first on its page. */
+    fun order(newest: Boolean)
     /** The settings as they are now; asked again after every change. */
     fun settings(): List<Menu.Row>
     /** How many settings pages lie behind the shown one, and one step back; false on the first. */
@@ -417,7 +419,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
     private inner class Detail(private val rec: Int) : Page() {
         private var next = rec; private var going = false
         private var seasons = IntArray(0); private var season = 0; private var episodes = IntArray(0); private var first = 0
-        private var group = ""
+        private var group = ""; private var newest = false
         /** 0 the buttons, 1 the seasons, 2 the episodes. */
         private var zone = 0; private var button = 0; private var episode = 0
 
@@ -427,11 +429,11 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             book.ask({ k ->
                 val n = k.ask(Ask.NEXT_UP, rec).firstOrNull() ?: rec; val s = k.ask(Ask.SEASONS, rec); val g = Card.of(k, rec)?.let { k.text(Text.GROUP, it.group) } ?: ""
                 val of = Card.of(k, n)?.season ?: 0; val open = was ?: of
-                Found(n, s, maxOf(0, s.indexOf(open)), k.ask(Ask.EPISODES, rec, open), k.ask(Ask.CONTINUE).contains(n), g)
+                Found(n, s, maxOf(0, s.indexOf(open)), k.ask(Ask.EPISODES, rec, open), k.ask(Ask.CONTINUE).contains(n), g, k.ask(Ask.NEWEST).firstOrNull() == 1)
             }) { f ->
-                val begun = was == null
-                next = f.next; seasons = f.seasons; season = f.season; episodes = f.episodes; going = f.going; group = f.group
-                if (begun) episode = maxOf(0, episodes.indexOf(next))
+                val begun = was == null || newest != f.newest
+                next = f.next; seasons = f.seasons; season = f.season; episodes = f.episodes; going = f.going; group = f.group; newest = f.newest
+                if (begun) { episode = maxOf(0, episodes.indexOf(next)); first = 0 }
                 button = button.coerceAtMost(buttons().size - 1); invalidate()
             }
         }
@@ -445,6 +447,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             val mine = book.tile(rec)?.card?.mine == true
             out += Said.say(if (mine) "remove_from_my_list" else "add_to_my_list") to { hands.mine(rec, !mine) }
             if (going) out += Said.say("remove_from_row") to { hands.off(next) }
+            if (episodes.size > 1 || seasons.size > 1) out += Said.say(if (newest) "oldest_first" else "newest_first") to { hands.order(!newest) }
             return out
         }
         override fun rec() = if (zone == 0) rec else null
@@ -486,22 +489,23 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             val facts = listOfNotNull(t.card.year.takeIf { it > 0 }?.toString(), group.ifEmpty { null }, if (t.card.kind == SHOW) Said.count("episodes", t.card.episodes) else null,
                 t.card.takeIf { it.kind == FILM && it.pos >= 60 && !it.done && it.dur > 0 }?.let { Said.count("minutes_left", (it.dur - it.pos + 59) / 60) })
             size(30f, MUTED); say(c, facts.joinToString(", "), x, 244f, wide)
-            var bx = x
+            var bx = x; var by = 290f
             buttons().forEachIndexed { i, (s, _) ->
-                bx = button(c, s, bx, 290f, on && zone == 0 && i == button) + 20
+                size(30f, WHITE, true); if (bx > x && bx + text.measureText(s) + 64 > WIDE - SIDE) { bx = x; by += 88 } // a second line for long words
+                bx = button(c, s, bx, by, on && zone == 0 && i == button) + 20
             }
             if (t.card.kind != SHOW) return
-            var top = 410f
+            var top = by + 120
             if (seasons.size > 1) {
                 size(28f, WHITE); val widths = seasons.map { text.measureText(Said.say("season_n", "$it")) + 48 }
                 val from = widths.take(season).sum() + season * 14; sx = slide(sx, scroll(from, from + widths[season], widths.sum() + (widths.size - 1) * 14, wide))
-                c.save(); c.clipRect(x, 400f, WIDE, 470f); var px = x - sx
+                c.save(); c.clipRect(x, top - 10, WIDE, top + 60); var px = x - sx
                 seasons.forEachIndexed { i, s ->
                     val here = on && zone == 1 && i == season
-                    fill.color = if (here) WHITE else if (i == season) CARD else GROUND; c.drawRoundRect(px, 404f, px + widths[i], 464f, 30f, 30f, fill)
-                    text.color = if (here) GROUND else if (i == season) WHITE else MUTED; c.drawText(Said.say("season_n", "$s"), px + 24, 444f, text); px += widths[i] + 14
+                    fill.color = if (here) WHITE else if (i == season) CARD else GROUND; c.drawRoundRect(px, top - 6, px + widths[i], top + 54, 30f, 30f, fill)
+                    text.color = if (here) GROUND else if (i == season) WHITE else MUTED; c.drawText(Said.say("season_n", "$s"), px + 24, top + 34, text); px += widths[i] + 14
                 }
-                c.restore(); top = 494f
+                c.restore(); top += 84
             }
             val fit = ((HIGH - top - 20) / 70).toInt(); first = Menu.top(first, episode, episodes.size, fit)
             for (n in 0 until minOf(fit, episodes.size)) {
@@ -652,7 +656,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             }
         }
     }
-    private class Found(val next: Int, val seasons: IntArray, val season: Int, val episodes: IntArray, val going: Boolean, val group: String)
+    private class Found(val next: Int, val seasons: IntArray, val season: Int, val episodes: IntArray, val going: Boolean, val group: String, val newest: Boolean)
 
     companion object {
         const val WIDE = 1920f; const val HIGH = 1080f; const val SIDE = 96f; const val TOP = 140f; const val LEFT = 560f; const val GAP = 28f

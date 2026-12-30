@@ -62,6 +62,49 @@ test "a_show_page_lists_the_season_of_the_next_episode" {
     assert s.episodes_shown().len() == 3
 }
 
+test "the_newest_episodes_can_come_first" {
+    let s = turkish()
+    s.resize(390.0, 844.0)
+    s.wall = 1000000
+    let _ = s.attach(series(), 1)
+    s.begun.seen.insert(0, seen(true, 9))
+    apply(mut s, .Show { show: 0 })
+    assert s.season == 1 && s.episodes_shown() == [0, 1, 2] && s.seasons_shown(0) == [1, 2]
+    s.house.changes.clear()
+    apply(mut s, .Order)
+    assert s.season == 1 && s.episodes_shown() == [2, 1, 0] && s.seasons_shown(0) == [2, 1]
+    assert liste.next_up(s.cat, 0, s.hidden, s.begun.seen) == .Some(1)
+    // It is the household's: told to the box like a place, and there again after a start.
+    assert s.house.changes.len() == 1 && s.house.changes[0].what == .Place && s.house.changes[0].key == liste.NEWEST
+    let back = House.read(s.house.write())
+    assert (back.places.lookup(liste.NEWEST) ?? Place {}).pos == 1
+    apply(mut s, .Order)
+    assert s.episodes_shown() == [0, 1, 2] && (s.house.places.lookup(liste.NEWEST) ?? Place {}).pos == 0
+}
+
+test "the_chosen_season_is_in_sight" {
+    let t = "#EXTM3U\n"
+    for n in 1..=12u64 { t.push("#EXTINF:-1 group-title=\"D\",Uzun Dizi S${if n < 10 { "0" } else { "" }}$n E01\nhttp://h/series/u/p/${10 + n}.mkv\n") }
+    let s = turkish()
+    s.resize(390.0, 844.0)
+    let _ = s.attach(list(t), 1)
+    s.begun.seen.insert(8, seen(true, 9))
+    apply(mut s, .Show { show: 0 })
+    let (first, end) = s.seasons.window(s.seasons_w())
+    assert s.season == 10 && first <= 9 && end > 9 && first > 0
+    apply(mut s, .Order)
+    let (a, b) = s.seasons.window(s.seasons_w())
+    assert s.seasons_shown(0)[2] == 10 && a <= 2 && b > 2
+}
+
+test "the_order_of_episodes_outlives_many_places" {
+    let h = House.new()
+    h.place(liste.NEWEST, 1, 0, 1)
+    for i in 0..2100u64 { h.place("k$i", 5, 9, i + 10) }
+    let back = House.read(h.write())
+    assert back.places.contains(liste.NEWEST) && !back.places.contains("k5")
+}
+
 test "a_wide_screen_shows_the_first_one_beside_the_list" {
     let s = wide(1280.0, 800.0)
     apply(mut s, .Tab { page: .Films })

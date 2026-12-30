@@ -46,4 +46,10 @@ class PositionsTest {
         p.given("a", 900_000, hour, clock + 1_000_000); clock += 10; p.save("a", 100_000, hour); assertEquals(100_000, p.resume("a"))
         assertFalse(p.given("a", 900_000, hour, clock - 5))
     }
+    /** How episodes are ordered goes the way of the places: the later word counts, on every device. */
+    @Test fun theOrderOfEpisodesIsAPlace() {
+        p.order(true); val e = p.since(0).single(); assertEquals("-order", e.key); assertEquals(1L, e.pos)
+        p.order(false); val f = p.since(e.rev).single(); assertEquals(0L, f.pos); assertTrue(f.at > e.at)
+        assertFalse(p.given("-order", 1, 0, e.at)); clock += 1000; assertTrue(p.given("-order", 1, 0, clock)); assertEquals(1L, p.since(0).single().pos)
+    }
 }

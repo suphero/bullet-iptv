@@ -7,6 +7,9 @@ pub const GLANCE_MS: u32 = 60000
 /// A place under this and a key says until when that entry is off the row of what was begun; under this alone, all of them.
 /// It travels like any other place, so the devices need to know nothing more.
 pub const OFF: str = "-"
+/// The place under this says how the household wants episodes shown: `pos` 1 for the newest first. A device that does not
+/// know it takes it for an entry that is not in its list.
+pub const NEWEST: str = "-order"
 
 /// Kind, number, whether the name was the only one, the length of the group's name, then group and name.
 pub fn key_text(k: Key) -> str {
@@ -68,10 +71,16 @@ pub fn Seen.of(pos: u64, dur: u64, at: u64) -> Seen {
 /// A place as the devices send it to one another.
 pub struct Left { pub key: str, pub pos: u64, pub dur: u64, pub at: u64 }
 
-/// What was watched, by entry, and what was taken off the row of what was begun.
-pub struct Begun { pub seen: Map<u32, Seen>, pub off: Map<u32, u64>, pub off_all: u64 }
+/// What was watched, by entry, what was taken off the row of what was begun, and whether the newest episodes come first.
+pub struct Begun { pub seen: Map<u32, Seen>, pub off: Map<u32, u64>, pub off_all: u64, pub newest: bool }
 
-pub fn Begun.nothing() -> Begun { Begun { seen: Map.new(), off: Map.new(), off_all: 0 } }
+pub fn Begun.nothing() -> Begun { Begun { seen: Map.new(), off: Map.new(), off_all: 0, newest: false } }
+
+/// Seasons or episodes in the order in which a page shows them. What comes next in a series never goes by this.
+pub fn Begun.shown(b: Begun, move all: Vec<u32>) -> Vec<u32> {
+    if b.newest { all.reverse() }
+    all
+}
 
 /// Where each text stands in the list, and what the places mean. NONE for what is not here or is hidden; it stays
 /// remembered. A series stands by one of its episodes. One walk over the list for everything.
@@ -89,6 +98,10 @@ pub fn Catalog.recall(c: Catalog, texts: [str], places: [Left], h: Hidden) -> (V
         let name = places[i].key.clone()
         if name == OFF {
             begun.off_all = places[i].at
+            continue
+        }
+        if name == NEWEST {
+            begun.newest = places[i].pos == 1
             continue
         }
         if read_key(if name.starts_with(OFF) { name[1..name.len()].clone() } else { name }) is .Some(k) {

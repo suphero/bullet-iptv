@@ -44,6 +44,7 @@ fn State.settle(mut s: State) {
         let seasons = s.cat.seasons(show, s.hidden)
         s.season = if liste.next_up(s.cat, show, s.hidden, s.begun.seen) is .Some(e) { s.season_of(show, e) } else { 0 }
         s.seasons = Strip { x: 0.0, item: 108.0, gap: 8.0, pad: SIDE, count: seasons.len().to_u32() }
+        s.season_in_sight(show)
     } else if now is .Some(.Film { rec }) {
         let group = s.cat.items(s.cat.rec(rec).group)
         let from: u64 = 0
@@ -61,11 +62,37 @@ fn State.season_of(s: State, show: u32, rec: u32) -> u32 {
 }
 
 pub fn State.episodes_shown(s: State) -> Vec<u32> {
-    if s.detailed is .Some(.Show { show }) { s.cat.episodes(show, s.season, s.hidden) } else { [] }
+    if s.detailed is .Some(.Show { show }) { s.begun.shown(s.cat.episodes(show, s.season, s.hidden)) } else { [] }
+}
+
+fn State.seasons_shown(s: State, show: u32) -> Vec<u32> { s.begun.shown(s.cat.seasons(show, s.hidden)) }
+
+fn State.season_in_sight(mut s: State, show: u32) {
+    let all = s.seasons_shown(show)
+    let i: u64 = 0
+    while i < all.len() && all[i] != s.season { i += 1 }
+    s.seasons.x = 0.0
+    // The one before it stays in sight as well.
+    if i > 1 && i < all.len() { let _ = s.seasons.shift((1.0 - i.to_f32()) * (s.seasons.item + s.seasons.gap), s.seasons_w()) }
+}
+
+/// The other way round, for every series and for the whole household.
+fn State.turn_order(mut s: State) {
+    let newest = !s.begun.newest
+    let before = s.house.places.lookup(liste.NEWEST) ?? Place {}
+    s.begun.newest = newest
+    s.house.place(liste.NEWEST, if newest { 1 } else { 0 }, 0, std.num.max<u64>(s.wall_now(), before.at + 1))
+    if s.detailed is .Some(.Show { show }) { s.season_in_sight(show) }
+    s.toast(if newest { "newest_first" } else { "oldest_first" })
+    s.house_changed()
 }
 
 const EPISODE_H: f32 = 84.0
 const STRIP_LINE_H: f32 = 64.0
+/// The button for the order, right of the seasons.
+const ORDER_W: f32 = 48.0
+
+fn State.seasons_w(s: State) -> f32 { s.detail_w() - ORDER_W - SIDE - 8.0 }
 
 fn State.detail_w(s: State) -> f32 { if s.beside().is_some() { s.frame().detail_w - 24.0 } else { s.view_w } }
 
@@ -114,7 +141,7 @@ fn detail(s: State, mut v: ui.View<Msg>) {
         for i in at.first..at.end {
             if i == 0 { detail_head(s, mut v, page, w) }
             else if i > 1 { episode(s, mut v, i, all[i - 2]) }
-            else if page is .Show { show } { season_line(s, mut v, show, w) }
+            else if page is .Show { show } { season_line(s, mut v, show) }
             else { alike_line(s, mut v, w) }
         }
     }
@@ -166,12 +193,19 @@ priv fn play_button(s: State, mut v: ui.View<Msg>, rec: u32, page: Page) {
     }
 }
 
-priv fn season_line(s: State, mut v: ui.View<Msg>, show: u32, w: f32) {
-    let all = s.cat.seasons(show, s.hidden)
-    v.col_ix(1, ui.Box { h: .Fixed(STRIP_LINE_H), justify: .Center }) { mut v =>
-        s.seasons.show(mut v, "seasons", w, PILL_H) { mut v, i =>
+priv fn season_line(s: State, mut v: ui.View<Msg>, show: u32) {
+    let all = s.seasons_shown(show)
+    v.row_ix(1, ui.Box { h: .Fixed(STRIP_LINE_H), align: .Center, gap: 8.0 }) { mut v =>
+        s.seasons.show(mut v, "seasons", s.seasons_w(), PILL_H) { mut v, i =>
             let n = all[i.to_u64()]
             pill(mut v, 0, if n == 0 { s.say("all_episodes") } else { s.say_with("season_n", ["$n"]) }, 108.0, n == s.season, .Season { season: n })
+        }
+        let on = s.begun.newest
+        let back = v.style(ui.Style { bg: .Some(if on { ink() } else { raised() }), pressed_bg: .Some(raised_more()), radius: PILL_H * 0.5 })
+        v.row("order", ui.Box { w: .Fixed(ORDER_W), h: .Fixed(PILL_H), align: .Center, justify: .Center, style: back }) { mut v =>
+            v.on_click(.Order)
+            icon(mut v, "icon", .Order, 20.0, if on { ground() } else { ink() })
+            name_it(mut v, s.say(if on { "oldest_first" } else { "newest_first" }))
         }
     }
 }

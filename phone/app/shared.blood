@@ -284,7 +284,7 @@ pub fn House.write(h: House) -> str {
     let oldest = if keys.len() > PLACES { kept_from(all) } else { 0 }
     let some = false
     for i in 0..keys.len() {
-        if all[i].at < oldest { continue }
+        if all[i].at < oldest && keys[i] != liste.NEWEST { continue }
         if some { out.push(",") }
         some = true
         out.push("{\"key\":${std.json.encode<str>(keys[i])},\"pos\":${all[i].pos},\"dur\":${all[i].dur},\"at\":${all[i].at}}")

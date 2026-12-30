@@ -2,24 +2,27 @@ import UIKit
 
 /// One film, or one series with its seasons and episodes.
 final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
-    private let rec: UInt32; private var coming: UInt32, going = false, seasons: [UInt32] = [], season = 0, episodes: [UInt32] = [], cards: [UInt32: Card] = [:], me: Tile?, group = ""
-    private let poster = UIImageView(), name = Look.label(60, .bold, lines: 2), facts = Look.label(30, .regular, Look.muted), buttons = UIStackView(), tabs = UIStackView(), scroll = UIScrollView(), table = UITableView(frame: .zero, style: .plain)
+    private let rec: UInt32; private var coming: UInt32, going = false, seasons: [UInt32] = [], season = 0, episodes: [UInt32] = [], cards: [UInt32: Card] = [:], me: Tile?, group = "", newest = false
+    private let poster = UIImageView(), name = Look.label(60, .bold, lines: 2), facts = Look.label(30, .regular, Look.muted), buttons = UIStackView(), tabs = UIStackView(), scroll = UIScrollView(), turn = UIButton(configuration: .gray()), line = UIStackView(), table = UITableView(frame: .zero, style: .plain)
     init(_ r: UInt32) { rec = r; coming = r; super.init(nibName: nil, bundle: nil); modalPresentationStyle = .fullScreen }
     required init?(coder: NSCoder) { fatalError() }
 
     override func viewDidLoad() {
         poster.contentMode = .scaleAspectFill; poster.backgroundColor = Look.card; poster.layer.cornerRadius = 14; poster.clipsToBounds = true
-        buttons.spacing = 24; tabs.spacing = 16; scroll.clipsToBounds = false
+        buttons.spacing = 24; tabs.spacing = 16; line.spacing = 24; line.alignment = .center
+        turn.setContentHuggingPriority(.required, for: .horizontal); turn.setContentCompressionResistancePriority(.required, for: .horizontal)
+        turn.addAction(UIAction { [weak self] _ in if let self { Home.one.order(!newest) } }, for: .primaryActionTriggered)
         table.dataSource = self; table.delegate = self; table.backgroundColor = .clear; table.rowHeight = 72; table.remembersLastFocusedIndexPath = true; table.register(UITableViewCell.self, forCellReuseIdentifier: "e")
         let g = view.safeAreaLayoutGuide
         view.put(poster, [poster.leadingAnchor.constraint(equalTo: g.leadingAnchor), poster.topAnchor.constraint(equalTo: g.topAnchor, constant: 20), poster.widthAnchor.constraint(equalToConstant: 460), poster.heightAnchor.constraint(equalToConstant: 690)])
-        scroll.put(tabs, [tabs.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor), tabs.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor), tabs.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor), tabs.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor), tabs.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)])
+        scroll.put(tabs, [tabs.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor, constant: 8), tabs.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor), tabs.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor, constant: 12), tabs.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor, constant: -12), tabs.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor, constant: -24)])
+        line.addArrangedSubview(scroll); line.addArrangedSubview(turn)
         let row = UIView() // as wide as the buttons need
-        let s = UIStackView(arrangedSubviews: [name, facts, row, scroll, table]); s.axis = .vertical; s.spacing = 18; s.alignment = .fill; s.setCustomSpacing(34, after: facts); s.setCustomSpacing(34, after: row)
+        let s = UIStackView(arrangedSubviews: [name, facts, row, line, table]); s.axis = .vertical; s.spacing = 18; s.alignment = .fill; s.setCustomSpacing(34, after: facts); s.setCustomSpacing(22, after: row); s.setCustomSpacing(6, after: line)
         row.put(buttons, [buttons.leadingAnchor.constraint(equalTo: row.leadingAnchor), buttons.topAnchor.constraint(equalTo: row.topAnchor), buttons.bottomAnchor.constraint(equalTo: row.bottomAnchor), buttons.trailingAnchor.constraint(lessThanOrEqualTo: row.trailingAnchor)])
-        view.put(s, [s.leadingAnchor.constraint(equalTo: poster.trailingAnchor, constant: 70), s.trailingAnchor.constraint(equalTo: g.trailingAnchor), s.topAnchor.constraint(equalTo: poster.topAnchor), scroll.heightAnchor.constraint(equalToConstant: 70)])
+        view.put(s, [s.leadingAnchor.constraint(equalTo: poster.trailingAnchor, constant: 70), s.trailingAnchor.constraint(equalTo: g.trailingAnchor), s.topAnchor.constraint(equalTo: poster.topAnchor), scroll.heightAnchor.constraint(equalToConstant: 94)])
         let end = table.bottomAnchor.constraint(equalTo: view.bottomAnchor); end.priority = .defaultHigh; end.isActive = true
-        scroll.isHidden = true; table.isHidden = true
+        line.isHidden = true; table.isHidden = true
         super.viewDidLoad()
     }
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [buttons] }
@@ -27,13 +30,14 @@ final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
     override func refresh(_ newList: Bool) {
         if newList, me != nil { presentingViewController?.dismiss(animated: true); return } // the number means another entry now
         let r = rec, open = seasons.indices.contains(season) ? seasons[season] : nil
-        Home.one.book.ask({ k -> (Tile?, UInt32, [UInt32], UInt32, [UInt32], [Card], Bool, String) in
+        Home.one.book.ask({ k -> (Tile?, UInt32, [UInt32], UInt32, [UInt32], [Card], Bool, String, Bool) in
             let n = k.ask(.nextUp, r).first ?? r, c = k.card(r), at = open ?? UInt32(k.card(n)?.season ?? 0), e = k.ask(.episodes, r, at)
-            return (c.map { Tile(card: $0, logo: k.address($0.logo)) }, n, k.ask(.seasons, r), at, e, (e + [n]).compactMap(k.card), k.ask(.goingOn).contains(n), c.map { k.text(.group, $0.group) } ?? "")
-        }) { [weak self] t, n, s, at, e, c, on, g in
+            return (c.map { Tile(card: $0, logo: k.address($0.logo)) }, n, k.ask(.seasons, r), at, e, (e + [n]).compactMap(k.card), k.ask(.goingOn).contains(n), c.map { k.text(.group, $0.group) } ?? "", k.ask(.newest).first == 1)
+        }) { [weak self] t, n, s, at, e, c, on, g, order in
             guard let self else { return }
-            let first = me == nil
-            me = t; coming = n; seasons = s; season = s.firstIndex(of: at) ?? 0; episodes = e; going = on; group = g; cards = Dictionary(c.map { ($0.rec, $0) }, uniquingKeysWith: { $1 }); draw(first)
+            let first = me == nil, turned = order != newest
+            me = t; coming = n; seasons = s; season = s.firstIndex(of: at) ?? 0; episodes = e; going = on; group = g; newest = order; cards = Dictionary(c.map { ($0.rec, $0) }, uniquingKeysWith: { $1 }); draw(first)
+            if turned, !first { scroll.setContentOffset(.zero, animated: false); toNext() }
         }
     }
     private func draw(_ first: Bool) {
@@ -53,16 +57,16 @@ final class Detail: Page, UITableViewDataSource, UITableViewDelegate {
             let b = i < buttons.arrangedSubviews.count ? buttons.arrangedSubviews[i] as! UIButton : { let b = UIButton(configuration: .gray()); buttons.addArrangedSubview(b); return b }()
             b.configuration?.title = t; b.configuration?.titleLineBreakMode = .byTruncatingTail; b.removeAction(identifiedBy: .init("do"), for: .primaryActionTriggered); b.addAction(UIAction(identifier: .init("do")) { _ in act() }, for: .primaryActionTriggered)
         }
-        scroll.isHidden = seasons.count < 2; table.isHidden = episodes.isEmpty
+        line.isHidden = seasons.count < 2 && episodes.count < 2; tabs.isHidden = seasons.count < 2; turn.configuration?.title = Said.say(newest ? "oldest_first" : "newest_first"); table.isHidden = episodes.isEmpty
         if tabs.arrangedSubviews.count != seasons.count {
             tabs.arrangedSubviews.forEach { $0.removeFromSuperview() }
-            for (i, s) in seasons.enumerated() { let b = UIButton(configuration: .plain()); b.configuration?.title = Said.say("season_n", "\(s)"); b.addAction(UIAction { [weak self] _ in self?.choose(i) }, for: .primaryActionTriggered); tabs.addArrangedSubview(b) }
+            for i in seasons.indices { let b = UIButton(configuration: .plain()); b.addAction(UIAction { [weak self] _ in self?.choose(i) }, for: .primaryActionTriggered); tabs.addArrangedSubview(b) }
         }
-        for (i, v) in tabs.arrangedSubviews.enumerated() { (v as! UIButton).configuration?.baseForegroundColor = i == season ? Look.amber : Look.muted }
+        for (i, v) in tabs.arrangedSubviews.enumerated() { let b = v as! UIButton; b.configuration?.title = Said.say("season_n", "\(seasons[i])"); b.configuration?.baseForegroundColor = i == season ? Look.amber : Look.muted }
         table.reloadData()
-        if first, let i = episodes.firstIndex(of: coming) { table.scrollToRow(at: IndexPath(row: i, section: 0), at: .top, animated: false) }
-        if first { setNeedsFocusUpdate() }
+        if first { toNext(); setNeedsFocusUpdate() }
     }
+    private func toNext() { if let i = episodes.firstIndex(of: coming) { table.scrollToRow(at: IndexPath(row: i, section: 0), at: .top, animated: false) } }
     private func choose(_ i: Int) { season = i; refresh(false); table.setContentOffset(.zero, animated: false) }
 
     func tableView(_ t: UITableView, numberOfRowsInSection s: Int) -> Int { episodes.count }

@@ -25,7 +25,7 @@ struct OnAir {
 /// The list part written in Blood. Entries cross as their number in the list; a series is meant by one of its episodes. On one thread only.
 final class Core {
     /// Numbered as in tv/lib.blood.
-    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on, numbered, between, past }
+    enum Ask: UInt32 { case groups, items, goingOn, mine, recent, arrived, seasons, episodes, search, plays, about, allGroups, nextUp, group, count, showcase, on, numbered, between, past, newest }
     enum Text: UInt32 { case title, key, listKey, group, episode, keptKeys, playKeys, news, billing, on, next, guideUrls, headers, aboutIt, day, pastUrl }
     private let h: UInt64
     private var file: FileHandle?

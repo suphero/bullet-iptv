@@ -39,6 +39,9 @@ final class House {
     func save(_ key: String, _ pos: Int, _ dur: Int) { put(Place(key: key, pos: pos, dur: dur, at: later(than: key))) }
     /// Off the row of what was begun, the way the other devices say it: a place under "-" and its key, later than any other. "-" alone means all.
     func off(_ key: String) { put(Place(key: "-" + key, pos: 0, dur: 0, at: later(than: key))) }
+    /// How every series shows its episodes, kept as a place like `off`: 1 for the newest first.
+    func order(_ newest: Bool) { put(Place(key: Self.newest, pos: newest ? 1 : 0, dur: 0, at: later(than: Self.newest))) }
+    private static let newest = "-order"
     func offAll() { put(Place(key: "-", pos: 0, dur: 0, at: max(now(), (all.places.map(\.at).max() ?? 0) + 1))) }
     /// The beginning after a mere glance, or when it was watched to the end.
     func resume(_ key: String) -> Int { guard let i = at[key] else { return 0 }; let p = all.places[i]; return p.pos >= 60_000 && !(p.dur > 0 && p.pos * 100 >= p.dur * 95) ? p.pos : 0 }
@@ -49,7 +52,7 @@ final class House {
     private func save() {
         var text = json
         while text.utf8.count > Self.room, !all.places.isEmpty || !all.fav.isEmpty { // the oldest go, places before favourites
-            if all.places.isEmpty { all.fav.removeLast((all.fav.count + 9) / 10) } else { all.places.sort { $0.at < $1.at }; all.places.removeFirst((all.places.count + 9) / 10); index() }
+            if all.places.isEmpty { all.fav.removeLast((all.fav.count + 9) / 10) } else { all.places.sort { ($0.key == Self.newest ? .max : $0.at) < ($1.key == Self.newest ? .max : $1.at) }; all.places.removeFirst((all.places.count + 9) / 10); index() }
             text = json
         }
         kept.write("house", text); onChange()

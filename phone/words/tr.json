@@ -12,6 +12,8 @@
   "shows_n": "{0} dizi",
   "continue_episode": "{0}. bölüme devam et",
   "play_episode": "{0}. bölümü oynat",
+  "newest_first": "Yeniden eskiye",
+  "oldest_first": "Eskiden yeniye",
   "connected_playing": "Bağlı. {0} oynuyor",
   "playing_title": "{0} oynuyor",
   "volume_to": "Ses %{0}",

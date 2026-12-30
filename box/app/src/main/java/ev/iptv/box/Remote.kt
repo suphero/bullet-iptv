@@ -111,6 +111,7 @@ class Remote(
     fun hide(kind: Int, names: List<String>, on: Boolean) { if (shared.hide(kind, names, on)) told() }
     /** Takes a film or a series off the row of what was begun; the place itself stays. */
     fun off(key: String) { positions.off(key); onHouse() }
+    fun order(newest: Boolean) { positions.order(newest); onHouse() }
     fun speak(to: String) { onSpeak(to); tell() }
     fun resize(to: Int) { size = to; onSize(to); tell() }
     fun unpair(id: String) { if (phones.remove(id)) drop(id) }

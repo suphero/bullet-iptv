@@ -158,6 +158,8 @@ pub const NUMBERED: u32 = 17
 pub const BETWEEN: u32 = 18
 /// `Tv.past` of the entry `a` from the second `b`.
 pub const PAST: u32 = 19
+/// [1] when the newest episodes come first on a page.
+pub const NEWEST: u32 = 20
 
 /// Films for the waiting screen: the first of what is new and of each group shown, then the second of each, and so on.
 /// Only those with a picture, and never those of adult groups, whatever is shown on the pages.
@@ -202,6 +204,7 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
     if what == RECENT { return t.recent.clone() }
     if what == ARRIVED { return t.arrived.clone() }
     if what == SHOWCASE { return t.showcase() }
+    if what == NEWEST { return [if t.begun.newest { 1 } else { 0 }] }
     if what == COUNT { return [t.cat.count().to_u32(), t.cat.group_count().to_u32(), if t.cat.has_past() { 1 } else { 0 }] }
     if what == SEARCH {
         let f = liste.Found.new()
@@ -219,8 +222,8 @@ pub fn Tv.ask(t: Tv, what: u32, a: u32, b: u32, text: str) -> Vec<u32> {
     if what == PLAYS { return t.queue(a) }
     if what == ABOUT { return t.about(a) }
     let .Some(show) = t.cat.show_of(a) else { return if what == NEXT_UP { [a] } else { [] } }
-    if what == SEASONS { return t.cat.seasons(show, t.hidden) }
-    if what == EPISODES { return t.cat.episodes(show, b, t.hidden) }
+    if what == SEASONS { return t.begun.shown(t.cat.seasons(show, t.hidden)) }
+    if what == EPISODES { return t.begun.shown(t.cat.episodes(show, b, t.hidden)) }
     if what == NEXT_UP { return [t.next_up(show)] }
     []
 }

@@ -33,3 +33,22 @@ test "a_household_means_something_in_a_list" {
     let (_, none) = c.recall([], places, h)
     assert none.going_on(c, h, 30).is_empty() && none.seen.len() == 3
 }
+
+test "the_newest_first_turns_what_is_shown_and_nothing_else" {
+    let src = "#EXTM3U\n"
+    for i in 1..=3u64 { src.push("#EXTINF:-1 group-title=\"D\",Dizi S01E0$i\nhttp://h/series/u/p/${10 + i}.mkv\n") }
+    src.push("#EXTINF:-1 group-title=\"D\",Dizi S02E01\nhttp://h/series/u/p/20.mkv\n")
+    let b = Builder.new()
+    let _ = feed(mut b, src, true)
+    let c = finish(move b)
+    let h = Hidden.nothing()
+    let seen = Left { key: key_text(c.key(0)), pos: 99000, dur: 100000, at: 5 }
+    let (_, old) = c.recall([], [seen.clone()], h)
+    assert !old.newest && old.shown(c.episodes(0, 1, h)) == [0, 1, 2]
+    let (_, new) = c.recall([], [seen.clone(), Left { key: NEWEST, pos: 1, dur: 0, at: 6 }], h)
+    assert new.newest && new.shown(c.episodes(0, 1, h)) == [2, 1, 0] && new.shown(c.seasons(0, h)) == [2, 1]
+    // What comes next is the same in both.
+    assert next_up(c, 0, h, new.seen) == .Some(1) && new.going_on(c, h, 30) == [1] && new.off.len() == 0
+    let (_, back) = c.recall([], [seen, Left { key: NEWEST, pos: 0, dur: 0, at: 7 }], h)
+    assert !back.newest
+}

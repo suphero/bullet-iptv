@@ -33,6 +33,8 @@
   },
   "continue_episode": "Continue episode {0}",
   "play_episode": "Play episode {0}",
+  "newest_first": "Newest first",
+  "oldest_first": "Oldest first",
   "connected_playing": "Connected. Playing {0}",
   "playing_title": "Playing {0}",
   "volume_to": "Volume {0}%",
