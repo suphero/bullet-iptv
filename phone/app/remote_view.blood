@@ -69,9 +69,47 @@ fn title_of(name: str) -> (str, f32) {
     if name.len() > 24 { (short(name, 54), 20.0) } else { (name.clone(), 26.0) }
 }
 
+const CARD_W: f32 = 460.0
+const SIDE_GAP: f32 = 32.0
+
+/// The picture's size in the empty room left of the buttons. Only a wide screen has that room.
+fn State.side_size(s: State, shape: Shape) -> (f32, f32) {
+    if s.view_w <= s.view_h { return (0.0, 0.0) }
+    let ratio: f32 = if shape == .Logo { 1.6 } else { 1.0 / 1.5 }
+    let edge = std.num.max<f32>(SIDE, std.num.max<f32>(s.edges.left, s.edges.right))
+    let w = (s.view_w - s.fit(CARD_W)) / 2.0 - SIDE_GAP - edge
+    let h = s.view_h - s.edges.top - s.edges.bottom - BAR_H - 24.0
+    let high = std.num.max<f32>(std.num.min<f32>(std.num.min<f32>(h, w / ratio), if shape == .Logo { 137.0 } else { 428.0 }), 0.0)
+    (high * ratio, high)
+}
+
+/// What stands there, when it is large enough to be seen.
+fn State.side_art(s: State) -> Option<(u32, Shape)> {
+    let .Some(a) = s.played_art() else { return .None }
+    if s.side_size(a.1).0 > 60.0 { .Some(a) } else { .None }
+}
+
 fn remote_page(s: State, mut v: ui.View<Msg>) {
+    let .Some((rec, shape)) = s.side_art() else {
+        remote_card(s, mut v, true)
+        return
+    }
+    let (w, h) = s.side_size(shape)
+    let room = (s.view_w - s.fit(CARD_W)) / 2.0
+    // As much room on the right, so that the buttons stay in the middle.
+    v.row("wide", ui.Box { h: .Fill }) { mut v =>
+        v.col("art", ui.Box { w: .Fixed(room), h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: 12.0, right: SIDE_GAP, bottom: 0.0 } }) { mut v =>
+            if !s.posters.peek(picture_key(rec, shape)).is_none() { picture(s, mut v, rec, if shape == .Tall { .Big } else { shape }, w, h, "") }
+        }
+        v.col("middle", ui.Box { w: .Fixed(s.fit(CARD_W)), h: .Fill }) { mut v => remote_card(s, mut v, false) }
+        v.rect("room", ui.Box { w: .Fixed(room), h: .Fixed(1.0) })
+    }
+}
+
+/// What plays, with its buttons. Its own picture stands above them where no place beside them is.
+priv fn remote_card(s: State, mut v: ui.View<Msg>, above: bool) {
     let x = s.link.state
-    let w = s.fit(460.0)
+    let w = s.fit(CARD_W)
     // The picture gives way first when the screen is low.
     // Without a programme it still leads to the day's page, where the guide's channel can be chosen.
     let bare: Option<(Air, u32)> = if s.on_tv is .Some(rec) { if x.live && s.can_pick() { .Some((Air { title: "", from: 0, to: 0, next: "", next_from: 0 }, rec)) } else { .None } } else { .None }
@@ -88,7 +126,7 @@ fn remote_page(s: State, mut v: ui.View<Msg>) {
                 v.text("what", if s.casting() || s.link.phase == .Up { s.say("choose_a_film_show_or_channel_it") } else { s.say("if_this_takes_long_check_that_the") }, quiet)
                 return
             }
-            if art > 60.0 {
+            if above && art > 60.0 {
                 v.row("art", ui.Box { h: .Fixed(art), justify: .Center }) { mut v =>
                     if x.live { picture(s, mut v, s.on_tv ?? liste.NONE, .Logo, art * 1.6, art, "") } else { picture(s, mut v, s.on_tv ?? liste.NONE, .Wide, art / 0.5625, art, "") }
                 }

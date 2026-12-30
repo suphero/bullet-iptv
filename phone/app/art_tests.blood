@@ -114,3 +114,34 @@ test "an_upright_card_shows_the_cover_of_the_series_a_wide_one_the_episode" {
     // A cover has the name on it, a still has not.
     assert s.over(1).is_empty() && s.over(2) == "Dağ"
 }
+
+test "a_wide_remote_has_the_picture_beside_its_buttons" {
+    let s = watching(FILM)
+    s.on_tv = .Some(0)
+    // The size of the tablet: too low for a picture above the buttons.
+    let wide: Vec<(f32, f32)> = [(1137.0, 711.0), (1280.0, 800.0), (1024.0, 768.0), (844.0, 390.0)]
+    for z in wide {
+        s.resize(z.0, z.1)
+        assert s.side_art() is .Some(a) && a.0 == 0 && a.1 == .Tall
+        for shape in [Shape.Tall, Shape.Logo] {
+            let (w, h) = s.side_size(shape)
+            assert w > 60.0 && 2.0 * (w + SIDE_GAP + SIDE) + s.fit(CARD_W) <= z.0 + 0.5 && h + BAR_H <= z.1
+        }
+    }
+    let upright: Vec<(f32, f32)> = [(390.0, 844.0), (711.0, 1137.0), (640.0, 360.0)]
+    for z in upright {
+        s.resize(z.0, z.1)
+        assert s.side_art().is_none()
+    }
+}
+
+test "the_remote_of_an_episode_has_the_picture_of_its_series" {
+    let s = watching(FILM)
+    let _ = s.attach(series(), 2)
+    s.on_tv = .Some(2)
+    s.resize(1137.0, 711.0)
+    let show = s.cat.show_of(2) ?? liste.NONE
+    assert s.side_art() is .Some(a) && a.0 == s.show_picture(show) && a.1 == .Tall
+    s.link.state.phase = .Idle
+    assert s.side_art().is_none()
+}

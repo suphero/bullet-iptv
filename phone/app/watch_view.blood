@@ -51,7 +51,13 @@ const BOTTOM_H: f32 = 126.0
 
 /// The entry whose picture stands for what plays here: the film's, the series' for an episode, the channel's logo.
 fn State.own_art(s: State) -> Option<(u32, Shape)> {
-    if s.far() || s.link.state.phase == .Idle { return .None }
+    if s.far() { return .None }
+    s.played_art()
+}
+
+/// The same for what plays anywhere, here or on the TV.
+fn State.played_art(s: State) -> Option<(u32, Shape)> {
+    if s.link.state.phase == .Idle { return .None }
     let .Some(rec) = s.on_tv else { return .None }
     if s.cat.rec(rec).kind == .Live { return .Some((rec, .Logo)) }
     .Some((if s.cat.show_of(rec) is .Some(show) { s.show_picture(show) } else { rec }, .Tall))
