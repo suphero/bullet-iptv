@@ -215,13 +215,22 @@ priv fn episode(s: State, mut v: ui.View<Msg>, ix: u64, rec: u32) {
     v.row_ix(ix, ui.Box { h: .Fixed(EPISODE_H), align: .Center, gap: 14.0, pad: ui.Insets.xy(SIDE, 0.0), style: press }) { mut v =>
         v.on_click(.Play { rec })
         let seen = s.begun.seen.lookup(rec)
+        let done = if seen is .Some(w) { w.done } else { false }
         v.stack("still", ui.Box { w: .Fixed(124.0), h: .Fixed(70.0) }) { mut v =>
             picture(s, mut v, rec, .Wide, 124.0, 70.0, "")
+            if s.posters.peek(picture_key(rec, .Wide)).is_none() { if liste.split(s.cat.name(rec)).number is .Some(n) {
+                let big = v.style(words(26.0, TITLE, if done { muted() } else { ink() }))
+                v.col("number", ui.Box { h: .Fixed(70.0), align: .Center, justify: .Center }) { mut v => v.text("n", "$n", big) }
+            } }
+            if done {
+                let veil = v.style(ui.Style { bg: .Some(ground().with_alpha(0.6)), radius: 8.0 })
+                v.rect("veil", ui.Box { w: .Fixed(124.0), h: .Fixed(70.0), style: veil })
+            }
             if seen is .Some(w) { if !w.done && w.dur > 0 { v.col("at", ui.Box { h: .Fixed(70.0), justify: .End, pad: ui.Insets.xy(7.0, 6.0) }) { mut v => progress(mut v, 110.0, w.pos.to_f32() / w.dur.to_f32()) } } }
         }
         let clip = v.style(ui.Style { clip_children: true })
         v.col("words", ui.Box { h: .Fixed(66.0), gap: 2.0, justify: .Center, style: clip }) { mut v =>
-            let bold = v.style(words(15.0, SEMIBOLD, ink()))
+            let bold = v.style(words(15.0, if done { REGULAR } else { SEMIBOLD }, if done { muted() } else { ink() }))
             v.text("name", episode_name(s.cat.name(rec), s.tongue), bold)
             if seen is .Some(w) {
                 let quiet = v.style(words(13.0, REGULAR, muted()))

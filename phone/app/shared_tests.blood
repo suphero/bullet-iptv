@@ -376,3 +376,13 @@ test "ones_own_rows_are_drawn" {
     if line is .Some(a) { if whole is .Some(b) { assert a.y + a.h <= b.y + b.h + 0.5 } }
     assert w.rect_of(home.index(3).child("films").child("in").index(0).child("tile").child("sign").child("words")).is_some()
 }
+
+test "a_change_on_the_box_asks_for_the_places_too" {
+    let s = paired()
+    let _ = sent(mut s)
+    // An answer to this device's own question is no news; the box asked by itself.
+    told(mut s, "{\"t\":\"shared\",\"n\":900,\"rev\":1,\"fav\":[],\"recent\":[],\"hidden\":[]}")
+    assert commands(sent(mut s), "positions").is_empty()
+    told(mut s, "{\"t\":\"shared\",\"rev\":1,\"fav\":[],\"recent\":[],\"hidden\":[]}")
+    assert commands(sent(mut s), "positions").len() == 1
+}

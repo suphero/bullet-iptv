@@ -908,6 +908,7 @@ pub fn State.fetch(mut s: State) needs { Shell } {
     s.flush()
     if s.status != .Ready { return }
     if s.far() && s.link.state.phase != .Idle { s.need(s.on_tv ?? liste.NONE, if s.link.state.live { .Logo } else { .Wide }) }
+    if s.own_art() is .Some(a) { if a.1 == .Tall { s.need_large(a.0) } else { s.need(a.0, a.1) } }
     s.fetch_detail()
     if is_detail(s.nav.page()) && s.beside().is_none() { return }
     if s.nav.tab == .Find {
