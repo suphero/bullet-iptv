@@ -369,10 +369,26 @@ fn earlier(a: Told, b: Told) -> Ordering {
     if x.0 < x.1 { .Less } else if x.0 > x.1 { .Greater } else { .Equal }
 }
 
+// The channels whose programmes are all called like the channel: that says nothing, and another with the same name may know more.
+// Hours that can be watched again are kept even so.
+fn GuideMaker.mute(m: GuideMaker) -> Vec<bool> {
+    let out = Vec.filled<bool>(m.channels.len(), m.back == 0)
+    for x in m.told {
+        let c = x.channel.to_u64()
+        if !out[c] { continue }
+        let title = plain_name(m.titles[x.title_at.to_u64()..x.title_at.to_u64() + x.title_len.to_u64()])
+        let same_ = !title.is_empty() && title == plain_name(m.channels[c].id)
+        for n in 0..m.channels[c].names.len() { if !title.is_empty() && title == plain_name(m.channels[c].names[n]) { same_ = true } }
+        out[c] = same_
+    }
+    out
+}
+
 /// The small file, empty when there is nothing to show. An overlap ends where the next programme begins.
 pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
     m.told.sort_by { a, b => earlier(a, b) }
+    let mute = m.mute()
     let slots: Vec<Slot> = []
     let kept: Vec<u32> = []
     let i: u64 = 0
@@ -382,7 +398,7 @@ pub fn GuideMaker.finish(move m: GuideMaker) -> std.bytes.Bytes {
         while next < m.told.len() && m.told[next].channel == x.channel && m.told[next].from == x.from { next += 1 }
         let follows = next < m.told.len() && m.told[next].channel == x.channel
         i = next
-        if x.to == 0 && !follows { continue }
+        if x.to == 0 && !follows || mute[x.channel.to_u64()] { continue }
         let to = if follows && (x.to == 0 || m.told[next].from < x.to) { m.told[next].from } else { x.to }
         if to.to_u64() <= m.now - m.back { continue }
         let c = x.channel.to_u64()

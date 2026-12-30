@@ -400,3 +400,30 @@ test "without_room_what_is_over_goes_first" {
     let g = Guide.read(m.finish().view_of())?
     assert g.slots(0).len() == 1 && g.title(g.slots(0)[0]) == "Bir" && !g.about(g.slots(0)[0]).is_empty()
 }
+
+test "a_channel_that_only_says_its_own_name_makes_room_for_one_that_says_more" {
+    let junk = "<channel id=\"TELE1.tr\"><display-name>TELE1 HD</display-name></channel>${hour_of("TELE1.tr", "TELE 1")}"
+    let good = "<channel id=\"TELE.1.tr\"><display-name>TELE 1</display-name></channel>${hour_of("TELE.1.tr", "Ekonomi")}"
+    let c = catalog("${channel_line("", "TR: TELE1 HD")}${channel_line("", "TR: ATV")}")
+    assert now_of(guide("<tv>$junk$good${hour_of("atv.tr", "Haber")}</tv>"), c, 0) == "Ekonomi"
+    let alone = guide("<tv>$junk${hour_of("atv.tr", "Haber")}</tv>")
+    assert now_of(alone, c, 0) == "" && now_of(alone, c, 1) == "Haber"
+    // A later guide may know more.
+    let m = GuideMaker.new(NOW)
+    pour(mut m, "<tv>$junk</tv>", 100)
+    m.next_source()
+    pour(mut m, "<tv>$good</tv>", 100)
+    assert now_of(opened(m.finish()), c, 0) == "Ekonomi"
+}
+
+test "a_programme_with_the_name_of_its_channel_stays_among_others" {
+    let g = guide("<tv>${hour_of("NTV.tr", "NTV")}${on("NTV.tr", "20261229170000", "20261229180000", "Haber")}</tv>")
+    assert plan(g, "NTV.tr").len() == 2
+}
+
+test "hours_to_watch_again_need_no_name" {
+    let m = GuideMaker.new(NOW)
+    m.keep_past(86400)
+    pour(mut m, hour_of("HALK.TV.tr", "Halk Tv"), 5000)
+    assert Guide.read(m.finish().view_of())?.slots(0).len() == 1
+}
