@@ -16,6 +16,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player.Listener
 import androidx.media3.common.Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
 import androidx.media3.common.Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS
+import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
@@ -65,6 +66,7 @@ class Player(private val context: Context) : Machine {
     private var began = 0L
     private var asked = 0L
     @Volatile private var heard = 0L // when data last came
+    private val stall = Stall()
     private var choices = listOf<Pair<Tracks.Group, Int>>()
 
     /**
@@ -189,7 +191,7 @@ class Player(private val context: Context) : Machine {
     }
 
     private fun open() {
-        shown = false; resting = false; parked = false; began = now()
+        shown = false; resting = false; parked = false; began = now(); stall.reset()
         // An address of a kind that this player does not know throws here.
         try {
             val a = Address.of(item!!.url); val at = Uri.parse(a.url); val m = MediaItem.fromUri(at); val hls = Util.inferContentType(at) == C.CONTENT_TYPE_HLS
@@ -230,6 +232,8 @@ class Player(private val context: Context) : Machine {
             if (Retry.cutShort(exo.currentPosition, length(), i.live) && (i.live || !tries.over(exo.currentPosition))) return broke(Why.UNAVAILABLE)
             return enter(Phase.ENDED)
         }
+        if (!shown || !i.live || !exo.playWhenReady) stall.reset()
+        else if (stall.stands(now(), place(), heard)) { Log.i("BOX", "stands still quiet=${now() - heard} buffer=${exo.totalBufferedDuration}"); return broke(Why.UNAVAILABLE) }
         if (shown) keep = if (i.live) 0 else exo.currentPosition
         tries.plays(exo.isPlaying, heard)
         enter(when {
@@ -308,6 +312,11 @@ class Player(private val context: Context) : Machine {
         item == null || item!!.live -> 0
         shown && !resting && !parked && phase != Phase.FAILED -> exo.currentPosition
         else -> keep
+    }
+    /** The place in the stream itself: a live HLS list moves along, and the place in it stays the same. */
+    private fun place(): Long {
+        val t = exo.currentTimeline
+        return exo.currentPosition - if (t.isEmpty) 0 else t.getPeriod(exo.currentPeriodIndex, Timeline.Period()).positionInWindowMs
     }
     private fun length(): Long {
         if (item?.live != false) return 0
