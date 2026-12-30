@@ -79,7 +79,7 @@ class Remote(
                 "guide_pick" -> { val new = shared.pick(m.getString("key"), m.getString("id")); ok(); if (new) told() }
                 "seen" -> { val new = shared.seen(m.getString("key")); ok(); if (new) told() }
                 "unseen" -> { val new = shared.unseen(m.getString("key")); ok(); if (new) told() }
-                "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok(); onHouse() }
+                "place" -> { positions.given(m.getString("key"), m.getLong("pos"), m.getLong("dur"), m.getLong("at")); ok(); if (m.getString("key").startsWith("-")) told() else onHouse() }
                 "phones" -> reply(JSONObject().put("t", "phones").put("n", n).put("phones", JSONArray(phones.all().map {
                     JSONObject().put("id", it.id).put("name", it.name).put("me", it.id == phone.id)
                 })))
@@ -111,13 +111,14 @@ class Remote(
     fun mine(keys: List<String>, on: Boolean) { var new = false; for (k in keys) new = shared.fav(k, on) || new; if (new) told() }
     fun hide(kind: Int, names: List<String>, on: Boolean) { if (shared.hide(kind, names, on)) told() }
     /** Takes a film or a series off the row of what was begun; the place itself stays. */
-    fun off(key: String) { positions.off(key); onHouse() }
-    fun order(newest: Boolean) { positions.order(newest); onHouse() }
+    fun off(key: String) { positions.off(key); told() }
+    fun order(newest: Boolean) { positions.order(newest); told() }
     fun speak(to: String) { onSpeak(to); tell() }
     fun resize(to: Int) { size = to; onSize(to); tell() }
     fun unpair(id: String) { if (phones.remove(id)) drop(id) }
     /** A command about the list, as a phone would give it. */
     fun desk(what: String) { desk(JSONObject().put("t", what)) }
+    /** The phones ask for the places when they hear it. */
     private fun told() { cast(shared.json()); onHouse() }
     val watching: List<Item> get() = items
     val at get() = index

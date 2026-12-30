@@ -253,9 +253,14 @@ fn State.house_heard(mut s: State, r: Reply) -> bool {
     true
 }
 
+/// Whether it is the answer to a question from here.
+fn was_asked(text: str) -> bool { (std.json.Cursor.new(std.bytes.of_str(text)).u64_or("n", 0) catch { _ => 0 }) != 0 }
+
 /// What the link read for the house.
 fn State.house_news(mut s: State) {
     for x in std.mem.take(mut s.link.shared) {
+        // Told to all: a row or the order of episodes may have changed, and those are among the places.
+        if !was_asked(x) { s.ask_places() }
         let groups = s.house.wish_text()
         if !s.house.take_shared(x) { continue }
         if s.house.wish_text() != groups && s.status == .Ready { s.regrouped() } else { s.resolve() }

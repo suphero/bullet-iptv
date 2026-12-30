@@ -177,6 +177,9 @@ class RemoteTest {
         ok(say("""{"t":"seen","key":"k"}""")); assertEquals("k", shared.json().getJSONArray("recent").getString(0))
         ok(say("""{"t":"unseen","key":""}""")); assertEquals(0, shared.json().getJSONArray("recent").length())
         assertEquals("bad", why(say("""{"t":"place","key":"a","pos":-5,"dur":1,"at":0}""")))
+        // Where somebody is in a film is not news for all; what a row or a page looks like is.
+        sent.clear(); ok(say("""{"t":"place","key":"b","pos":700000,"dur":$HOUR,"at":0}""")); assertEquals(0, sent.size)
+        ok(say("""{"t":"place","key":"-order","pos":1,"dur":0,"at":5}""")); assertEquals("shared", sent.single().getString("t"))
     }
 
     @Test fun aPhoneChoosesTheLanguage() {
@@ -248,6 +251,8 @@ class RemoteTest {
         sent.clear(); r.mine(listOf("a", "b"), true); assertEquals(1, sent.size); assertEquals("shared", sent[0].getString("t")); assertEquals(2, shared.json().getJSONArray("fav").length())
         r.mine(listOf("a", "b"), false); r.mine(listOf("a"), false); assertEquals(2, sent.size); assertEquals(0, shared.json().getJSONArray("fav").length())
         val was = asked; r.off("a"); assertEquals(was + 1, asked)
+        // The phones ask for places only when they hear something: what the TV's pages change among them is said.
+        sent.clear(); r.off("a"); r.order(true); assertEquals(listOf("shared", "shared"), sent.map { it.getString("t") })
         val e = positions.since(0).single { it.key == "-a" }; assertTrue(e.at >= (positions.since(0).find { it.key == "a" }?.at ?: 0))
     }
 }

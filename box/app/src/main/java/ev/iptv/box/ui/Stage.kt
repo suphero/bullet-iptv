@@ -434,11 +434,13 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
                 val begun = was == null || newest != f.newest
                 next = f.next; seasons = f.seasons; season = f.season; episodes = f.episodes; going = f.going; group = f.group; newest = f.newest
                 if (begun) { episode = maxOf(0, episodes.indexOf(next)); first = 0 }
-                button = button.coerceAtMost(buttons().size - 1); invalidate()
+                stay(); invalidate()
             }
         }
         private fun fill() { val s = seasons[season]; book.ask({ it.ask(Ask.EPISODES, rec, s) }) { if (seasons.getOrNull(season) == s) { episodes = it; episode = 0; first = 0; invalidate() } } }
 
+        /** On the same button. While the entry is asked for again there is only one, and that would play. */
+        private fun stay() { if (book.tile(next) != null) button = button.coerceAtMost(buttons().size - 1) }
         private fun buttons(): List<Pair<String, () -> Unit>> {
             val t = book.tile(next)?.card ?: return listOf(Said.say("play") to { hands.play(next, false) }); val out = ArrayList<Pair<String, () -> Unit>>()
             val begun = t.pos >= 60 && !t.done
@@ -489,7 +491,7 @@ class Stage(context: Context, private val book: Book, private val hands: Hands) 
             val facts = listOfNotNull(t.card.year.takeIf { it > 0 }?.toString(), group.ifEmpty { null }, if (t.card.kind == SHOW) Said.count("episodes", t.card.episodes) else null,
                 t.card.takeIf { it.kind == FILM && it.pos >= 60 && !it.done && it.dur > 0 }?.let { Said.count("minutes_left", (it.dur - it.pos + 59) / 60) })
             size(30f, MUTED); say(c, facts.joinToString(", "), x, 244f, wide)
-            var bx = x; var by = 290f
+            stay(); var bx = x; var by = 290f
             buttons().forEachIndexed { i, (s, _) ->
                 size(30f, WHITE, true); if (bx > x && bx + text.measureText(s) + 64 > WIDE - SIDE) { bx = x; by += 88 } // a second line for long words
                 bx = button(c, s, bx, by, on && zone == 0 && i == button) + 20
