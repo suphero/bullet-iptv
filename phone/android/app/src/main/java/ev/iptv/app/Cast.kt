@@ -174,14 +174,18 @@ class Cast(private val context: Context, private val post: (Int, Int, ByteArray)
     private fun look() {
         val nsd = context.getSystemService(NsdManager::class.java) ?: return
         val queue = ArrayDeque<NsdServiceInfo>()
-        var busy = false
+        var busy = false; var again = 20
         fun next() {
             val s = queue.removeFirstOrNull() ?: run { busy = false; return }
             busy = true // older systems resolve only one at a time
             @Suppress("DEPRECATION")
             nsd.resolveService(s, object : NsdManager.ResolveListener {
                 override fun onServiceResolved(r: NsdServiceInfo) { main.post { found(r); next() } }
-                override fun onResolveFailed(r: NsdServiceInfo, code: Int) { Log.i("IPTV", "CAST resolve failed $code"); main.post { next() } }
+                override fun onResolveFailed(r: NsdServiceInfo, code: Int) {
+                    Log.i("IPTV", "CAST resolve failed $code")
+                    // A box is being resolved at this moment.
+                    if (code == NsdManager.FAILURE_ALREADY_ACTIVE && again-- > 0) main.postDelayed({ queue.addFirst(s); next() }, 200) else main.post { next() }
+                }
             })
         }
         val listener = object : NsdManager.DiscoveryListener {

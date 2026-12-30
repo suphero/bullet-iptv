@@ -164,7 +164,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     /** Without a box or a stream nothing ticks; the programmes on the screen still have to move on. */
     private fun minute() { main.postDelayed({ if (!ticking) post(TICK); minute() }, 60_050 - System.currentTimeMillis() % 60_000) }
 
-    /** Looks for a box whose address changed, for a few seconds. */
+    /** Looks for boxes, for a few seconds: one whose address changed, or one to pair with. */
     private fun look() {
         val nsd = context.getSystemService(NsdManager::class.java) ?: return
         val found = object : NsdManager.DiscoveryListener {
@@ -180,13 +180,14 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
     }
 
     @Suppress("DEPRECATION")
-    private fun resolve(nsd: NsdManager, s: NsdServiceInfo) = nsd.resolveService(s, object : NsdManager.ResolveListener {
+    private fun resolve(nsd: NsdManager, s: NsdServiceInfo, tries: Int = 10): Unit = nsd.resolveService(s, object : NsdManager.ResolveListener {
         override fun onServiceResolved(r: NsdServiceInfo) {
             val id = r.attributes["i"]?.let { String(it) } ?: return
             val host = (r.host as? Inet4Address)?.hostAddress ?: return
             post(FOUND, 0, "$id\n$host\n${r.port}".toByteArray())
         }
-        override fun onResolveFailed(r: NsdServiceInfo, code: Int) {}
+        /** Older systems resolve only one at a time, and Chromecasts are looked for at the same moment. */
+        override fun onResolveFailed(r: NsdServiceInfo, code: Int) { if (code == NsdManager.FAILURE_ALREADY_ACTIVE && tries > 0) main.postDelayed({ resolve(nsd, s, tries - 1) }, 300) }
     })
 
     private companion object {
