@@ -79,6 +79,7 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         all.append(Row(name: Said.say("atv.recent_cleared")) { [unowned self] in sure { h.house.unseen(nil) } })
         all.append(Row(name: Said.say("privacy"), value: "github.com/suphero/bullet-iptv/PRIVACY.md")) // the Apple TV has no browser
         all.append(Row(name: Said.say("licences"), value: "github.com/suphero/bullet-iptv"))
+        all.append(Row(name: Said.say("version"), value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""))
         return all
     }
     private func sure(_ act: @escaping () -> Void) {

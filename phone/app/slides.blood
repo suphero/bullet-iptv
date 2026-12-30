@@ -1,4 +1,4 @@
-/// What a chosen Chromecast shows while nothing plays: films of the home page, one picture after another.
+/// What a chosen Chromecast shows while nothing plays: films from all over the list, one picture after another.
 /// The shell draws each picture, and the server that feeds films gives it to the Chromecast's own player.
 namespace phoneapp
 
@@ -26,12 +26,27 @@ fn Cast.turn_page(mut c: Cast, now: u64, mut out: Vec<Order>) {
         for o in c.leave(now) { out.push(o.clone()) }
         return
     }
+    if c.pic == c.pics.len() { c.mix(now) }
     let p = c.pics[c.pic]
     let body = "${p.at}\n${p.title}\n${p.more}"
-    c.pic = (c.pic + 1) % c.pics.len()
+    c.pic += 1
     c.pic_n += 1
     c.pic_due = now + SLIDE_MS
     out.push(.Slide { n: c.pic_n, body })
+}
+
+/// All were shown: the same ones again in another order, and not the last one twice in a row.
+fn Cast.mix(mut c: Cast, now: u64) {
+    let end = c.pics.len() - 1
+    let last = c.pics[end].at.clone()
+    let r = std.rand.seeded(now)
+    r.shuffle(mut c.pics)
+    if end > 0 && c.pics[0].at == last {
+        let first = c.pics[0].clone()
+        c.pics[0] = c.pics[end].clone()
+        c.pics[end] = move first
+    }
+    c.pic = 0
 }
 
 fn Cast.slid(mut c: Cast, n: u32, url: str, mut out: Vec<Order>) {
@@ -41,23 +56,14 @@ fn Cast.slid(mut c: Cast, n: u32, url: str, mut out: Vec<Order>) {
     c.pic_ask = c.number
 }
 
-/// The first film of each row of the home page, then the second of each, and so on. What someone watched is nobody
-/// else's business, so the rows of one's own are left out; and so are adult films, whatever the page shows.
+/// Other films each time. What someone watched is nobody else's business, so it has no part in the choice.
 fn State.slides(s: State) -> Vec<CastPic> {
     let out: Vec<CastPic> = []
     if !s.casting() || s.house.cast.samsung() || !s.house.slides || s.status != .Ready { return out }
-    let had: Set<u32> = Set.new()
-    for i in 0..ROW_ITEMS {
-        for r in s.rows {
-            if (r.what != .Arrived && r.what != .Group) || i >= r.items.len() { continue }
-            let rec = r.items[i]
-            let x = s.cat.rec(rec)
-            let g = s.cat.group(x.group)
-            if g.kind != .Film || g.hidden_by_default || x.logo_len == 0 || !had.insert(rec) { continue }
-            let (title, more) = liste.billing(s.cat.name(rec))
-            out.push(CastPic { at: "${s.version}\n${x.logo_at}\n${x.logo_len}", title, more })
-            if out.len() == SLIDES_FILMS { return out }
-        }
+    for rec in s.cat.showing(s.hidden, s.arrived_, SLIDES_FILMS, s.day_ms()) {
+        let x = s.cat.rec(rec)
+        let (title, more) = liste.billing(s.cat.name(rec))
+        out.push(CastPic { at: "${s.version}\n${x.logo_at}\n${x.logo_len}", title, more })
     }
     if out.len() < 2 { [] } else { out } // one alone would only stand there
 }

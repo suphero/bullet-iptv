@@ -75,9 +75,9 @@ class MainActivity : Activity() {
         s.book.onChange = { new -> browser?.refresh(new); if (new) films(s); air() }; s.book.onTiles = { browser?.tiles() }
         browser?.refresh(true); films(s)
     }
-    /** What the waiting screen shows, from the list at hand. */
+    /** What the waiting screen shows, from the list at hand: other films each time. */
     private fun films(s: BoxService) = s.book.ask({ k ->
-        k.ask(Ask.SHOWCASE).toList().mapNotNull { r ->
+        k.ask(Ask.SHOWCASE, kotlin.random.Random.nextInt()).toList().mapNotNull { r ->
             val x = Card.of(k, r) ?: return@mapNotNull null; val b = k.text(Text.BILLING, r)
             Film(s.book.address(x.logoAt, x.logoLen) ?: return@mapNotNull null, b.substringBefore('\n'), b.substringAfter('\n'))
         }
@@ -94,7 +94,7 @@ class MainActivity : Activity() {
         fill?.let { if (!on || s.item?.key != of) close() else player.panel.menu = Menu(it(s), player.panel.menu) }
         if (on == playing) return
         playing = on
-        if (on) { idle.removeCallbacks(tire); lay() } else awake()
+        if (on) { idle.removeCallbacks(tire); lay() } else { awake(); BoxService.now?.let(::films) }
     }
 
     /** The channel whose programme was asked for, and whether the bar has shown it once its picture was there. */

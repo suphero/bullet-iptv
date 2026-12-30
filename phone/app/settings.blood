@@ -68,10 +68,14 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
     let all = s.setting_lines()
     let y = s.y_of(SETTINGS)
     let first = std.num.min<u64>((y / LINE_H).to_u64(), all.len())
-    let end = std.num.min<u64>(all.len(), first + (s.room(SETTINGS) / LINE_H).to_u64() + 2)
-    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - y, sticky: .None, count: all.len() }
+    let end = std.num.min<u64>(all.len() + 1, first + (s.room(SETTINGS) / LINE_H).to_u64() + 2)
+    let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - y, sticky: .None, count: all.len() + 1 }
     v.list("settings", ui.Box { h: .Fill }, at) { mut v =>
         for i in at.first..at.end {
+            if i == all.len() {
+                v.row_ix(i, ui.Box { h: .Fixed(LINE_H) }) { mut v => signature(mut v, s.tongue) }
+                continue
+            }
             let l = all[i]
             v.row_ix(i, ui.Box { h: .Fixed(LINE_H), pad: ui.Insets { left: SIDE, top: 0.0, right: SIDE, bottom: 6.0 } }) { mut v =>
                 if l.what is .Some(what) { setting(mut v, what, l.name, l.about, l.msg, l.side) }
@@ -84,6 +88,21 @@ fn settings_page(s: State, mut v: ui.View<Msg>) {
                 }
             }
         }
+    }
+}
+
+fn version_line(k: Tongue) -> str { "${k.say("version")} $VERSION" }
+
+/// Under the last line: whose settings these are, and which version runs.
+fn signature(mut v: ui.View<Msg>, k: Tongue) {
+    v.col("signature", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 3.0 }) { mut v =>
+        v.row("name", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, gap: 8.0 }) { mut v =>
+            mark(mut v, "mark", 22.0)
+            let bold = v.style(words(17.0, SEMIBOLD, ink()))
+            v.text("words", "Bullet IPTV", bold)
+        }
+        let quiet = v.style(words(13.0, REGULAR, muted()))
+        v.text("version", version_line(k), quiet)
     }
 }
 

@@ -1,0 +1,33 @@
+namespace liste
+
+/// Films for a screen that waits, at most `most`, in no order: the groups take turns, so that a large one does not push the
+/// others out, and each gives any of its films, not its first. What is new takes its turn as a group does.
+/// Only films with a picture, and never those of adult groups, whatever is shown on the pages. The same `seed` gives the same.
+pub fn Catalog.showing(c: Catalog, h: Hidden, arrived: [u32], most: u64, seed: u64) -> Vec<u32> {
+    let r = std.rand.seeded(seed)
+    let groups = c.groups(.Film).filter { g => !h.has(g) && !c.group(g).hidden_by_default }
+    r.shuffle(mut groups)
+    let pools: Vec<Vec<u32>> = [arrived.to_vec()]
+    for g in groups { pools.push(c.items(g).to_vec()) }
+    let longest: u64 = 0
+    for p in mut pools {
+        r.shuffle(mut p)
+        longest = std.num.max<u64>(longest, p.len())
+    }
+    let out: Vec<u32> = []
+    let had: Set<u32> = Set.new()
+    for i in 0..longest {
+        for k in 0..pools.len() {
+            if out.len() == most { break }
+            if i >= pools[k].len() { continue }
+            let rec = pools[k][i]
+            let x = c.rec(rec)
+            let g = c.group(x.group)
+            if g.kind != .Film || g.hidden_by_default || h.has(x.group) || x.logo_len == 0 || !had.insert(rec) { continue }
+            out.push(rec)
+        }
+        if out.len() == most { break }
+    }
+    r.shuffle(mut out)
+    out
+}

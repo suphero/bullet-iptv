@@ -193,3 +193,27 @@ priv fn eye(p: Pen, mut c: ui.canvas.Ctx) {
     p.path(mut c, [2.5, 12.0, 6.0, 8.0, 12.0, 5.5, 18.0, 8.0, 21.5, 12.0, 18.0, 16.0, 12.0, 18.5, 6.0, 16.0, 2.5, 12.0])
     p.arc(mut c, 12.0, 12.0, 2.8, 0.0, ROUND)
 }
+
+/// The app's mark, in its own colours: the triangle and the bullet of tools/icons.py, moved into 23 by 24.
+fn mark(mut v: ui.View<Msg>, key: str, tall: f32) {
+    let p = Pen { k: tall / 24.0, ink: amber() }
+    let bullet = Pen { k: p.k, ink: ink() }
+    v.canvas_static(key, ui.Size { w: 23.0 * p.k, h: tall }) { mut c =>
+        p.fan(mut c, [0.0, 2.23, 0.3, 1.11, 1.12, 0.29, 2.24, 0.0, 3.36, 0.29, 10.84, 4.64, 10.84, 19.36, 3.36, 23.71, 2.24, 24.0, 1.12, 23.71, 0.3, 22.89, 0.0, 21.77])
+        p.fan(mut c, [8.0, 2.99, 18.03, 8.82, 12.03, 8.82, 11.19, 9.17, 10.84, 10.0, 8.0, 10.0])
+        p.fan(mut c, [8.0, 21.01, 18.03, 15.18, 12.03, 15.18, 11.19, 14.83, 10.84, 14.0, 8.0, 14.0])
+        bullet.fan(mut c, [11.71, 10.43, 11.93, 9.9, 12.45, 9.69, 16.16, 9.69, 16.16, 14.31, 12.45, 14.31, 11.93, 14.1, 11.71, 13.57])
+        bullet.fan(mut c, [16.78, 9.69, 17.53, 9.69, 19.64, 10.01, 21.31, 10.8, 22.39, 11.67, 22.52, 12.0, 22.39, 12.33, 21.31, 13.2, 19.64, 13.99, 17.53, 14.31, 16.78, 14.31])
+    }
+}
+
+/// A filled shape whose every corner can be seen from its first. Only its outline is smoothed: smoothed inside, the seams would show.
+priv fn Pen.fan(p: Pen, mut c: ui.canvas.Ctx, at: [f32]) {
+    let last = at.len() / 2 - 2
+    for i in 1..=last {
+        let seams = (if i > 1 { ui.engine.TRI_SHARP_AB } else { 0u32 }) | (if i < last { ui.engine.TRI_SHARP_CA } else { 0u32 })
+        c.tri_solid(p.corner(at, 0), p.corner(at, i), p.corner(at, i + 1), p.ink, seams)
+    }
+}
+
+priv fn Pen.corner(p: Pen, at: [f32], i: u64) -> ui.canvas.Pt { ui.canvas.Pt.new(at[2 * i] * p.k, at[2 * i + 1] * p.k) }

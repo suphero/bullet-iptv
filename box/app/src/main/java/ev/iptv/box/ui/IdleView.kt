@@ -28,8 +28,8 @@ import java.util.concurrent.Executors
 class IdleView(context: Context, private val trouble: () -> Boolean, private val lonely: () -> Boolean, private val invite: () -> Invite?) : View(context) {
     /** Someone asked for the code. */
     var pairing = false; set(v) { field = v; wake() }
-    /** What is shown in turn. Begins somewhere in it, so that the first film is not always the same. */
-    var films: List<Film> = emptyList(); set(v) { field = v; at = if (v.isEmpty()) 0 else (Math.random() * v.size).toInt() }
+    /** What is shown in turn; then the same ones again in another order. */
+    var films: List<Film> = emptyList(); set(v) { field = v; at = 0 }
 
     private var at = 0
     private var now: Poster? = null
@@ -71,7 +71,8 @@ class IdleView(context: Context, private val trouble: () -> Boolean, private val
 
     /** Fetches and draws the one that comes next. One whose picture cannot be had is passed over. */
     private fun next() {
-        val f = films[at % films.size]; at++; making = true
+        if (at >= films.size) { val last = films.last(); films = films.shuffled().let { if (it[0] === last) it.drop(1) + last else it } }
+        val f = films[at++]; making = true
         worker.execute {
             val p = try { Pictures.file(context, f.url)?.let { maker.make(it, f) } } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null }
             post {

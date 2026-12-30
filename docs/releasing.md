@@ -24,7 +24,7 @@ One command on the Mac makes a release of every app:
 2. Checks that `main` is committed and has everything GitHub has.
 3. Runs all tests, then builds the packages. One fault stops it.
 4. Looks into each package: id, version, number and, for Android, the signature.
-5. Commits `VERSION` if it changed.
+5. Commits `VERSION`, and `phone/app/words.blood` that carries it into the phones, if they changed.
 6. Uploads: Apple's packages to App Store Connect, where TestFlight has them too, and Android's to the internal test track.
 7. Waits until Apple has processed the builds, then fills in version, news and build.
 8. **Shows everything and asks.** Only typing the version sends it for review. Any other answer ends the command; `./release.sh submit 1.2.3` asks again later.
@@ -36,7 +36,7 @@ Logs and the state of a release are in `build/release/`, which Git ignores.
 
 ## Numbers
 
-- The version is in `VERSION`, and every app takes it from there.
+- The version is in `VERSION`, and every app takes it from there. The settings show it at their end.
 - The build number is one higher than the highest number any store has. It is the same for all apps of a release.
 - Google Play has one listing for phone and TV, so the phone's version code is 1000 + number and the TV's 2000 + number. A release of only one of them keeps the other's build.
 

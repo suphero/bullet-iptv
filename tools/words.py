@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Makes phone/app/words.blood from the languages in phone/words. The builds run it. Run from the repo's root.
+"""Makes phone/app/words.blood from the languages in phone/words and the version in VERSION, or in BULLET_VERSION. The builds run it. Run from the repo's root.
 
 A language is one file, like de.json: the texts by their keys, and "language" with its own name. A text that it lacks is
 taken from en.json. {0} stands for what is filled in. A text about a number may be {"one": "...", "other": "..."}.
 Fails when the code asks for a key that en.json does not have, or when a language fills in other things than English."""
-import json, pathlib, re, sys
+import json, os, pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 HOME = ROOT / 'phone/words'
@@ -46,7 +46,9 @@ names = [('en', english)] + list(others.items())
 # "one" falls back to the same language's plain text, and only then to English.
 text = lambda code, w, k: w.get(k) or (w.get(k[:-4]) if k.endswith('.one') else None) or english[k]
 keys = sorted(english, key=lambda k: k.encode())
-out = ['/// Made by tools/words.py from phone/words. Do not edit.', 'namespace phoneapp', '',
+version = os.environ.get('BULLET_VERSION') or (ROOT / 'VERSION').read_text().strip()
+out = ['/// Made by tools/words.py from phone/words and VERSION. Do not edit.', 'namespace phoneapp', '',
+       f'const VERSION: str = {q(version)}', '',
        f'const LANGUAGES: [(str, str); {len(names)}] = [' + ', '.join(f'({q(c)}, {q(w.get("language", c))})' for c, w in names) + ']', '',
        f'const WORD_KEYS: [str; {len(keys)}] = [', *(f'    {q(k)},' for k in keys), ']', '',
        f'const WORDS: [[str; {len(names)}]; {len(keys)}] = [', *('    [' + ', '.join(q(text(c, w, k)) for c, w in names) + '],' for k in keys), ']', '']
