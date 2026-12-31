@@ -181,6 +181,14 @@ The app does not record, save or convert streams into files. Source code: {URL}'
 # What is new, line by line, each with the apps it is true for: ios, mac, tvos, android (phone and tablet), tv (Android TV).
 # An app without a line has nothing new and is left out of the release. The key is the version in the file VERSION.
 NEWS = {
+    '1.2.0': [
+        ('tvos tv',
+         'After three hours without a key the TV asks whether anybody still watches, and stops when nobody answers. The settings change the hours or turn it off.',
+         'Üç saat hiçbir tuşa basılmazsa TV hâlâ izleyen var mı diye sorar, cevap gelmezse durur. Süre ayarlardan değişir ya da kapatılır.'),
+        ('tv',
+         'Notices on many TVs that the TV was turned off, and frees the connection.',
+         'Birçok TV\'de televizyonun kapatıldığını fark eder ve bağlantıyı boşa çıkarır.'),
+    ],
     '1.1.0': [
         ('ios mac tvos',
          'Programme guide: what is on now and next, and a guide by time. It comes from the guide your list names or from an address you enter.',
