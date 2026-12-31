@@ -144,11 +144,12 @@ final class InfoBar: UIView {
             if let on { layoutIfNeeded(); width.constant = track.bounds.width * min(1, max(0, CGFloat(now - on.from) / CGFloat(max(1, on.to - on.from)))) }
         }
         word.textColor = aim == nil ? Look.amber : .white
-        word.text = trouble(x)
+        word.text = x.asking ? nil : trouble(x)
         word.isHidden = word.text == nil
-        about.text = word.isHidden ? on?.about : nil; about.isHidden = about.text?.isEmpty != false
+        about.text = word.isHidden && !x.asking ? on?.about : nil; about.isHidden = about.text?.isEmpty != false
+        if x.asking { title.text = Said.say("tv.still"); sub.text = Said.say("tv.still_help"); sub.isHidden = false; sub.textColor = .white; times.isHidden = true }
         let wait = s.phase == .opening || s.phase == .waiting; if wait { spin.startAnimating() } else { spin.stopAnimating() }
-        stays = wait || s.phase == .failed || s.phase == .paused || s.phase == .ended || aim != nil || Home.one.player.dark
+        stays = wait || s.phase == .failed || s.phase == .paused || s.phase == .ended || aim != nil || x.asking || Home.one.player.dark
         if stays { calm?(); calm = nil; fade(1) } else if calm == nil, low.alpha > 0 { poke() }
     }
     private func trouble(_ x: Session) -> String? {

@@ -32,7 +32,7 @@ final class Session {
     private var due: (() -> Void)?
     var next: Item? { items.indices.contains(index + 1) ? items[index + 1] : nil }
 
-    static let park = 5 * 60_000, leave = 60 * 60_000, settle = 500
+    static let park = 5 * 60_000, leave = 60 * 60_000, settle = 500, hour = 3_600_000, answer = 2 * 60_000
     init(_ player: Player, _ house: House, later: @escaping Later) { self.player = player; self.house = house; self.later = later }
 
     /// Plays one of `all`; without `from` a film goes on where it was left.
@@ -68,7 +68,25 @@ final class Session {
     }
     func seek(_ ms: Int) { if let i = status.item, !i.live { calm(); status.pos = max(0, ms); player.seek(status.pos); onAct(); onState() } }
     func choose(sound: Bool, _ id: Int) { if status.item != nil { if sound { player.audio(id) } else { player.subtitle(id) } } }
-    func stop() { due?(); due = nil; calm(); keep(); rested(); beat?(); beat = nil; items = []; index = 0; status = Status(); player.close(); onState() }
+    func stop() { due?(); due = nil; calm(); trust(); keep(); rested(); beat?(); beat = nil; items = []; index = 0; status = Status(); player.close(); onState() }
+
+    /// The TV asks whether anybody still watches: a channel would hold the subscription's only connection all night, the TV switched off.
+    private(set) var asking = false
+    /// After so many hours without a key; 0 is never.
+    private(set) var alone = 3
+    var onAlone: (Int) -> Void = { _ in }
+    private var doubt: (() -> Void)?
+    private var busy: Bool { status.item != nil && (countdown != nil || ![.idle, .ended, .failed].contains(status.phase)) }
+
+    /// A person is there and touched the remote. What goes on by itself, like the next episode, does not count.
+    func here() {
+        let asked = asking
+        trust()
+        if alone > 0 { doubt = later(alone * Self.hour) { [weak self] in guard let self else { return }; doubt = nil; if busy { asking = true; doubt = later(Self.answer) { [weak self] in self?.stop() }; onState() } } }
+        if asked { onState() }
+    }
+    private func trust() { doubt?(); doubt = nil; asking = false }
+    func leave(_ hours: Int) { alone = hours; onAlone(hours); here() }
 
     /// The app is behind another one. The player lets go of the stream by itself.
     func left() { guard let i = status.item else { return }; if i.live || countdown != nil { stop() } else { keep() } }

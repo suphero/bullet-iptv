@@ -24,6 +24,8 @@ final class Home {
         lists.onChange = { [unowned self] in tell(false, settingsOnly: true) }
         lists.onUse = { [unowned self] in book.other(); showGuide(); read() }
         player.news = session.heard
+        session.leave(UserDefaults.standard.object(forKey: "alone") as? Int ?? 3)
+        session.onAlone = { UserDefaults.standard.set($0, forKey: "alone") }
         house.onChange = { [unowned self] in stir() }
         book.onNews = { [unowned self] in house.arrivedNow($0) }
         book.onChange = { [unowned self] in tell($0) }
@@ -175,11 +177,24 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     func scene(_ s: UIScene, willConnectTo: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let s = s as? UIWindowScene else { return }
-        let w = UIWindow(windowScene: s); w.overrideUserInterfaceStyle = .dark; w.tintColor = Look.amber; w.backgroundColor = Look.ground; window = w
+        let w = Window(windowScene: s); w.overrideUserInterfaceStyle = .dark; w.tintColor = Look.amber; w.backgroundColor = Look.ground; window = w
         w.rootViewController = Tabs(); w.makeKeyAndVisible(); Home.one.start()
     }
     func sceneDidEnterBackground(_ s: UIScene) { Home.one.session.left(); Home.one.gate.close() }
-    func sceneWillEnterForeground(_ s: UIScene) { Home.one.beat() }
+    func sceneWillEnterForeground(_ s: UIScene) { Home.one.session.here(); Home.one.beat() }
+}
+/// Every key and every touch of the remote comes by here first. The one that says somebody still watches does nothing else, however long it is held.
+final class Window: UIWindow {
+    private var answering = false
+    override func sendEvent(_ e: UIEvent) {
+        let presses = (e as? UIPressesEvent)?.allPresses ?? [], touches = e.allTouches ?? []
+        if presses.contains(where: { $0.phase == .began }) || touches.contains(where: { $0.phase == .began }) {
+            if Home.one.session.asking { answering = true }
+            Home.one.session.here()
+        }
+        if !answering { return super.sendEvent(e) }
+        if presses.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }), touches.allSatisfy({ $0.phase == .ended || $0.phase == .cancelled }) { answering = false }
+    }
 }
 
 final class Tabs: UITabBarController {

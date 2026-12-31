@@ -68,6 +68,8 @@ class Settings: Page, UITableViewDataSource, UITableViewDelegate {
         else { all.append(Row(name: Said.say("tv.guide"), value: guideLately()) { [unowned self] in go(Said.say("tv.guide")) { $0.guideRows() } }) }
         all.append(Row(name: Said.say("groups_and_pin"), value: shown(groups.flatMap { $0 })) { [unowned self] in go(Said.say("groups_and_pin")) { $0.groupRows() } })
         all.append(Row(name: Said.say("subtitle_size"), value: sizes[h.size]) { [unowned self] in go(Said.say("subtitle_size")) { s in sizes.enumerated().map { i, n in s.pick(n, i == h.size) { h.resize(i) } } } })
+        func after(_ hours: Int) -> String { hours == 0 ? Said.say("off") : Said.count("tv.alone_after", hours) }
+        all.append(Row(name: Said.say("tv.alone"), value: after(h.session.alone)) { [unowned self] in go(Said.say("tv.alone")) { s in [1, 2, 3, 4, 6, 0].map { n in s.pick(after(n), n == h.session.alone) { h.session.leave(n) } } } })
         all.append(Row(name: Said.say("app_language"), value: Said.all.first { $0.code == Said.lang }?.name ?? "") { [unowned self] in go(Said.say("app_language")) { s in Said.all.map { l in Row(name: l.name, on: l.code == Said.lang) { Said.speak(l.code); (s.tabBarController as? Tabs)?.speak(5) } } } })
         all.append(Row(name: Said.say("atv.clear_history")) { [unowned self] in go(Said.say("atv.clear_history")) { s in [
             Row(name: Said.say("atv.continue_cleared")) { [unowned s] in s.sure { h.house.offAll() } },

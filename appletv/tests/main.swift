@@ -101,6 +101,39 @@ test("the app is left: a film rests, a channel ends") { let r = Rig()
     let q = Rig(); q.session.watch([ch1], 0); q.say(.playing); q.session.left(); same(q.session.status.item == nil, true)
 }
 
+// Whether anybody still watches
+
+let hours3 = 3 * 3_600_000
+/// Something plays, and a person began it just now.
+func plays(_ all: [Item]) -> Rig { let r = Rig(); r.session.here(); r.session.watch(all, 0); r.say(.playing, 60_000); return r }
+test("after three hours without a key the TV asks, and stops two minutes later") { let r = plays([ch1])
+    r.clock.pass(hours3 - 1_000); same(r.session.asking, false); r.clock.pass(2_000); same(r.session.asking, true); same(r.session.status.phase, .playing)
+    r.clock.pass(117_000); same(r.player.did.last!, "open c1 0"); r.clock.pass(2_000); same(r.player.did.last!, "close"); same(r.session.asking, false); same(r.session.status.item == nil, true)
+}
+test("a key answers, and the hours begin anew") { let r = plays([ch1])
+    r.clock.pass(hours3 + 60_000); r.session.here(); same(r.session.asking, false)
+    r.clock.pass(hours3 - 1_000); same(r.session.asking, false); same(r.player.did, ["open c1 0"]); r.clock.pass(2_000); same(r.session.asking, true)
+}
+test("the picture is told when the question comes and goes") { let r = plays([ch1]); var shown: [Bool] = []; r.session.onState = { shown.append(r.session.asking) }
+    r.clock.pass(hours3); same(shown.last, true); r.session.here(); same(shown.last, false); let n = shown.count; r.session.here(); same(shown.count, n)
+}
+test("episodes that follow by themselves are no answer") { let r = plays([ep1, ep2])
+    r.clock.pass(hours3 - 60_000); r.say(.ended, 3_600_000); r.clock.pass(11_000); same(r.player.did.last!, "open e2 0"); r.say(.playing, 0); r.clock.pass(50_000); same(r.session.asking, true)
+}
+test("the gap before the next episode is asked about too") { let r = plays([ep1, ep2])
+    r.clock.pass(hours3 - 5_000); r.say(.ended, 3_600_000); r.clock.pass(6_000); same(r.session.asking, true); r.clock.pass(121_000); same(r.session.status.item == nil, true)
+}
+test("nothing is asked when nothing plays, nor of what has ended") { let r = plays([ch1])
+    r.session.stop(); r.clock.pass(2 * hours3); same(r.session.asking, false); same(r.player.did, ["open c1 0", "close"])
+    let q = plays([film]); q.clock.pass(hours3 - 60_000); q.say(.ended, 3_600_000); q.clock.pass(62_000 + 120_000); same(q.session.asking, false)
+}
+test("leaving ends the question") { let r = plays([ch1]); r.clock.pass(hours3 + 1_000); r.session.stop(); same(r.session.asking, false); let n = r.player.did.count; r.clock.pass(hours3); same(r.player.did.count, n) }
+test("a film stopped that way keeps its place") { let r = plays([film]); r.say(.playing, 700_000); r.clock.pass(hours3 + 121_000); same(r.session.status.item == nil, true); same(r.house.resume("f"), 700_000) }
+test("the hours can be chosen, and asking turned off") { let r = plays([ch1]); var kept: [Int] = []; r.session.onAlone = { kept.append($0) }
+    r.session.leave(1); same(r.session.alone, 1); same(kept, [1]); r.clock.pass(3_599_000); same(r.session.asking, false); r.clock.pass(2_000); same(r.session.asking, true)
+    r.session.leave(0); same(r.session.asking, false); r.clock.pass(24 * 3_600_000); r.session.here(); r.clock.pass(24 * 3_600_000); same(r.session.asking, false); same(r.player.did, ["open c1 0"])
+}
+
 // Keys
 
 final class Told: Keys.Hands { var did: [String] = []; var s = Status(); var n = 1
