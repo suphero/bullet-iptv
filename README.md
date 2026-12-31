@@ -61,7 +61,7 @@ Times measured with a list of 97,794 entries:
 
 ## Building
 
-Requirements: an Apple silicon Mac, Blood 0.0.23, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358. The Mi Box app also needs `brew install wabt simde`.
+Requirements: an Apple silicon Mac, Blood 0.0.28, Xcode and XcodeGen, Android SDK with NDK 28.2.13676358. The Mi Box app also needs `brew install wabt simde`.
 
 The host files of the UI toolkit that Bullet IPTV did not change are not in the repository. `phone/run.sh build` copies them from Blood's package cache; run `tools/host.py` yourself after a fresh clone if you want to open the Xcode projects or check `phonedroid` before a first build.
 

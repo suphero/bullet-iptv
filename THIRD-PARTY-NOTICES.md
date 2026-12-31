@@ -6,7 +6,7 @@ Bullet IPTV itself is under the GNU General Public License, version 3 (see [LICE
 
 | Part | Where | Licence |
 |---|---|---|
-| Blood UI host code, from [Blood](https://github.com/anomalyco/blood) 0.0.23: the files changed here are in the repository, the others are copied from its packages when building (`tools/host.py`) | `phone/ios/host/`, `phone/droid/`, `phone/android/app/src/main/java/org/bloodlang/` | MIT, text below |
+| Blood UI host code, from [Blood](https://github.com/anomalyco/blood) 0.0.28: the files changed here are in the repository, the others are copied from its packages when building (`tools/host.py`) | `phone/ios/host/`, `phone/droid/`, `phone/android/app/src/main/java/org/bloodlang/` | MIT, text below |
 | Hanken Grotesk | `phone/assets/fonts/` | SIL Open Font License 1.1, `HankenGrotesk-OFL.txt` |
 | Gradle wrapper | `box/gradle/wrapper/`, `phone/android/gradle/wrapper/` | Apache License 2.0 |
 
@@ -23,8 +23,8 @@ These are not in the repository. They end up in the apps you build, so their ter
 | AndroidX, Media3, CameraX, OkHttp, ZXing, Kotlin | Android, Mi Box | Apache License 2.0 |
 | [WABT](https://github.com/WebAssembly/wabt)'s wasm2c runtime | Mi Box | Apache License 2.0 |
 | [SIMDe](https://github.com/simd-everywhere/simde) | Mi Box | MIT |
-| Blood's standard library | all | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) |
-| Blood's UI packages | all but the Mi Box app | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.23/THIRD-PARTY-NOTICES.md) |
+| Blood's standard library | all | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.28/THIRD-PARTY-NOTICES.md) |
+| Blood's UI packages | all but the Mi Box app | MIT, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.28/THIRD-PARTY-NOTICES.md) |
 
 ## Blood
 

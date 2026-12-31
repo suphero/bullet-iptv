@@ -3,6 +3,7 @@
 #import "BloodApp.h"
 #import "../mac/ui_abi.h"
 #import <QuartzCore/CAMetalLayer.h>
+#include <math.h>
 
 // HostEvent on the wire: points in sixteenths, time in monotonic ns.
 enum { Tick = 1, Resize, Move, Down, Up, Scroll, Key };
@@ -10,8 +11,12 @@ enum { Tick = 1, Resize, Move, Down, Up, Scroll, Key };
 enum { Select = 256 };
 // ui_host_abi.h: the phase of a drag in mods; 5 is its end.
 enum { DragEnded = 5u << 16 };
+// Internal EV_RESIZE mods bit matching ui.ios.RESIZE_KEEP_TOUCH in surface.blood.
+enum { ResizeKeepTouch = 1u << 24 };
 // Bit 3 (8) is reserved for host key-handled replies.
 enum { WantsFrame = 1, WantsKeyboard = 2, Snapshot = 4, Dragging = 16 };
+
+@class BloodElement;
 
 @interface BloodSurface : UIView <UITextFieldDelegate>
 @property(nonatomic) uint64_t handle;
@@ -26,20 +31,28 @@ enum { WantsFrame = 1, WantsKeyboard = 2, Snapshot = 4, Dragging = 16 };
 @property(nonatomic) NSDictionary<NSNumber *, UIAccessibilityElement *> *elements;
 /// Also those that are not read by themselves, in the page's order.
 @property(nonatomic) NSArray *everything;
+@property(nonatomic, weak) BloodElement *inputElement;
 @property(nonatomic, weak) UITouch *finger;
 @property(nonatomic) CGPoint origin, previous;
 @property(nonatomic) BOOL sideways;
 @property(nonatomic) double pull; // points past the end of the page, by the finger
 @property(nonatomic) double flingVelocity, flingRest, flingTime; // pt/s, unsent points, last frame
-@property(nonatomic) BOOL dragging, controlDrag, wantsKeyboard, mirroring, suspended, retry, inFlight;
+@property(nonatomic) BOOL dragging, controlDrag, wantsKeyboard, wantsFrame, mirroring, suspended, retry, inFlight;
+@property(nonatomic) BOOL pendingResize, flushingResize;
 @property(nonatomic) NSMutableArray<NSArray *> *posted;
-@property(nonatomic) CGSize size;
-@property(nonatomic) CGFloat scale;
+@property(nonatomic) CGSize size, pendingSize;
+@property(nonatomic) CGFloat scale, pendingScale, pendingZoom;
 - (BOOL)send:(uint32_t)kind mods:(uint32_t)mods a:(int32_t)a b:(int32_t)b text:(NSData *)text;
+- (BOOL)send:(uint32_t)kind mods:(uint32_t)mods a:(int32_t)a b:(int32_t)b
+        text:(NSData *)text atNs:(uint64_t)nowNs;
+- (void)clearActiveTextInputResponder;
+- (void)syncActiveTextInputResponder;
 @end
 
 @interface BloodElement : UIAccessibilityElement
 @property(nonatomic) uint64_t node;
+@property(nonatomic) uint8_t role;
+@property(nonatomic) BOOL readOnly;
 @end
 
 static UIAccessibilityTraits a11yTraitsForNode(const UiA11yNode *node) {
@@ -51,6 +64,10 @@ static UIAccessibilityTraits a11yTraitsForNode(const UiA11yNode *node) {
                 traits |= UIAccessibilityTraitToggleButton;
             }
         }
+    } else if (node->role == UI_A11Y_ROLE_TEXT_FIELD && !(node->flags & UI_A11Y_FLAG_READ_ONLY)) {
+        // Public UIKit defines no text-field trait; clear StaticText (leaving 0,
+        // matching UIAccessibilityTraitNone) for editable fields only.
+        traits &= ~UIAccessibilityTraitStaticText;
     }
     if (node->role == UI_A11Y_ROLE_HEADING) traits |= UIAccessibilityTraitHeader;
     if (node->flags & UI_A11Y_FLAG_DISABLED) traits |= UIAccessibilityTraitNotEnabled;
@@ -58,13 +75,32 @@ static UIAccessibilityTraits a11yTraitsForNode(const UiA11yNode *node) {
     return traits;
 }
 
+static void setTextInputResponder(BloodElement *e, UITextField *input) {
+#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED >= 180100
+    if (@available(iOS 18.1, *)) {
+        e.accessibilityTextInputResponder = input;
+    }
+#else
+    (void)e;
+    (void)input;
+#endif
+}
+
 @implementation BloodElement
 - (BOOL)accessibilityActivate {
-    if (!(self.accessibilityTraits & UIAccessibilityTraitButton) ||
-        (self.accessibilityTraits & UIAccessibilityTraitNotEnabled)) return NO;
+    if (self.accessibilityTraits & UIAccessibilityTraitNotEnabled) return NO;
+    uint32_t action = 0;
+    if (self.accessibilityTraits & UIAccessibilityTraitButton) {
+        action = UI_A11Y_ACT_PRESS;
+    } else if (_role == UI_A11Y_ROLE_TEXT_FIELD && !_readOnly) {
+        action = UI_A11Y_ACT_FOCUS;
+    } else {
+        return NO;
+    }
     BloodSurface *surface = self.accessibilityContainer;
     if (surface.elements[@(_node)] != self) return NO;
-    return [surface send:UI_EV_A11Y_ACTION mods:UI_A11Y_ACT_PRESS a:(int32_t)_node b:(int32_t)(_node >> 32) text:nil];
+    return [surface send:UI_EV_A11Y_ACTION mods:action
+                       a:(int32_t)_node b:(int32_t)(_node >> 32) text:nil];
 }
 @end
 
@@ -117,6 +153,15 @@ uint64_t blood_ui_image_release(uint64_t h, uint64_t id) {
     return 1;
 }
 
+// Return 0 so pkg/ui/field/offsets.blood falls back to bidi_offsets over blood_ui_measure_text.
+uint64_t blood_ui_field_offsets(uint64_t host, const uint8_t *text_ptr, uint64_t text_len,
+                                float size_pt, uint64_t face, const uint64_t *bytes_ptr,
+                                uint64_t bytes_len, float *out_ptr, uint64_t out_len) {
+    (void)host; (void)text_ptr; (void)text_len; (void)size_pt; (void)face;
+    (void)bytes_ptr; (void)bytes_len; (void)out_ptr; (void)out_len;
+    return 0;
+}
+
 uint64_t blood_ui_toggle_fullscreen(uint64_t h) { (void)h; return 0; }
 
 uint64_t blood_ui_present_frame(uint64_t h, const QuadInst *q, uint64_t nq, const TriInst *tri, uint64_t nt,
@@ -131,7 +176,9 @@ uint64_t blood_ui_present_frame(uint64_t h, const QuadInst *q, uint64_t nq, cons
     bool sync_tx = ((flags & UI_PRESENT_SYNC_TX) != 0uLL) && [NSThread isMainThread];
     (void)nm; // images are uploaded above
     // Extend a solid root behind the safe area, using the same linear sRGB as Metal.
-    if (!offscreen && nq && q[0].fill[3] == 1 && q[0].rect[2] >= s.size.width && q[0].rect[3] >= s.size.height) {
+    if (!offscreen && nq && q[0].fill[3] == 1 &&
+        s.size.width > 0 && s.size.height > 0 &&
+        q[0].rect[2] >= s.size.width && q[0].rect[3] >= s.size.height) {
         CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceLinearSRGB);
         CGFloat rgba[] = {q[0].fill[0], q[0].fill[1], q[0].fill[2], 1};
         CGColorRef color = CGColorCreate(space, rgba);
@@ -190,6 +237,8 @@ uint64_t blood_ui_a11y_update(uint64_t h, const UiA11yNode *nodes, uint64_t coun
             layoutChanged = YES;
         }
         e.node = node->id;
+        e.role = node->role;
+        e.readOnly = (node->flags & UI_A11Y_FLAG_READ_ONLY) != 0;
         e.accessibilityLabel = span(p, n, node->label_at, node->label_len);
         e.accessibilityValue = span(p, n, node->value_at, node->value_len);
         e.accessibilityTraits = a11yTraitsForNode(node);
@@ -242,7 +291,20 @@ extern float app_zoom(uint32_t percent, float side);
 extern float app_past(uint64_t handle);
 extern bool app_behind(int32_t code); // whether this app event is wanted also behind a locked screen
 static CGPoint paged(CGPoint p) { return CGPointMake(p.x / blood_zoom, p.y / blood_zoom); }
-static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
+static int32_t fixed(CGFloat x) {
+    if (!isfinite(x)) return 0;
+    double scaled = (double)x * 16.0;
+    if (scaled >= (double)INT32_MAX) return INT32_MAX;
+    if (scaled <= (double)INT32_MIN) return INT32_MIN;
+    return (int32_t)lrint(scaled);
+}
+
+static BOOL validSurfaceGeometry(CGSize size, CGFloat scale) {
+    return isfinite(size.width) && isfinite(size.height) &&
+           size.width >= 1 && size.height >= 1 &&
+           size.width <= (CGFloat)UINT32_MAX && size.height <= (CGFloat)UINT32_MAX &&
+           isfinite((float)scale) && (float)scale > 0.0f;
+}
 
 @implementation BloodSurface
 + (Class)layerClass { return CAMetalLayer.class; }
@@ -271,7 +333,11 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
     [super didMoveToWindow];
     [_link invalidate];
     _link = nil;
-    if (!self.window) { [self suspend:nil]; return; }
+    if (!self.window) {
+        [self clearActiveTextInputResponder];
+        [self suspend:nil];
+        return;
+    }
     _link = [CADisplayLink displayLinkWithTarget:self selector:@selector(tick:)];
     _link.paused = YES;
     [_link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
@@ -279,8 +345,14 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
 }
 
 - (void)dealloc {
+    [self clearActiveTextInputResponder];
     if (_handle) blood_ios_close(_handle);
     if (_renderer) ui_metal_destroy(_renderer);
+}
+
+- (void)updateLinkPaused {
+    _link.paused = _suspended ||
+        (!_retry && !_pendingResize && !_wantsFrame && _flingVelocity == 0);
 }
 
 - (void)suspend:(NSNotification *)notification {
@@ -290,6 +362,9 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
     _controlDrag = NO;
     _dragging = NO;
     [self postEvent:7 data:nil]; // save the query and the place
+    _pendingResize = NO;
+    _retry = NO;
+    _wantsFrame = NO;
     _suspended = YES;
     _flingVelocity = 0;
     _link.paused = YES;
@@ -302,32 +377,40 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
     [self setNeedsLayout];
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGSize size = CGSizeMake(floor(self.bounds.size.width), floor(self.bounds.size.height));
-    CGFloat zoom = 1;
-    if (self.window && size.width >= 1 && size.height >= 1) {
-        // 100 at the usual setting, 135 at the largest ordinary one, up to 310 for those who need it.
-        const CGFloat percent = [UIFontMetrics.defaultMetrics scaledValueForValue:100 compatibleWithTraitCollection:self.traitCollection];
-        zoom = app_zoom((uint32_t)lrint(percent), (float)MIN(size.width, size.height));
-        size = CGSizeMake(size.width / zoom, size.height / zoom);
+- (void)applyResize:(CGSize)size scale:(CGFloat)scale zoom:(CGFloat)zoom {
+    _pendingResize = NO;
+    if (_suspended || !self.window || !validSurfaceGeometry(size, scale)) {
+        [self updateLinkPaused];
+        return;
     }
     const BOOL grown = zoom != blood_zoom;
-    CGFloat scale = self.window.screen.scale * zoom;
-    if (_suspended || !self.window || size.width < 1 || size.height < 1 || scale <= 0) return;
-    if (_handle && _renderer && CGSizeEqualToSize(_size, size) && _scale == scale) return;
     [self letGo:0];
-    _finger = nil;
-    _controlDrag = NO;
-    _dragging = NO;
+    if (grown) { // the finger's places were measured with the other size of letters
+        _finger = nil;
+        _controlDrag = NO;
+        _dragging = NO;
+    }
     if (!_handle) {
         NSData *data = [NSData dataWithContentsOfURL:_snapshotURL];
         _handle = blood_ios_open(data.bytes, data.length);
         if (!_handle) { NSLog(@"Cannot open Blood snapshot: %s", blood_last_trap_msg()); return; }
     }
+    BOOL wasFlushing = _flushingResize;
+    _flushingResize = YES;
+    BOOL changed = !CGSizeEqualToSize(_size, size) || _scale != scale;
+    if (_renderer && !changed) {
+        _flushingResize = wasFlushing;
+        [self updateLinkPaused];
+        return;
+    }
     if (!_renderer) {
-        _renderer = ui_metal_create((__bridge void *)self.layer, size.width, size.height, scale, false);
-        if (!_renderer) { NSLog(@"Cannot initialize Metal"); return; }
+        _renderer = ui_metal_create((__bridge void *)self.layer, size.width, size.height, scale,
+                                    false);
+        if (!_renderer) {
+            NSLog(@"Cannot initialize Metal");
+            _flushingResize = wasFlushing;
+            return;
+        }
     } else {
         ui_metal_resize(_renderer, size.width, size.height, scale);
     }
@@ -338,8 +421,50 @@ static int32_t fixed(CGFloat x) { return (int32_t)lrint(x * 16); }
         UIResponder *r = self.nextResponder;
         if ([r isKindOfClass:BloodViewController.class] && ((BloodViewController *)r).edgesChanged) ((BloodViewController *)r).edgesChanged();
     });
-    [self send:Resize mods:0 a:fixed(size.width) b:fixed(size.height) text:nil];
+    uint32_t mods = _finger ? ResizeKeepTouch : 0;
+    if (![self send:Resize mods:mods a:fixed(size.width) b:fixed(size.height) text:nil] &&
+        !_suspended && !blood_last_trap_code()) {
+        _retry = YES;
+    }
+    _flushingResize = wasFlushing;
+    if (_pendingResize && _handle && _renderer &&
+        CGSizeEqualToSize(_size, _pendingSize) && _scale == _pendingScale) {
+        _pendingResize = NO;
+    }
+    if (!wasFlushing) [self updateLinkPaused];
     [self flushPosted];
+}
+
+- (void)flushPendingResize {
+    if (!_pendingResize || _inFlight || _suspended) return;
+    [self applyResize:_pendingSize scale:_pendingScale zoom:_pendingZoom];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = CGSizeMake(floor(self.bounds.size.width), floor(self.bounds.size.height));
+    CGFloat zoom = 1;
+    if (self.window && size.width >= 1 && size.height >= 1) {
+        // 100 at the usual setting, 135 at the largest ordinary one, up to 310 for those who need it.
+        const CGFloat percent = [UIFontMetrics.defaultMetrics scaledValueForValue:100 compatibleWithTraitCollection:self.traitCollection];
+        zoom = app_zoom((uint32_t)lrint(percent), (float)MIN(size.width, size.height));
+        size = CGSizeMake(size.width / zoom, size.height / zoom);
+    }
+    CGFloat scale = self.window.screen.scale * zoom;
+    if (_suspended || !self.window || !validSurfaceGeometry(size, scale)) return;
+    // Record reentrant geometry before the equality shortcut so A->B->A drops stale B.
+    if (_inFlight || _flushingResize) {
+        _pendingResize = YES;
+        _pendingSize = size;
+        _pendingScale = scale;
+        _pendingZoom = zoom;
+        return;
+    }
+    if (_handle && _renderer && CGSizeEqualToSize(_size, size) && _scale == scale) {
+        _pendingResize = NO;
+        return;
+    }
+    [self applyResize:size scale:scale zoom:zoom];
 }
 
 // after the finger lifts, the list keeps moving and slows down.
@@ -384,8 +509,12 @@ static CGPoint releaseVelocity(double now) {
 }
 
 - (void)tick:(CADisplayLink *)link {
+    if (_pendingResize) {
+        [self flushPendingResize];
+        return;
+    }
     [self flingAt:link.targetTimestamp];
-    [self send:_retry ? Resize : Tick mods:0 a:fixed(_size.width) b:fixed(_size.height) text:nil];
+    [self send:_retry ? Resize : Tick mods:_retry && _finger ? ResizeKeepTouch : 0 a:fixed(_size.width) b:fixed(_size.height) text:nil];
 }
 
 - (NSRange)selection {
@@ -429,6 +558,31 @@ static CGPoint releaseVelocity(double now) {
     if (a && b) _input.selectedTextRange = [_input textRangeFromPosition:a toPosition:b];
 }
 
+- (void)clearActiveTextInputResponder {
+    BloodElement *prev = _inputElement;
+    if (!prev) return;
+    setTextInputResponder(prev, nil);
+    _inputElement = nil;
+}
+
+// Connects the hidden UITextField solely to the currently focused, mirrored,
+// enabled, editable text-field element so inactive fields never share it.
+- (void)syncActiveTextInputResponder {
+    BloodElement *target = nil;
+    if (self.window && _wantsKeyboard && _input.isFirstResponder && _field && _mirrored == _field) {
+        BloodElement *candidate = (BloodElement *)_elements[@(_field)];
+        if (candidate && candidate.role == UI_A11Y_ROLE_TEXT_FIELD && !candidate.readOnly &&
+            !(candidate.accessibilityTraits & UIAccessibilityTraitNotEnabled)) {
+            target = candidate;
+        }
+    }
+    BloodElement *prev = _inputElement;
+    if (prev == target) return;
+    if (prev) setTextInputResponder(prev, nil);
+    if (target) setTextInputResponder(target, _input);
+    _inputElement = target;
+}
+
 // Defers opening/closing the software keyboard while a touch is active so
 // keyboardLayoutGuide resizes never cancel an in-flight button press or drag.
 - (void)syncKeyboard:(BOOL)edited {
@@ -448,23 +602,51 @@ static CGPoint releaseVelocity(double now) {
         _mirrored = 0;
         _mirroring = NO;
     }
+    [self syncActiveTextInputResponder];
 }
 
 - (BOOL)send:(uint32_t)kind mods:(uint32_t)mods a:(int32_t)a b:(int32_t)b text:(NSData *)text {
-    if ((_suspended && !(kind == 265 && app_behind(a))) || !_renderer || !_handle || _inFlight || !NSThread.isMainThread) return NO;
+    return [self send:kind mods:mods a:a b:b text:text
+                 atNs:(uint64_t)(CACurrentMediaTime() * 1e9)];
+}
+
+- (BOOL)send:(uint32_t)kind mods:(uint32_t)mods a:(int32_t)a b:(int32_t)b
+        text:(NSData *)text atNs:(uint64_t)nowNs {
+    if ((_suspended && !(kind == 265 && app_behind(a))) || !_renderer || !_handle || !NSThread.isMainThread) return NO;
+    if (_inFlight) {
+        if (kind == Resize) {
+            _pendingResize = YES;
+            _pendingSize = CGSizeMake((CGFloat)a / 16.0, (CGFloat)b / 16.0);
+            _pendingScale = _scale;
+            _pendingZoom = blood_zoom;
+        }
+        return NO;
+    }
     uint64_t handle = _handle;
     NSNumber *key = @(handle);
     NSMapTable<NSNumber *, BloodSurface *> *active = activeSurfaces();
     if ([active objectForKey:key]) return NO;
+    if (kind == Resize) _retry = NO;
     _inFlight = YES;
     [active setObject:self forKey:key];
-    uint32_t requests = blood_ios_event(handle, kind, mods, a, b, (uint64_t)(CACurrentMediaTime() * 1e9),
-                                        UIAccessibilityIsReduceMotionEnabled(), text.bytes, text.length);
+    uint32_t requests = blood_ios_event(handle, kind, mods, a, b, nowNs,
+                                        UIAccessibilityIsReduceMotionEnabled(),
+                                        text.bytes, text.length);
     if ([active objectForKey:key] == self) [active removeObjectForKey:key];
     _inFlight = NO;
-    if (blood_last_trap_code()) { NSLog(@"Blood frame failed: %s", blood_last_trap_msg()); _link.paused = YES; return NO; }
+    if (blood_last_trap_code()) {
+        NSLog(@"Blood frame failed: %s", blood_last_trap_msg());
+        [self clearActiveTextInputResponder];
+        _flingVelocity = 0;
+        _pendingResize = NO;
+        _retry = NO;
+        _wantsFrame = NO;
+        _link.paused = YES;
+        return NO;
+    }
     if (_suspended) return YES; // app events draw nothing; the next frame comes with the screen
-    _link.paused = !_retry && !(requests & WantsFrame) && _flingVelocity == 0;
+    _wantsFrame = (requests & WantsFrame) != 0;
+    [self updateLinkPaused];
     if (kind == Down && _finger) _controlDrag = (requests & Dragging) != 0;
     else if (!_finger) _controlDrag = NO;
     if (requests & Snapshot) {
@@ -482,6 +664,9 @@ static CGPoint releaseVelocity(double now) {
     _editorBytes = requests >> 8;
     _wantsKeyboard = (requests & WantsKeyboard) != 0;
     [self syncKeyboard:kind == UI_EV_COMMIT || kind == UI_EV_PREEDIT];
+    if (_pendingResize && !_suspended && !_flushingResize) {
+        [self flushPendingResize];
+    }
     return YES;
 }
 
@@ -509,7 +694,11 @@ static CGPoint releaseVelocity(double now) {
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     (void)event;
-    _finger = touches.anyObject;
+    UITouch *touch = touches.anyObject;
+    if (!touch) return;
+    CGPoint p = [touch locationInView:self];
+    if (!isfinite(p.x) || !isfinite(p.y)) return;
+    _finger = touch;
     _flingVelocity = 0; // the app knows that this touch only stops something
     [self letGo:0];
     app_past(_handle); // what coasting left over is not this finger's
@@ -542,6 +731,7 @@ static CGPoint releaseVelocity(double now) {
 - (void)track:(UITouch *)touch {
     if (touch.timestamp > samples[(sampleCount - 1) % SAMPLES].t) sample(touch, self);
     CGPoint p = [touch locationInView:self];
+    if (!isfinite(p.x) || !isfinite(p.y)) return;
     p.y += self.transform.ty; // this view itself moves when it is stretched
     p = paged(p);
     if (_controlDrag) {
@@ -632,6 +822,12 @@ static CGPoint releaseVelocity(double now) {
 - (BOOL)textFieldShouldReturn:(UITextField *)field {
     if (!field.markedTextRange) [self send:Key mods:0 a:UI_KEY_ENTER b:0 text:nil];
     return NO;
+}
+- (void)textFieldDidBeginEditing:(UITextField *)field {
+    if (field == _input) [self syncActiveTextInputResponder];
+}
+- (void)textFieldDidEndEditing:(UITextField *)field {
+    if (field == _input) [self clearActiveTextInputResponder];
 }
 - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
     UIKey *key = presses.anyObject.key;

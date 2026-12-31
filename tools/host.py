@@ -14,12 +14,12 @@ SHARED = ['ui_clips.h', 'ui_host_abi.h', 'ui_host_abi_gen.h', 'ui_icons.h', 'mac
 APPLE = SHARED + ['ui_host_table.h', 'ui_ime.h', 'ui_inbox.h', 'ui_shell_core.h', 'mac/metal_mac.m', 'mac/shaders.metal.inc',
                   'mac/shaders.metallib', 'mac/shaders_metallib.inc', 'mac/shaders_msl.h', 'mac/ui_abi.h', 'mac/ui_types.metal.inc']
 ANDROID = ['AndroidApp.h'] + ['host/' + f for f in (
-    'android_renderer.h', 'bootstrap_android.c', 'font_assets.h', 'native_activity.c', 'shaders/card.frag', 'shaders/card.vert',
+    'a11y_announce.h', 'android_renderer.h', 'bootstrap_android.c', 'font_assets.h', 'native_activity.c', 'shaders/card.frag', 'shaders/card.vert',
     'shaders/text.frag', 'shaders/text.vert', 'shaders_card_spv.h', 'shaders_text_spv.h', 'text_android.c', 'text_android.h',
     'text_atlas_android.c', 'text_atlas_android.h', 'view_jni.inc', 'vulkan_android.h', 'vulkan_text_android.c', 'vulkan_text_android.h')]
 JAVA = ['java/org/bloodlang/ui/BloodEditor.java']
 # package, its files, where they go
-SETS = [('ui', APPLE, 'phone/ios/host'), ('ui', SHARED, 'phone/droid'), ('ui.android', ANDROID, 'phone/droid/android'),
+SETS = [('ui', APPLE, 'phone/ios/host'), ('ui', SHARED + ['ui_ime.h'], 'phone/droid'), ('ui.android', ANDROID, 'phone/droid/android'),
         ('ui.android', JAVA, 'phone/android/app/src/main')]
 
 

@@ -37,6 +37,7 @@ def main(src: str, out: str) -> None:
             b = bytearray(open(p, 'rb').read())
             if relabel(b) != 1:
                 raise ValueError(f'{n}: no label')
+            os.chmod(p, 0o600)  # Blood packs them read-only
             open(p, 'wb').write(b)
         subprocess.run(['libtool', '-static', '-o', out, *names], cwd=d, check=True)
 

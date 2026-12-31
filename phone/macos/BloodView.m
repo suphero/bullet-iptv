@@ -167,6 +167,13 @@ uint64_t blood_ui_set_ime_cursor(uint64_t h, const UiImeCursor *cursor, uint64_t
     if (cursor->active) v.fieldSelection = NSMakeRange(cursor->sel_start, MAX(cursor->sel_end, cursor->sel_start) - cursor->sel_start);
     return 1;
 }
+// 0: Blood measures the places in a field by itself, with blood_ui_measure_text.
+uint64_t blood_ui_field_offsets(uint64_t h, const uint8_t *text, uint64_t len, float size, uint64_t face,
+                                const uint64_t *bytes, uint64_t count, float *out, uint64_t cap) {
+    (void)h; (void)text; (void)len; (void)size; (void)face; (void)bytes; (void)count; (void)out; (void)cap;
+    return 0;
+}
+
 uint64_t blood_ui_toggle_fullscreen(uint64_t h) { (void)h; return 0; }
 
 @implementation BloodView {

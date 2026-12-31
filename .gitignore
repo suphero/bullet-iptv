@@ -58,8 +58,10 @@ appletv/Info.plist
 /phone/droid/ui_host_abi.h
 /phone/droid/ui_host_abi_gen.h
 /phone/droid/ui_icons.h
+/phone/droid/ui_ime.h
 /phone/droid/mac/ui_types.h
 /phone/droid/android/AndroidApp.h
+/phone/droid/android/host/a11y_announce.h
 /phone/droid/android/host/android_renderer.h
 /phone/droid/android/host/bootstrap_android.c
 /phone/droid/android/host/font_assets.h

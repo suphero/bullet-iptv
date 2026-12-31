@@ -1,5 +1,5 @@
 name: Iptv
-options: { bundleIdPrefix: com.bulletiptv, deploymentTarget: { iOS: "17.0" } }
+options: { bundleIdPrefix: com.bulletiptv, deploymentTarget: { iOS: "17.4" } }
 configFiles: { Debug: local.xcconfig, Release: local.xcconfig }
 packages:
   MPVKit: { url: "https://github.com/mpvkit/MPVKit.git", exactVersion: 1.1.1 }

@@ -28,7 +28,7 @@ const FONTS: [str; 3] = ["HankenGrotesk-Regular", "HankenGrotesk-SemiBold", "Han
 @export("blood_ios_open")
 pub fn open(snapshot: [u8]) -> u64 {
     let _ = snapshot
-    let surface = ui.ios.Surface.new<phoneapp.Msg>(4096, ui.tokens.Theme.Dark)
+    let surface = ui.ios.Surface.new<phoneapp.Msg>(4096, .Dark)
     std.hot.box_new<Root>(Root { app: phoneapp.State.new(), surface: move surface })
 }
 
