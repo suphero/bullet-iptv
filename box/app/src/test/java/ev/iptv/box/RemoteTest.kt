@@ -141,6 +141,17 @@ class RemoteTest {
     @Test fun theHoursCanBeChosen() { val kept = ArrayList<Int>(); r.onAlone = { kept += it }; plays("a", live = true); r.leave(1); assertEquals(1, r.alone); assertEquals(listOf(1), kept); pass(3_599_000); assertFalse(r.asking); pass(2000); assertTrue(r.asking) }
     @Test fun askingCanBeTurnedOff() { plays("a", live = true); r.leave(0); pass(24 * 3_600_000L); assertFalse(r.asking); assertFalse("stop" in fake.did); r.here(); pass(24 * 3_600_000L); assertFalse(r.asking) }
 
+    /** The TV was turned off: the connection is free at once, and turning it on again finds what was on. */
+    @Test fun aTvTurnedOffPausesAndFreesTheConnection() {
+        for (live in listOf(true, false)) { plays("a", live = live); sent.clear(); r.dark(); assertEquals(listOf("pause", "park"), fake.did); assertEquals("paused", sent.last().getString("phase")) }
+        pass(16 * 60_000L); assertTrue("stop" in fake.did)
+    }
+    @Test fun aFilmPausedBeforeTheTvWentOffLosesItsConnectionToo() { plays("a"); say("""{"t":"pause"}"""); fake.did.clear(); r.dark(); assertEquals(listOf("park"), fake.did) }
+    @Test fun whatIsOnlyOpeningStopsWithTheTv() { play("a"); fake.did.clear(); r.dark(); assertEquals(listOf("stop"), fake.did); assertEquals("idle", sent.last().getString("phase")) }
+    @Test fun noNextEpisodeForATvThatIsOff() { play("a", "b", from = 0); ended(); fake.did.clear(); r.dark(); pass(60_000); assertEquals(listOf("stop"), fake.did); assertFalse(r.busy) }
+    @Test fun aFilmKeepsItsPlaceWhenTheTvGoesOff() { plays("a"); fake.now = fake.now.copy(pos = 700_000); r.dark(); assertEquals(700_000, positions.resume("a")) }
+    @Test fun aTvTurnedOffWithNothingPlayingIsNothing() { r.dark(); assertEquals(emptyList<String>(), fake.did); assertEquals(0, sent.size) }
+
     @Test fun phonesListsNamesAndSaysWhichOneAsks() { val a = say("""{"t":"phones"}""")!!.getJSONArray("phones"); assertEquals("iPhone", a.getJSONObject(0).getString("name")); assertTrue(a.getJSONObject(0).getBoolean("me")) }
     @Test fun aRemovedPhoneIsForgottenBeforeItIsCut() {
         val other = phones.add("Tablet").id; ok(say("""{"t":"unpair","id":"$other"}""")); pass(1000); assertEquals(listOf(other), dropped); assertEquals(1, phones.all().size)

@@ -155,6 +155,14 @@ class Remote(
         cover?.invoke()
         cover = later(60_000) { cover = null; stop() }
     }
+
+    /** The TV was turned off. What played waits there without a connection; what only was about to play is given up. */
+    fun dark() {
+        if (!busy) return
+        val phase = player.status().phase
+        if (phase == Phase.PLAYING) player.pause() else if (phase != Phase.PAUSED) return stop()
+        player.park()
+    }
     fun uncovered() { cover?.invoke(); cover = null }
 
     /** The player's news. */

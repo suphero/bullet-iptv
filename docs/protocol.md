@@ -62,6 +62,7 @@ Sent to all phones once on connecting, right after `paired` or `welcome`, on eve
 - `why`: `no_network`, `refused` (the subscription may be open elsewhere), `unavailable`, `not_found`, `unsupported`, `behind` (from Android 10 on: another app is in front and this one may not come over it; nothing was opened).
 - The `key` of a programme that is over and watched again is `past:FROM-TO:KEY`: its times in Unix seconds and the channel's key. To the box it is an entry like a film; whoever does not know the form takes it for no entry of the list.
 - After some hours (3 unless the TV's settings say otherwise) without a key of the remote or a command that a person gives (`play`, `pause`, `resume`, `seek`, `skip`, `audio`, `subtitle`, `volume`, `next`, `prev`, `cancel_next`) the TV asks whether anybody still watches, and stops two minutes later. The phones are not told of the question; they see `idle` when it stops.
+- When the TV is turned off, what plays becomes `paused` some ten seconds later and its connection is closed; what was only opening, or about to follow, becomes `idle`. The box can tell only with a TV that protects the HDMI link (HDCP) while it is on. What a phone starts while the TV is off goes on.
 - `next` and `countdown` are sent only when they exist. The stream address is never included.
 
 ## List

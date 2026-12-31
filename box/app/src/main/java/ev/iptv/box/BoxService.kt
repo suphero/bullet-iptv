@@ -42,7 +42,10 @@ import ev.iptv.box.list.endsIn
 import ev.iptv.box.list.endsUrl
 import ev.iptv.box.list.household
 import ev.iptv.box.list.smallGuide
+import ev.iptv.box.play.Hdcp
+import ev.iptv.box.play.Lamp
 import ev.iptv.box.play.Last
+import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Player
 import ev.iptv.box.play.PositionDb
 import ev.iptv.box.play.Positions
@@ -75,6 +78,8 @@ class BoxService : Service() {
     private val id by lazy { getSharedPreferences("box", MODE_PRIVATE).run { getString("id", null) ?: Pairing.secret(6).also { edit().putString("id", it).apply() } } }
     private val main = Handler(Looper.getMainLooper())
     private lateinit var player: Player
+    private val hdcp = Hdcp()
+    private val lamp = Lamp(hdcp::read, { ms, f -> val r = Runnable(f); main.postDelayed(r, ms); { main.removeCallbacks(r) } }) { Log.i("BOX", "the TV went off"); remote.dark() }
     lateinit var remote: Remote; private set
     /** Screen thread only, except [Lists.now]. */
     val lists: Lists by lazy {
@@ -184,7 +189,7 @@ class BoxService : Service() {
             cast = { server?.broadcast(it) }, drop = { pairing.withdraw(); server?.drop(it) }, front = { if (MainActivity.shown == null) Awake.toFront(this) }, able = { Awake.able(Build.VERSION.SDK_INT, MainActivity.shown != null) },
             later = { ms, f -> val r = Runnable(f); main.postDelayed(r, ms); { main.removeCallbacks(r) } })
         player.onChange = remote::changed
-        remote.onState = { s, next, left -> MainActivity.shown?.show(s, next, left); beat() }
+        remote.onState = { s, next, left -> MainActivity.shown?.show(s, next, left); lamp.watch(remote.busy && s.phase != Phase.PAUSED); beat() }
         remote.onHouse = { main.removeCallbacks(tellHouse); main.postDelayed(tellHouse, 300) }
         remote.onAct = { MainActivity.shown?.view()?.bar?.poke() }
         remote.size = prefs.getInt("size", 1)
@@ -258,7 +263,7 @@ class BoxService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, id: Int) = START_STICKY
-    override fun onDestroy() { synchronized(this) { gone = true; server?.stop(); announce?.stop() }; now = null; main.removeCallbacks(beat); remote.stop(); player.release(); super.onDestroy() }
+    override fun onDestroy() { synchronized(this) { gone = true; server?.stop(); announce?.stop() }; now = null; main.removeCallbacks(beat); remote.stop(); hdcp.release(); player.release(); super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
