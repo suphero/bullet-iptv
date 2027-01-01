@@ -9,8 +9,8 @@ pub const BACKUP_READ: u32 = 2
 const BACKUP_VERSION: u64 = 1
 const FAVS: u64 = 2000
 
-/// A file that was read and waits for a yes. `made` in milliseconds.
-pub struct Backup { house: House, pub made: u64 }
+/// A file that was read and waits for a yes. `made` in milliseconds. `behind`: it is from after there was that switch.
+pub struct Backup { house: House, pub made: u64, behind: bool }
 
 /// `newer`: made by an app after this one; else it is no backup at all.
 pub struct NoBackup { pub newer: bool }
@@ -30,7 +30,7 @@ fn State.backup_text(s: State) -> str {
         groups.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
     }
     let size = if s.on_box() && s.link.heard_state { s.link.state.size } else { h.size }
-    "{\"bullet_iptv_backup\":$BACKUP_VERSION,\"made\":${s.day_ms()},\"lang\":\"${s.tongue.code()}\",\"size\":$size,\"slides\":${h.slides},\"ahead\":${h.ahead},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":[$groups],\"picks\":[${picks_text(h.picks)}],\"all\":[$all]}"
+    "{\"bullet_iptv_backup\":$BACKUP_VERSION,\"made\":${s.day_ms()},\"lang\":\"${s.tongue.code()}\",\"size\":$size,\"slides\":${h.slides},\"behind\":${h.behind},\"ahead\":${h.ahead},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":[$groups],\"picks\":[${picks_text(h.picks)}],\"all\":[$all]}"
 }
 
 fn read_backup(text: str) -> Backup fails { NoBackup } {
@@ -49,9 +49,11 @@ fn read_backup(text: str) -> Backup fails { NoBackup } {
     for k in all.places.keys_view() { if fits(k) { h.places.insert(k.clone(), all.places.lookup(k) ?? Place {}) } }
     h.size = all.size
     h.slides = all.slides
+    h.behind = all.behind
     h.ahead = all.ahead
     h.lang = all.lang.clone()
-    Backup { house: h, made }
+    let silent = c.bool_or("behind", false) catch { _ => false }
+    Backup { house: h, made, behind: silent == all.behind }
 }
 
 /// The box takes no other keys.
@@ -130,6 +132,7 @@ fn State.restore(mut s: State) {
     s.backup = .None
     s.house.take_in(new)
     if s.house.slides != b.house.slides { s.slides_switched() }
+    if b.behind { s.house.behind = b.house.behind }
     s.house.ahead = b.house.ahead
     let size = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
     if size != b.house.size { s.steer(.SubSize { size: b.house.size }) }

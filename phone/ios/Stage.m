@@ -1,4 +1,5 @@
 #import "Stage.h"
+#import "Lock.h"
 #import <AVFoundation/AVFoundation.h>
 #import "BloodViewController.h"
 #include "shell.h"
@@ -132,9 +133,9 @@ static void moment(void) {
 }
 
 BOOL stage_behind(BOOL on) {
-    behind = on;
+    behind = on && here_shown();
     if (!on) stage_hold(0);
-    return YES;
+    return behind;
 }
 
 void stage_hold(double seconds) {

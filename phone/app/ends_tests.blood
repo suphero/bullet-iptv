@@ -48,7 +48,7 @@ test "the_size_is_a_setting_for_the_box_too" {
     let all = sent(mut s)
     assert all.len() == 1 && all[0].contains("subsize") && all[0].contains("\"size\":0")
     let found = false
-    for l in s.setting_lines() { if l.name == "Altyazı boyutu" { found = l.about == "Küçük" } }
+    for l in s.part_lines(.Playback) { if l.name == "Altyazı boyutu" { found = l.about == "Küçük" } }
     assert found
 }
 
@@ -88,6 +88,6 @@ test "the_settings_show_the_size_the_tv_has" {
     s.house.size = 0
     s.link.state.size = 2
     let shown = false
-    for l in s.setting_lines() { if l.name == s.say("subtitle_size") { shown = l.about == s.say("large") } }
+    for l in s.part_lines(.Playback) { if l.name == s.say("subtitle_size") { shown = l.about == s.say("large") } }
     assert shown
 }

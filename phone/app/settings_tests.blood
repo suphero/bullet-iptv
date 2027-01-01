@@ -33,6 +33,7 @@ test "every_part_opens_and_leads_back" {
 
 test "a_part_of_one_line_is_that_line" {
     let s = ready()
+    s.mac = true
     let there = false
     for l in s.setting_lines() {
         if l.msg is .Some(m) {
@@ -41,6 +42,23 @@ test "a_part_of_one_line_is_that_line" {
         }
     }
     assert there
+}
+
+test "playing_in_the_background_has_a_switch_on_phones_and_tablets_alone" {
+    let s = ready()
+    let about = background_line(s)
+    assert about == s.say("background_is_on")
+    apply(mut s, .Behind)
+    assert background_line(s) == s.say("background_is_off") && !House.read(s.house.write()).behind
+    apply(mut s, .Behind)
+    assert background_line(s) == about
+    s.mac = true
+    assert background_line(s).is_empty()
+}
+
+priv fn background_line(s: State) -> str {
+    for l in s.part_lines(.Playback) { if l.msg is .Some(m) { if m is .Behind { return l.about.clone() } } }
+    ""
 }
 
 test "to_forget_the_address_stands_last" {

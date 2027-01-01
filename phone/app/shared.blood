@@ -32,6 +32,8 @@ pub struct House {
     pub size: u32 = 1
     /// A Chromecast shows films while nothing plays.
     pub slides: bool = true
+    /// What plays on the phone or tablet itself goes on behind a locked screen.
+    pub behind: bool = true
     /// The seconds of a channel a Chromecast gets before it begins to play.
     pub ahead: u32 = AHEAD_USUAL
     /// The chosen language, like "tr"; empty for the default one.
@@ -291,7 +293,7 @@ priv fn read_shared(text: str) -> House fails { std.json.Bad } {
 
 /// For this phone's own file.
 pub fn House.write(h: House) -> str {
-    let out = "{\"box\":${std.json.encode<str>(h.box)},\"since\":${h.since},\"away\":${h.away},\"cast\":${std.json.encode<str>(h.cast.id)},\"cast_name\":${std.json.encode<str>(h.cast.name)},\"tv_on\":${h.tv_on},\"size\":${h.size},\"slides\":${h.slides},\"ahead\":${h.ahead},\"lang\":${std.json.encode<str>(h.lang)},\"lang_due\":${h.lang_due},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":["
+    let out = "{\"box\":${std.json.encode<str>(h.box)},\"since\":${h.since},\"away\":${h.away},\"cast\":${std.json.encode<str>(h.cast.id)},\"cast_name\":${std.json.encode<str>(h.cast.name)},\"tv_on\":${h.tv_on},\"size\":${h.size},\"slides\":${h.slides},\"behind\":${h.behind},\"ahead\":${h.ahead},\"lang\":${std.json.encode<str>(h.lang)},\"lang_due\":${h.lang_due},\"fav\":${std.json.encode<Vec<str>>(h.favs)},\"recent\":${std.json.encode<Vec<str>>(h.recents)},\"hidden\":["
     for i in 0..h.wishes.len() {
         if i > 0 { out.push(",") }
         out.push("{\"kind\":${h.wishes[i].kind},\"name\":${std.json.encode<str>(h.wishes[i].name)},\"on\":${h.wishes[i].on}}")
@@ -341,6 +343,7 @@ priv fn read_house(text: str) -> House fails { std.json.Bad } {
     h.tv_on = c.bool_or("tv_on", false)?
     h.size = std.num.min<u64>(c.u64_or("size", 1)?, 2).to_u32()
     h.slides = c.bool_or("slides", true)?
+    h.behind = c.bool_or("behind", true)?
     h.ahead = std.num.min<u64>(c.u64_or("ahead", AHEAD_USUAL.to_u64())?, 20).to_u32()
     h.lang = c.str_or("lang", "")?
     h.lang_due = c.bool_or("lang_due", false)?

@@ -5,7 +5,7 @@ const VERSION: str = "1.2.0"
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 535] = [
+const WORD_KEYS: [str; 538] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -30,6 +30,8 @@ const WORD_KEYS: [str; 535] = [
     "atv.unsupported",
     "back",
     "back_10_seconds",
+    "background_is_off",
+    "background_is_on",
     "backup",
     "backup_about",
     "backup_asks",
@@ -339,6 +341,7 @@ const WORD_KEYS: [str; 535] = [
     "play_episode",
     "play_here",
     "play_in",
+    "play_in_the_background",
     "play_mine_instead",
     "play_or_pause",
     "playback",
@@ -543,7 +546,7 @@ const WORD_KEYS: [str; 535] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 535] = [
+const WORDS: [[str; 2]; 538] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -568,6 +571,8 @@ const WORDS: [[str; 2]; 535] = [
     ["The Apple TV cannot play this format", "Apple TV bu biçimi oynatamıyor"],
     ["Back", "Geri"],
     ["Back 10 seconds", "10 saniye geri"],
+    ["Off: it pauses when the screen is locked", "Kapalı: ekran kilitlenince duraklar"],
+    ["On: the sound goes on when the screen is locked", "Açık: ekran kilitlenince ses devam eder"],
     ["Backup", "Yedek"],
     ["Favourites, places and settings in a file", "Favoriler, kalınan yerler ve ayarlar bir dosyada"],
     ["It shows what is new and asks first", "Önce neyin yeni olduğunu gösterir ve sorar"],
@@ -877,6 +882,7 @@ const WORDS: [[str; 2]; 535] = [
     ["Play episode {0}", "{0}. bölümü oynat"],
     ["Play here", "Burada aç"],
     ["Play ({0})", "Oynat ({0})"],
+    ["Play in the background", "Arka planda çal"],
     ["Play mine instead", "Benimkini aç"],
     ["Play or pause", "Oynat ya da duraklat"],
     ["Playback", "Oynatma"],

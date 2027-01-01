@@ -33,8 +33,10 @@ static void buttons(BOOL on, BOOL live, BOOL long_) {
     c.changePlaybackPositionCommand.enabled = on && long_;
 }
 
+static BOOL shown;
+BOOL here_shown(void) { return shown; }
+
 void here_show(NSData *news) {
-    static BOOL shown;
     NSArray<NSString *> *f = [[[NSString alloc] initWithData:news encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
     if (f.count != 8) {
         if (!shown) return;

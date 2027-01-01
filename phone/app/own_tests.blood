@@ -443,3 +443,30 @@ test "a_channel_here_is_news_once_and_a_mac_tells_nothing" {
     m.mac = true
     assert m.now_news().is_none()
 }
+
+test "switched_off_nothing_goes_on_behind_a_locked_screen" {
+    let s = here(0)
+    assert s.now_news().is_some()
+    apply(mut s, .Behind)
+    assert s.now_news() == .Some("none") && s.link.state.phase == .Playing
+    sleeps(mut s)
+    assert given(mut s) == ["{\"t\":\"pause\"}", "{\"t\":\"park\"}"] && s.link.state.phase == .Paused
+    // Nor does what is about to open.
+    let t = here(0)
+    apply(mut t, .Behind)
+    apply(mut t, .Play { rec: 1 })
+    let _ = given(mut t)
+    sleeps(mut t)
+    heard(mut t, "{\"t\":\"closed\"}")
+    assert given(mut t).is_empty() && t.link.state.phase == .Paused
+}
+
+test "switched_on_again_the_buttons_come_back" {
+    let s = here(0)
+    apply(mut s, .Behind)
+    assert s.now_news().is_none()
+    apply(mut s, .Behind)
+    assert s.now_news() is .Some(t) && t.starts_with("playing\n")
+    sleeps(mut s)
+    assert given(mut s).is_empty() && s.link.state.phase == .Playing
+}

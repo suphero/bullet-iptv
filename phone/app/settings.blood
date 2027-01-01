@@ -108,11 +108,12 @@ priv fn State.group_lines(s: State) -> Vec<Setting> {
     out
 }
 
-/// The size of the subtitles first; the others only where there is a Chromecast.
+/// The size of the subtitles first; going on behind a locked screen is for phones and tablets, the others only where there is a Chromecast.
 priv fn State.playback_lines(s: State) -> Vec<Setting> {
     // The box has its own, and it may have been changed from another phone.
     let big = if s.on_box() && s.link.heard_state { s.link.state.size } else { s.house.size }
     let out: Vec<Setting> = [item(.Subs, s.say("subtitle_size"), [s.say("small"), s.say("medium"), s.say("large")][big.to_u64()], .SubSize { size: (big + 1) % 3 })]
+    if !s.mac { out.push(item(.Sound, s.say("play_in_the_background"), s.say(if s.house.behind { "background_is_on" } else { "background_is_off" }), .Behind)) }
     if s.casting() || !s.casts.is_empty() {
         out.push(item(.Tv, s.say("slides_on_the_tv"), s.say(if s.house.slides { "slides_are_on" } else { "slides_are_off" }), .Slides))
         out.push(item(.Live, s.say("channel_buffer"), if s.house.ahead == 0 { s.say("channel_buffer_off") } else { s.say_with("channel_buffer_n", ["${s.house.ahead}"]) }, .Ahead))
