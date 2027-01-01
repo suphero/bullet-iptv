@@ -8,7 +8,9 @@ enum Said {
     }
     private static let english = file("en")
     private static var chosen = file(lang)
-    static private(set) var lang = UserDefaults.standard.string(forKey: "lang") ?? "en"
+    /// The chosen one; until then the first of the device's languages that there is a file for.
+    static private(set) var lang = UserDefaults.standard.string(forKey: "lang")
+        ?? Locale.preferredLanguages.map { String($0.prefix { $0 != "-" }) }.first { !file($0).isEmpty } ?? "en"
     /// The languages there are with their own names, English first.
     static let all: [(code: String, name: String)] = (Bundle.main.urls(forResourcesWithExtension: "json", subdirectory: "words") ?? [])
         .map { $0.deletingPathExtension().lastPathComponent }.sorted { ($0 == "en" ? "" : $0) < ($1 == "en" ? "" : $1) }.map { ($0, file($0)["language"] as? String ?? $0) }

@@ -1,6 +1,7 @@
 namespace phoneapp
 
-const TR: Tongue = Tongue { at: 1 }
+/// The last of `LANGUAGES`: they stand by their codes, English first.
+const TR: Tongue = Tongue { at: LANGUAGES.len() - 1 }
 const EN: Tongue = Tongue { at: 0 }
 
 priv fn spoken_code(mut s: State) -> str {
@@ -38,18 +39,44 @@ test "the_chosen_language_is_kept_and_told_to_the_shell" {
     assert again.tongue == TR && spoken_code(mut again) == "tr"
 }
 
-test "the_settings_go_through_the_languages" {
+test "the_settings_lead_to_every_language_and_one_touch_chooses" {
     let s = fresh()
-    let seen: Vec<str> = []
-    for i in 0..LANGUAGES.len() + 1 {
-        let next = ""
-        for l in s.setting_lines() { if l.msg is .Some(m) { if m is .Speak { code } {
-            seen.push(l.about.clone())
-            next = code.clone()
-        } } }
-        apply(mut s, .Speak { code: next })
+    let leads = false
+    for l in s.setting_lines() { if l.msg is .Some(m) { if m is .Section { of } { if of == .Language { leads = l.about == "English" } } } }
+    assert leads
+    for i in 0..LANGUAGES.len() {
+        let lines = s.part_lines(.Language)
+        assert lines.len() == LANGUAGES.len() && lines[i].name == LANGUAGES[i].1
+        if lines[i].msg is .Some(m) { apply(mut s, m.clone()) }
+        assert s.tongue.at == i
+        let after = s.part_lines(.Language)
+        for n in 0..after.len() { assert (after[n].about == s.say("selected")) == (n == i) }
     }
-    assert seen[0] == "English" && seen[1] == "Türkçe" && seen[LANGUAGES.len()] == "English"
+}
+
+test "the_language_of_the_device_counts_until_one_is_chosen" {
+    let s = fresh()
+    s.house_opened("1000 60 de\n{}")
+    assert s.say("search") == "Suche" && spoken_code(mut s) == "de" && s.house.lang.is_empty()
+    // English is a choice too, and is kept.
+    apply(mut s, .Speak { code: "en" })
+    let kept = s.house.write()
+    let again = fresh()
+    again.house_opened("1000 60 de\n$kept")
+    assert again.tongue == EN
+    let other = fresh()
+    other.house_opened("1000 60 xx\n{}")
+    assert other.tongue == EN
+}
+
+/// What a line can hold; the rest of an explanation would be cut off.
+test "explanations_fit_their_line_in_every_language" {
+    for i in 0..LANGUAGES.len() {
+        let s = ready()
+        s.linked(text_event(LINK_CAST_FOUND, 0, "c1\nSalon\n192.168.0.15"))
+        apply(mut s, .Speak { code: LANGUAGES[i].0.clone() })
+        for l in every_line(s) { assert short(l.about, 52) == l.about }
+    }
 }
 
 test "the_rows_of_the_home_page_change_their_names_at_once" {

@@ -23,7 +23,7 @@ targets:
         UILaunchScreen: {}
         UIAppFonts: [HankenGrotesk-Regular.ttf, HankenGrotesk-SemiBold.ttf, HankenGrotesk-Bold.ttf]
         CFBundleDevelopmentRegion: en
-        CFBundleLocalizations: [en, tr]
+        CFBundleLocalizations: [en, de, es, fr, it, nl, pt, tr]
         NSCameraUsageDescription: To scan the QR code on the TV and pair with the Mi Box.
         NSLocalNetworkUsageDescription: To find and control the Mi Box, the Chromecast and the Samsung TV at home.
         NSBonjourServices: [_iptvbox._tcp, _googlecast._tcp, _samsungmsf._tcp]

@@ -343,7 +343,6 @@ Not looked at one by one in the code; check before building.
 - Buffer size and decoder as settings; a page with the stream's numbers.
 - Subtitles from a file, their delay and look.
 - Picture in picture; Android TV "Play next" row; Apple TV Top Shelf with content.
-- More languages than English and Turkish (one file each in `phone/words/`).
 
 ### Strong points, to keep
 Casting to a Chromecast and a DLNA TV together with the phone as the remote: few of the players compared do both. Speed with large lists. Collecting no data.
