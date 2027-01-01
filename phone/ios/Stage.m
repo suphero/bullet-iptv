@@ -75,10 +75,13 @@ static AVAudioPlayer *silence;
 static BOOL awake;
 static uint32_t rests;
 
+/// This phone's own player went on behind a locked screen.
+static BOOL behind, held;
+
 /// While this phone feeds a TV, what the TV says goes on being heard behind a locked screen: the next picture and the
-/// next episode depend on it. Everything else waits for the screen.
+/// next episode depend on it. So do they on what its own player says. Everything else waits for the screen.
 bool app_behind(int32_t code);
-bool app_behind(int32_t code) { return awake && code == APP_LINK; }
+bool app_behind(int32_t code) { return (awake || behind) && code == APP_LINK; }
 
 static NSData *second_of_silence(void) {
     const uint32_t rate = 8000, bytes = rate * 2, riff = 36 + bytes, sixteen = 16;
@@ -102,6 +105,65 @@ static void keep_awake(void) {
     }
     [silence play];
 }
+
+// Its own player sounds by itself most of the time, but not while a stream opens or comes back, nor before the next episode.
+// The same silence fills that, and lets nobody else sound: the lock screen shows only an app that has the sound for itself.
+
+static AVAudioPlayer *hush;
+static uint32_t holds;
+
+static void keep_held(void) {
+    if (!held || hush.playing) return;
+    stage_sound(YES);
+    if (!hush) {
+        hush = [[AVAudioPlayer alloc] initWithData:second_of_silence() error:nil];
+        hush.numberOfLoops = -1;
+    }
+    [hush play];
+}
+
+/// A little time without any sound, to let go of a stream.
+static void moment(void) {
+    UIApplication *app = UIApplication.sharedApplication;
+    __block UIBackgroundTaskIdentifier time = UIBackgroundTaskInvalid;
+    void (^end)(void) = ^{ if (time != UIBackgroundTaskInvalid) [app endBackgroundTask:time]; time = UIBackgroundTaskInvalid; };
+    time = [app beginBackgroundTaskWithExpirationHandler:end];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), end);
+}
+
+BOOL stage_behind(BOOL on) {
+    behind = on;
+    if (!on) stage_hold(0);
+    return YES;
+}
+
+void stage_hold(double seconds) {
+    const uint32_t mine = ++holds;
+    if (seconds <= 0) {
+        if (held && behind) moment();
+        held = NO;
+        [hush stop];
+        return;
+    }
+    held = YES;
+    static dispatch_source_t watch; // mpv ends the session with each stream, and that silences it too
+    if (!watch) {
+        watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
+        dispatch_source_set_timer(watch, DISPATCH_TIME_NOW, NSEC_PER_SEC, NSEC_PER_SEC / 4);
+        dispatch_source_set_event_handler(watch, ^{ keep_held(); });
+        dispatch_resume(watch);
+    }
+    keep_held();
+    if (isinf(seconds)) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (mine != holds) return;
+        held = NO;
+        [hush stop];
+        stage_sound(NO); // nothing followed
+    });
+}
+
+void stage_press(void) { if (behind && !held) stage_hold(20); }
 
 static void rest_after(double seconds);
 

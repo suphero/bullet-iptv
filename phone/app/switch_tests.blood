@@ -288,7 +288,9 @@ test "a_countdown_to_a_gone_episode_ends" {
 }
 
 test "leaving_the_app_lets_go_of_the_stream" {
+    // A Mac that sleeps plays nothing; on a phone only what is paused lets go.
     let s = playing_here(0)
+    s.mac = true
     let _ = handed(mut s)
     s.linked(text_event(LINK_SLEEP, 0, ""))
     let all = handed(mut s)

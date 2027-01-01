@@ -271,6 +271,7 @@
   "pair_with_the_mi_box": "Pair with the Mi Box?",
   "your_subscription_allows_one_stream_at_a": "Your subscription allows one stream at a time. If you play here, the TV stops.",
   "the_tv_is_playing": "The TV is playing",
+  "this_device_is_playing": "Playing on this device",
   "tv_plays_something_else": "\"{0}\" is on the TV. If you play \"{1}\", it stops.",
   "go_on_with_what_is_on": "Watch what is on",
   "play_mine_instead": "Play mine instead",

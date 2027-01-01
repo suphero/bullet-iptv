@@ -235,6 +235,7 @@
   "pair_with_the_mi_box": "Mi Box ile eşleşilsin mi?",
   "your_subscription_allows_one_stream_at_a": "Aboneliğin aynı anda tek yayına izin veriyor. Burada açarsan TV'deki durur.",
   "the_tv_is_playing": "TV'de yayın sürüyor",
+  "this_device_is_playing": "Bu cihazda yayın sürüyor",
   "tv_plays_something_else": "TV'de \"{0}\" oynuyor. \"{1}\" açılırsa o durur.",
   "go_on_with_what_is_on": "TV'dekini izle",
   "play_mine_instead": "Benimkini aç",

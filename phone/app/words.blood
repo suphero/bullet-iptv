@@ -5,7 +5,7 @@ const VERSION: str = "1.2.0"
 
 const LANGUAGES: [(str, str); 2] = [("en", "English"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 534] = [
+const WORD_KEYS: [str; 535] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -444,6 +444,7 @@ const WORD_KEYS: [str; 534] = [
     "there_is_no_list_at_this_address",
     "this_device_can_no_longer_control_the",
     "this_device_cannot_play_this_format_choose",
+    "this_device_is_playing",
     "this_file_is_not_a_channel_list",
     "this_is_not_the_mi_boxs_code",
     "this_list_is_already_in_use_if",
@@ -542,7 +543,7 @@ const WORD_KEYS: [str; 534] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 2]; 534] = [
+const WORDS: [[str; 2]; 535] = [
     ["A stream of another device", "Başka bir cihazın yayını"],
     ["About", "Hakkında"],
     ["Add a Mac", "Mac'i ekle"],
@@ -981,6 +982,7 @@ const WORDS: [[str; 2]; 534] = [
     ["There is no list at this address.", "Bu adreste liste yok."],
     ["This device can no longer control the TV", "Bu cihaz TV'yi artık yönetemez"],
     ["This device cannot play this format. Choose another one.", "Bu yayının biçimi bu cihazda açılmıyor. Başka birini seç."],
+    ["Playing on this device", "Bu cihazda yayın sürüyor"],
     ["This file is not a channel list. Choose the file whose name ends in .m3u.", "Bu dosya bir kanal listesi değil. Adı .m3u ile biten dosyayı seç."],
     ["This is not the Mi Box's code. Scan the code on the Bullet IPTV screen on the TV.", "Bu, Mi Box'ın kodu değil. TV'deki Bullet IPTV ekranında duran kodu okut."],
     ["This list is already in use. If you downloaded a newer one, choose that.", "Bu liste zaten kullanılıyor. Yenisini indirdiysen onu seç."],

@@ -52,6 +52,7 @@ typedef struct {
     dispatch_queue_t _queue;
     mpv_handle *_mpv;          // one for the life of the app; used on _queue only
     uint32_t _loaded;          // the load that mpv holds; _queue only
+    BOOL _dark;                // the app is behind: no picture is drawn; _queue only
     BOOL _tall;                // _queue only, like the next four
     int _nudge;
     int64_t _shapeW, _shapeH;
@@ -66,6 +67,8 @@ typedef struct {
     NSString *_url;
     NSDictionary<NSString *, NSString *> *_says; // what its server wants to be told: never noted
     BOOL _live, _open, _seen, _resting, _chosen, _wantPause;
+    BOOL _behind;              // the app left the screen and plays on
+    BOOL _closing;             // the next one may be waiting for it
     /// The question for the status is a connection too: nothing opens before it is gone.
     NSURLSessionTask *_asking;
     NSMutableArray<void (^)(void)> *_afterAsking;
@@ -115,7 +118,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     nw_path_monitor_set_queue(_net, dispatch_get_main_queue());
     nw_path_monitor_set_update_handler(_net, ^(nw_path_t path) { Own *p = me; if (p) p->_offline = nw_path_get_status(path) == nw_path_status_unsatisfied; });
     nw_path_monitor_start(_net);
-    stage_watch(^(void (^done)(void)) { [me leftThen:done]; }, ^{ [me set:"vid" to:@"auto"]; }, ^{ [me pause]; });
+    stage_watch(^(void (^done)(void)) { [me leftThen:done]; }, ^{ [me back]; }, ^{ [me pause]; });
     return self;
 }
 
@@ -175,7 +178,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
 - (void)settle:(int)left {
     const uint32_t turn = ++_settling, load = _loaded;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), _queue, ^{
-        if (turn != self->_settling || !load || load != self->_loaded) return;
+        if (turn != self->_settling || !load || load != self->_loaded || self->_dark) return;
         int64_t w = 0, h = 0;
         mpv_get_property(self->_mpv, "osd-dimensions/w", MPV_FORMAT_INT64, &w);
         mpv_get_property(self->_mpv, "osd-dimensions/h", MPV_FORMAT_INT64, &h);
@@ -223,7 +226,7 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
     int off = 0, mute = quiet;
     mpv_set_property(_mpv, "pause", MPV_FORMAT_FLAG, &off);
     mpv_set_property(_mpv, "mute", MPV_FORMAT_FLAG, &mute);
-    mpv_set_property_string(_mpv, "vid", "auto");
+    mpv_set_property_string(_mpv, "vid", _dark ? "no" : "auto");
     mpv_set_property_string(_mpv, "sid", "no");
     mpv_set_property_string(_mpv, "aid", "auto");
     mpv_set_property_string(_mpv, "video-aspect-override", "no"); _nudge = 0;
@@ -243,14 +246,17 @@ static void note(NSString *line) { app_note((const uint8_t *)line.UTF8String, st
         switch (e->event_id) {
             case MPV_EVENT_PLAYBACK_RESTART: {
                 int out = 0;
+                bool unseen = false; // it has a picture, and nobody looks
                 mpv_get_property(_mpv, "vo-configured", MPV_FORMAT_FLAG, &out);
                 if (!out) { // a radio station never has a picture
                     int64_t v = 0, a = 0;
                     const bool sound = mpv_get_property(_mpv, "current-tracks/video/id", MPV_FORMAT_INT64, &v) < 0 && mpv_get_property(_mpv, "current-tracks/audio/id", MPV_FORMAT_INT64, &a) >= 0;
-                    if (sound && [self pictured]) { [self blind:load]; break; } // mpv would play its sound to a black screen
-                    _said.sound = sound;
+                    const bool pictured = sound && [self pictured];
+                    if (pictured && !_dark) { [self blind:load]; break; } // mpv would play its sound to a black screen
+                    unseen = pictured;
+                    _said.sound = sound && !pictured;
                 }
-                if (out || _said.sound) _said.shown++;
+                if (out || unseen || _said.sound) _said.shown++;
                 break;
             }
             case MPV_EVENT_END_FILE: {
@@ -442,6 +448,7 @@ static BOOL turkish(NSDictionary *t) {
         _turn = turn; [self take:o[@"url"]]; _live = [o[@"live"] boolValue]; _keep = [o[@"from"] doubleValue] / 1000;
         [_view show:NO]; // the last picture of another film would stay behind this one until it opens
         _open = YES; _seen = _chosen = _wantPause = NO; _tries = (struct tries){ 0 }; _why = nil; _phase = @"opening"; _audio = _subs = @[];
+        [self hold];
         int size = [o[@"size"] intValue];
         NSString *level = [o[@"level"] stringValue] ?: @"100"; // the Mac's keys change it; a phone has its own buttons
         dispatch_async(_queue, ^{
@@ -456,8 +463,11 @@ static BOOL turkish(NSDictionary *t) {
         _open = NO; _phase = @"idle";
         stage_alone(_view, NO);
         stage_awake(NO);
+        [self hold];
+        _closing = YES;
         [self unloadThen:^{
-            if (!self->_open) stage_sound(NO);
+            self->_closing = NO;
+            if (!self->_open && !self->_behind) stage_sound(NO); // behind a locked screen `hold` ends it: the next one may follow
             self->_post(turn, [@"{\"t\":\"closed\"}" dataUsingEncoding:NSUTF8StringEncoding]);
         }];
     } else if ([t isEqual:@"pause"]) [self pause];
@@ -488,8 +498,10 @@ static BOOL turkish(NSDictionary *t) {
 - (void)pause {
     if (!_open) return;
     _wantPause = YES;
-    if (_live && _seen && !_resting) { [self rest]; return; } // it goes on with what is on air then, so the connection is of no use
+    // A channel goes on with what is on air then, so the connection is of no use. And an app that sleeps could not let go of it later.
+    if (((_live && _seen) || _behind) && !_resting) { [self rest]; return; }
     [self set:"pause" to:@"yes"];
+    [self hold];
 }
 
 /// Paused without a connection.
@@ -558,6 +570,7 @@ static BOOL turkish(NSDictionary *t) {
 - (void)say:(NSString *)phase why:(NSString *)why {
     if (!_open) return;
     _phase = phase; _told = CACurrentMediaTime();
+    [self hold];
     if (why || [phase isEqual:@"playing"]) _why = why;
     stage_awake(!([phase isEqual:@"paused"] || [phase isEqual:@"ended"] || [phase isEqual:@"failed"]));
     NSDictionary *o = @{ @"t": @"state", @"phase": phase, @"sound": @((BOOL)_said.sound), @"why": _why ?: @"", @"pos": @((uint64_t)(_live ? 0 : MAX(_keep, 0) * 1000)),
@@ -611,13 +624,44 @@ static BOOL turkish(NSDictionary *t) {
 
 #pragma mark The device around it
 
-/// It sleeps, or the phone's app is behind another one: the stream is the subscription's only one, so it is let go while there is time.
+/// It sleeps, or the phone's app is behind a locked screen or another app. The phone goes on with the sound alone: iOS ends an app that draws
+/// in the background. What is paused, or plays where nothing can go on, lets go of the subscription's only stream while there is time.
 - (void)leftThen:(void (^)(void))done {
-    if (!_open) { done(); return; }
+    if (!_open && !_closing) { done(); return; }
+    _behind = stage_behind(YES);
+    if (_behind) dispatch_async(_queue, ^{
+        self->_dark = YES;
+        if (self->_loaded) mpv_set_property_string(self->_mpv, "vid", "no");
+    });
+    const BOOL mute = _seen && !_audio.count; // nothing of it would be left
+    if (!_open || (_behind && !_wantPause && !mute)) {
+        [self hold];
+        dispatch_async(_queue, ^{ dispatch_async(dispatch_get_main_queue(), done); });
+        return;
+    }
     [self pause];
     [self rest];
     [self unloadThen:done];
-    [self set:"vid" to:@"no"]; // iOS ends an app that draws in the background
+    [self set:"vid" to:@"no"];
+}
+
+/// The picture comes back to what played on meanwhile.
+- (void)back {
+    stage_behind(NO);
+    _behind = NO;
+    dispatch_async(_queue, ^{
+        self->_dark = NO;
+        if (!self->_loaded) return;
+        mpv_set_property_string(self->_mpv, "vid", "auto");
+        [self settle:20]; // the phone may have been turned
+    });
+}
+
+/// How long the app has to run on behind a locked screen: as long as something plays or opens, and a while for the next episode or channel.
+- (void)hold {
+    if (!_behind) return;
+    if (!_open || [_phase isEqual:@"ended"]) stage_hold(20);
+    else stage_hold(_wantPause || [_phase isEqual:@"failed"] ? 0 : INFINITY);
 }
 @end
 

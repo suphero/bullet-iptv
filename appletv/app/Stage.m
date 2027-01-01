@@ -30,6 +30,8 @@ void stage_sound(BOOL on) {
     [audio setActive:YES error:nil];
 }
 void stage_awake(BOOL on) { UIApplication.sharedApplication.idleTimerDisabled = on; }
+BOOL stage_behind(BOOL on) { (void)on; return NO; } // the Apple TV is left for something else to watch
+void stage_hold(double seconds) { (void)seconds; }
 void stage_watch(void (^left)(void (^)(void)), void (^back)(void), void (^quiet)(void)) {
     NSNotificationCenter *nc = NSNotificationCenter.defaultCenter;
     [nc addObserverForName:UIApplicationDidEnterBackgroundNotification object:nil queue:nil usingBlock:^(NSNotification *n) {

@@ -307,11 +307,27 @@ fn State.next_name(s: State) -> str {
     s.link.state.next.clone()
 }
 
-/// What the lock screen shows, when it changed: phase, live, position, length, loudness, title, what stands under it, key.
 const LOST_MS: u64 = 600000
 /// The control takes the name back after 15 minutes without news.
 const RENEW_MS: u64 = 300000
+/// What plays here tells its place every second, and the system counts along: only a jump, or a wait, is news.
+const DRIFT_MS: u64 = 2000
 
+priv fn State.drifted(s: State, pos: u64) -> bool {
+    if s.link.state.live { return false }
+    let due = if s.link.state.phase == .Playing { s.told_pos + (s.now - s.told_at) } else { s.told_pos }
+    (if pos > due { pos - due } else { due - pos }) >= DRIFT_MS
+}
+
+/// A text of `now_news` without the place in it.
+priv fn placeless(text: str) -> str {
+    let f = text.split("\n")
+    let out = ""
+    for i in 0..f.len() { if i != 2 { out.push("${f[i]}\n") } }
+    out
+}
+
+/// What the lock screen shows, when it changed: phase, live, position, length, loudness, title, what stands under it, key.
 fn State.now_news(mut s: State) -> Option<str> {
     // The box is being looked for again: until then the control stays, and a press reaches it afterwards.
     if s.on_box() && s.link.phase != .Up && s.told_now.contains("\n") {
@@ -319,18 +335,26 @@ fn State.now_news(mut s: State) -> Option<str> {
         s.lost_at = .Some(since)
         if s.now < since + LOST_MS { return .None }
     }
+    // On this phone or tablet itself. A Mac has its own keys.
+    let here = !s.far() && !s.mac && s.link.state.phase != .Idle
     // iOS may have started the app for one press: what the box plays is not known before it says so.
-    if s.told_now.is_empty() && !s.link.heard_state && !(s.keys_here && s.casting()) { return .None }
+    if s.told_now.is_empty() && !s.link.heard_state && !here && !(s.keys_here && s.casting()) { return .None }
     let back = s.lost_at.is_some()
     s.lost_at = .None
     let x = s.link.state
-    let on = (s.on_box() || (s.keys_here && s.casting())) && x.phase != .Idle && x.phase != .Failed
-    let phase = if x.phase == .Paused || x.phase == .Ended { "paused" } else { "playing" }
+    // A stream that failed here keeps its buttons: behind a locked screen they are the only way to try again.
+    let on = here || ((s.on_box() || (s.keys_here && s.casting())) && x.phase != .Idle && x.phase != .Failed)
+    let phase = if x.phase == .Paused || x.phase == .Ended || x.phase == .Failed { "paused" } else { "playing" }
+    let sub = if x.phase == .Failed { s.phase_text() } else { x.sub.clone() }
+    let pos = if here { s.link.pos(s.now) } else { x.pos }
     let live: u32 = if x.live { 1 } else { 0 }
-    let text = if on { "$phase\n$live\n${x.pos}\n${x.dur}\n${x.vol}\n${x.title.replace("\n", " ")}\n${x.sub.replace("\n", " ")}\n${x.key}" } else { "none" }
-    let old = on && (back || s.now >= s.told_at + RENEW_MS)
-    if text == s.told_now && !old { return .None }
+    let text = if on { "$phase\n$live\n${pos}\n${x.dur}\n${x.vol}\n${x.title.replace("\n", " ")}\n${sub.replace("\n", " ")}\n${x.key}" } else { "none" }
+    // What is paused here is not told again: each word would keep an Android device awake a while longer.
+    let old = on && (back || (s.now >= s.told_at + RENEW_MS && !(here && phase == "paused")))
+    let same = text == s.told_now || (here && !s.drifted(pos) && placeless(text) == placeless(s.told_now))
+    if same && !old { return .None }
     s.told_at = s.now
+    s.told_pos = pos
     s.told_now = text.clone()
     .Some(text)
 }

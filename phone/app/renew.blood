@@ -196,7 +196,7 @@ priv fn State.renew_list(mut s: State) {
         else if r.fresh || b.version == 0 { if r.sha == r.refused { 0 } else { LIST_PUT } }
         else if b.sha != r.useless { LIST_GET }
         else { 0 }
-    } else if moving || phase == .Paused { 0 }
+    } else if moving || phase == .Paused || s.link.asleep { 0 } // a locked iPhone does not give out the address
     else if s.next_due() { LIST_FETCH }
     // The box's list, on a phone that left the box: only the box renews it.
     else if !r.has_url || s.open_place() == BOX_PLACE { 0 }

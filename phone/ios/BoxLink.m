@@ -216,7 +216,12 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
         }
         if (op == APP_LINK_SHARE) { share_text([[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding]); return; }
         if (op == APP_LINK_LATER) { start_ticks(); dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)gen * (int64_t)NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ post(APP_LINK_TICK, 0, nil); }); return; }
-        if (op == APP_LINK_NOW) { lock_show(body); return; }
+        if (op == APP_LINK_NOW) { // one of the two controls at a time
+            NSData *none = [NSData dataWithBytes:"none" length:4];
+            lock_show(gen ? none : body);
+            here_show(gen ? body : none);
+            return;
+        }
         if (op == APP_LINK_SLIDE) { slide_order(gen, body); return; }
         if (op >= APP_LINK_CAST_DIAL && op <= APP_LINK_CAST_FIND) { start_ticks(); cast_order(op, gen, body); return; }
         if (op == APP_LINK_BROWSE) {

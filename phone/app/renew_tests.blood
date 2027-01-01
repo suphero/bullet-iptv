@@ -131,6 +131,20 @@ test "a_phone_alone_fetches_when_it_is_time" {
     assert jobs(s).len() == 4
 }
 
+test "a_phone_alone_does_not_fetch_behind_a_locked_screen" {
+    let s = ready()
+    s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))
+    listed(mut s, "address\nhttp://h/a")
+    listed(mut s, "done\n3\n")
+    let before = jobs(s).len()
+    s.linked(text_event(LINK_SLEEP, 0, ""))
+    s.now = s.now + 86500000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert jobs(s).len() == before
+    s.linked(text_event(LINK_WAKE, 0, "1000086500000"))
+    assert jobs(s).len() == before + 1
+}
+
 test "a_phone_alone_does_not_fetch_while_it_plays" {
     let s = ready()
     s.linked(text_event(LINK_HOUSE, 0, "1000000000000\n"))

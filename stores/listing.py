@@ -79,7 +79,7 @@ To try it, please use our demo list. It holds open films of the Blender Foundati
 
 Optional, only with the devices at hand: the device button at the upper right sends films to a Chromecast on the same network, or pairs with our app for TV boxes by scanning the code on the TV. Nothing else needs them.
 
-Local network: used to find those devices. Camera: used only to scan that code. Background audio: while a film is sent from the phone to the TV, the phone goes on feeding the TV when its screen is locked.
+Local network: used to find those devices. Camera: used only to scan that code. Background audio: while a film is sent from the phone to the TV, the phone goes on feeding the TV when its screen is locked; what plays on the phone itself goes on with its sound.
 
 The app does not record, save or convert streams into files. Source code: {URL}'''
 
