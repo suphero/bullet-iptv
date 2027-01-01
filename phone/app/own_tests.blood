@@ -81,8 +81,9 @@ test "retry_goes_on_from_the_same_second" {
     assert given(mut s)[0].contains("\"from\":61000")
 }
 
-test "leaving_the_app_pauses" {
+test "a_mac_that_sleeps_pauses" {
     let s = here(0)
+    s.mac = true
     s.linked(text_event(LINK_SLEEP, 0, ""))
     assert given(mut s)[0] == "{\"t\":\"pause\"}" && s.link.state.phase == .Paused
     s.linked(text_event(LINK_WAKE, 0, ""))
@@ -292,8 +293,9 @@ test "a_lost_closed_does_not_lock_the_player" {
     assert given(mut s)[0].contains("http://127.0.0.1/1")
 }
 
-test "what_waits_to_open_does_not_open_in_the_background" {
+test "what_waits_to_open_does_not_open_on_a_mac_that_sleeps" {
     let s = here(0)
+    s.mac = true
     apply(mut s, .Play { rec: 1 })
     let _ = given(mut s)
     s.linked(text_event(LINK_SLEEP, 0, ""))
@@ -303,4 +305,141 @@ test "what_waits_to_open_does_not_open_in_the_background" {
     assert given(mut s).is_empty()
     apply(mut s, .Command { what: "resume" })
     assert given(mut s)[0].contains("http://127.0.0.1/1")
+}
+
+priv fn sleeps(mut s: State) { s.linked(text_event(LINK_SLEEP, 0, "")) }
+priv fn pressed(mut s: State, what: str) { s.linked(text_event(LINK_PRESS, 0, what)) }
+
+test "what_plays_goes_on_behind_a_locked_screen" {
+    for live in [false, true] {
+        let s = if live { channel_here(0) } else { here(0) }
+        sleeps(mut s)
+        assert given(mut s).is_empty() && s.link.state.phase == .Playing
+        // Also long after, and when the screen is back.
+        s.now += PARK_MS * 2
+        s.linked(text_event(LINK_TICK, 0, ""))
+        s.linked(text_event(LINK_WAKE, 0, ""))
+        assert given(mut s).is_empty() && s.link.state.phase == .Playing && s.nav.page() == .Watch
+    }
+}
+
+test "what_is_about_to_open_opens_behind_a_locked_screen" {
+    let s = here(0)
+    apply(mut s, .Play { rec: 1 })
+    let _ = given(mut s)
+    sleeps(mut s)
+    heard(mut s, "{\"t\":\"closed\"}")
+    assert given(mut s)[0].contains("http://127.0.0.1/1")
+}
+
+test "what_is_paused_lets_go_when_the_screen_is_locked" {
+    let s = here(0)
+    apply(mut s, .Toggle)
+    assert given(mut s) == ["{\"t\":\"pause\"}"]
+    sleeps(mut s)
+    assert given(mut s) == ["{\"t\":\"park\"}"]
+    s.linked(text_event(LINK_WAKE, 0, ""))
+    assert given(mut s).is_empty() && s.link.state.phase == .Paused
+}
+
+test "the_lock_screen_pauses_and_goes_on_from_the_same_place" {
+    let s = here(0)
+    sleeps(mut s)
+    pressed(mut s, "pause")
+    assert given(mut s) == ["{\"t\":\"pause\"}", "{\"t\":\"park\"}"]
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":60000,\"dur\":600000}")
+    assert given(mut s).is_empty()
+    pressed(mut s, "play")
+    assert given(mut s) == ["{\"t\":\"close\"}"]
+    heard(mut s, "{\"t\":\"closed\"}")
+    assert given(mut s)[0].contains("\"from\":60000")
+}
+
+test "a_call_behind_a_locked_screen_lets_go_of_the_stream" {
+    let s = here(0)
+    sleeps(mut s)
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":61000,\"dur\":600000}")
+    assert given(mut s) == ["{\"t\":\"park\"}"]
+    // In front of the person it is kept a while.
+    let t = here(0)
+    heard(mut t, "{\"t\":\"state\",\"phase\":\"paused\",\"pos\":61000,\"dur\":600000}")
+    assert given(mut t).is_empty()
+}
+
+test "a_pause_between_two_streams_behind_a_locked_screen_opens_nothing" {
+    let s = channel_here(0)
+    sleeps(mut s)
+    pressed(mut s, "next")
+    pressed(mut s, "pause")
+    heard(mut s, "{\"t\":\"closed\"}")
+    s.now += 1000
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert given(mut s).filter { b => b.contains("\"open\"") }.is_empty() && s.link.state.phase == .Paused
+    pressed(mut s, "play")
+    assert given(mut s)[0].contains("http://127.0.0.1/1\"")
+}
+
+test "the_next_channel_and_the_next_episode_open_behind_a_locked_screen" {
+    let s = channel_here(0)
+    sleeps(mut s)
+    pressed(mut s, "next")
+    assert given(mut s) == ["{\"t\":\"close\"}"]
+    heard(mut s, "{\"t\":\"closed\"}")
+    s.now += 500
+    s.linked(text_event(LINK_TICK, 0, ""))
+    assert given(mut s)[0].contains("http://127.0.0.1/1\"")
+    let t = episodes_here(1)
+    sleeps(mut t)
+    heard(mut t, "{\"t\":\"state\",\"phase\":\"ended\",\"pos\":600000,\"dur\":600000}")
+    t.now += 10000
+    t.linked(text_event(LINK_TICK, 0, ""))
+    let _ = given(mut t)
+    heard(mut t, "{\"t\":\"closed\"}")
+    assert given(mut t)[0].contains("\"open\"") && t.link.state.phase == .Opening
+}
+
+test "the_lock_screen_ends_what_plays_here" {
+    let s = here(0)
+    let _ = s.now_news()
+    sleeps(mut s)
+    pressed(mut s, "stop")
+    assert given(mut s) == ["{\"t\":\"close\"}"] && s.nav.page() != .Watch
+    assert s.now_news() == .Some("none") && s.now_news().is_none()
+}
+
+test "the_lock_screen_shows_what_plays_here_and_counts_along" {
+    let s = here(0)
+    assert s.now_news() is .Some(t) && t.starts_with("playing\n0\n60000\n600000\n") && t.contains("\nFilm 0\n")
+    for i in 1..9u64 {
+        s.now += 1000
+        heard(mut s, "{\"t\":\"state\",\"phase\":\"playing\",\"pos\":${60000 + i * 1000},\"dur\":600000}")
+        assert s.now_news().is_none()
+    }
+    // A jump, and a pause with the place it has by then.
+    apply(mut s, .Skip { by: 10000 })
+    assert s.now_news() is .Some(t) && t.starts_with("playing\n0\n78000\n")
+    s.now += 1000
+    apply(mut s, .Toggle)
+    assert s.now_news() is .Some(t) && t.starts_with("paused\n0\n79000\n")
+    s.now += 1000000
+    assert s.now_news().is_none()
+}
+
+test "a_stream_that_failed_here_keeps_its_buttons_and_says_why" {
+    let s = here(0)
+    let _ = s.now_news()
+    heard(mut s, "{\"t\":\"state\",\"phase\":\"failed\",\"why\":\"no_network\",\"pos\":61000,\"dur\":600000}")
+    assert s.now_news() is .Some(t) && t.starts_with("paused\n") && t.contains(s.why_text("no_network"))
+    pressed(mut s, "play")
+    assert given(mut s) == ["{\"t\":\"close\"}"] && s.link.state.phase == .Opening
+}
+
+test "a_channel_here_is_news_once_and_a_mac_tells_nothing" {
+    let s = channel_here(0)
+    assert s.now_news() is .Some(t) && t.starts_with("playing\n1\n0\n0\n")
+    s.now += 60000
+    assert s.now_news().is_none()
+    let m = here(0)
+    m.mac = true
+    assert m.now_news().is_none()
 }

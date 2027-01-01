@@ -143,7 +143,7 @@ fn State.renew_guide(mut s: State) {
         return
     }
     // Before the list is there nobody knows whether it names a guide, and a phone with a box takes the box's.
-    if phase == .Paused || s.status != .Ready || s.wall == 0 || !s.vault_read || s.open_place() == BOX_PLACE { return }
+    if phase == .Paused || s.link.asleep || s.status != .Ready || s.wall == 0 || !s.vault_read || s.open_place() == BOX_PLACE { return }
     let own = s.cat.guide_urls()
     if own.is_empty() && s.house.list.own_guide { own.push("own") }
     s.guide_side(!own.is_empty())

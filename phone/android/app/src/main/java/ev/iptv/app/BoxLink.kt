@@ -154,7 +154,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
                 context.startActivity(Intent.createChooser(send, Said.say("send_to_mac")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             LATER -> { ticks(); main.postDelayed({ post(TICK) }, gen.toLong()) }
-            NOW -> String(data).let { t -> main.post { RemoteService.show(context, t) } }
+            NOW -> String(data).let { t -> main.post { RemoteService.show(context, t, gen == 1) } }
         }
     }
 

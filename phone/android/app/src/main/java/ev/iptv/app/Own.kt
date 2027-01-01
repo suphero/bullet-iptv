@@ -52,6 +52,7 @@ class Own(context: Context, private val tell: (turn: Int, json: ByteArray) -> Un
         for (v in listOf<View>(box, frame)) v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> subtitles.post(::settle) }
         surface.visibility = View.GONE
         player.onChange = { say(it) }
+        player.steady()
     }
 
     fun order(turn: Int, json: ByteArray) {
@@ -103,8 +104,12 @@ class Own(context: Context, private val tell: (turn: Int, json: ByteArray) -> Un
         }, seconds * 1000)
     }
 
-    /** The app left the screen: nobody sees the picture. */
-    fun left() { if (open && player.status().phase in setOf(Phase.PLAYING, Phase.WAITING, Phase.OPENING)) player.pause() }
+    /** The app left the screen: nobody sees the picture, and the sound [goesOn] while [RemoteService] holds the app. */
+    fun left(goesOn: Boolean) {
+        player.unseen = true
+        if (!goesOn && open && player.status().phase in setOf(Phase.PLAYING, Phase.WAITING, Phase.OPENING)) player.pause()
+    }
+    fun back() { player.unseen = false }
 
     fun release() { main.removeCallbacks(clock); open = false; player.release() }
 

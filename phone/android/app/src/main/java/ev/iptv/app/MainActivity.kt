@@ -49,9 +49,9 @@ class MainActivity : Activity() {
         opened(intent)
     }
 
-    override fun onStart() { super.onStart(); if (asleep) box?.awake(true); asleep = false }
-    /** While the TV plays the connection stays, for the lock screen and the volume keys. */
-    override fun onStop() { player?.left(); if (!RemoteService.on) { asleep = true; box?.awake(false) }; super.onStop() }
+    override fun onStart() { super.onStart(); player?.back(); if (asleep) box?.awake(true); asleep = false }
+    /** While the TV plays the connection stays, for the lock screen and the volume keys. What plays here needs none. */
+    override fun onStop() { player?.left(RemoteService.here); if (!RemoteService.on || RemoteService.here) { asleep = true; box?.awake(false) }; super.onStop() }
     private var asleep = false
     private val shown get() = hasWindowFocus() || window.decorView.windowVisibility == android.view.View.VISIBLE
 
@@ -234,8 +234,13 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (screen === this) screen = null
-        player?.release(); player = null
+        silence()
         super.onDestroy()
+    }
+    /** The player ends with its screen, and so do the buttons for it. */
+    private fun silence() {
+        player?.release(); player = null
+        if (RemoteService.here) RemoteService.show(applicationContext, "none", true)
     }
 
     /** One loader per process; what arrives goes to the screen that is open. */
@@ -274,7 +279,7 @@ class MainActivity : Activity() {
         fun readFile() { screen?.readFile() }
         fun own(turn: Int, json: ByteArray) { screen?.player?.order(turn, json) }
         /** The app was swiped away: without a screen nothing answers any more. */
-        fun gone() { box?.drop() }
+        fun gone() { box?.drop(); screen?.silence() }
         fun uncast() { box?.uncast() }
         /** The TV stopped while nobody looks: the connection is not needed any more. */
         fun quiet() { screen?.let { if (!it.asleep && !it.shown) { it.asleep = true; box?.awake(false) } } }

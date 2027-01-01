@@ -38,6 +38,12 @@ void stage_sound(BOOL on);
 void stage_awake(BOOL on);
 /// left: the app will not run on; it has until `done`. back: it runs again. quiet: a call, or the headphones were pulled out.
 void stage_watch(void (^left)(void (^done)(void)), void (^back)(void), void (^quiet)(void));
+/// The app is behind a locked screen or another app, or back. NO: this device plays nothing there.
+BOOL stage_behind(BOOL on);
+/// The app runs on there for so many seconds, also while nothing of the film sounds: INFINITY without an end, 0 no longer.
+void stage_hold(double seconds);
+/// A button on the iPhone's lock screen was pressed: what it asks for needs a moment.
+void stage_press(void);
 /// A Chromecast is fed from here: the app runs on although nobody looks at it.
 void stage_feed(BOOL on);
 /// The same for so many seconds, unless it is said again.

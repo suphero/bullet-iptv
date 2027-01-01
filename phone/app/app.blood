@@ -145,6 +145,8 @@ pub struct State {
     loud_at: u64 = 0
     told_now: str = ""
     told_at: u64 = 0
+    /// The place it was told, of what plays here.
+    told_pos: u64 = 0
     own: Own = Own {}
     /// The Chromecasts seen, and the one that is talked to.
     casts: Vec<CastSpot> = []

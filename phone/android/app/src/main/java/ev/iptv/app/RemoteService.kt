@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
 import android.media.MediaMetadata
 import android.media.VolumeProvider
 import android.media.session.MediaSession
@@ -18,7 +19,10 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.PowerManager
 
-/** What the TV plays, on the lock screen and in the notifications; the volume keys move the TV's loudness. */
+/**
+ * What plays, on the lock screen and in the notifications. On the TV: the volume keys move its loudness. On this device itself ([here]): the
+ * service is also what lets the player go on when the screen is locked or another app is in front.
+ */
 class RemoteService : Service() {
     private lateinit var session: MediaSession
     /** While the processor sleeps no ping goes out, and the box hangs up. */
@@ -31,10 +35,10 @@ class RemoteService : Service() {
     override fun onCreate() {
         super.onCreate()
         Said.open { f -> try { assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, Said.say("the_tv_is_playing"), NotificationManager.IMPORTANCE_LOW))
+        getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
+            NotificationChannel(CHANNEL, Said.say("the_tv_is_playing"), NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(CHANNEL_HERE, Said.say("this_device_is_playing"), NotificationManager.IMPORTANCE_LOW)))
         session = MediaSession(this, "tv").apply {
-            setPlaybackToRemote(volume)
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() = MainActivity.press("play")
                 override fun onPause() = MainActivity.press("pause")
@@ -59,6 +63,13 @@ class RemoteService : Service() {
             return START_NOT_STICKY
         }
         front = true
+        val own = here
+        if (own != local) {
+            local = own
+            if (own) session.setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build())
+            else session.setPlaybackToRemote(volume)
+        }
+        val stop = Said.say(if (own) "stop" else "stop_on_the_tv")
         val playing = f[0] == "playing"
         hold.acquire(if (playing) 4 * 3600_000L else 600_000L)
         val live = f[1] == "1"
@@ -72,17 +83,17 @@ class RemoteService : Service() {
         val state = PlaybackState.Builder().setActions(can)
         if (!live) state.addCustomAction("back", Said.say("back_10_seconds"), android.R.drawable.ic_media_rew)
             .addCustomAction("on", Said.say("forward_10_seconds"), android.R.drawable.ic_media_ff)
-        state.addCustomAction("stop", Said.say("stop_on_the_tv"), R.drawable.stop)
+        state.addCustomAction("stop", stop, R.drawable.stop)
         session.setPlaybackState(state
             .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, f[2].toLongOrNull() ?: 0, if (playing) 1f else 0f).build())
         session.isActive = true
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        startForeground(1, Notification.Builder(this, CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(f[5]).setContentText(f[6])
+        startForeground(1, Notification.Builder(this, if (own) CHANNEL_HERE else CHANNEL).setSmallIcon(R.drawable.mark).setContentTitle(f[5]).setContentText(f[6])
             .setContentIntent(open).setOngoing(playing).setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(button(if (live) "prev" else "back", if (live) android.R.drawable.ic_media_previous else android.R.drawable.ic_media_rew, if (live) Said.say("previous_channel") else Said.say("back_10_seconds")))
             .addAction(button("toggle", if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, if (playing) Said.say("pause") else Said.say("resume")))
             .addAction(button(if (live) "next" else "on", if (live) android.R.drawable.ic_media_next else android.R.drawable.ic_media_ff, if (live) Said.say("next_channel") else Said.say("forward_10_seconds")))
-            .addAction(button("stop", R.drawable.stop, Said.say("stop_on_the_tv")))
+            .addAction(button("stop", R.drawable.stop, stop))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2)).build())
         return START_NOT_STICKY
     }
@@ -91,6 +102,7 @@ class RemoteService : Service() {
         PendingIntent.getService(this, press.hashCode(), Intent(this, RemoteService::class.java).putExtra("press", press), PendingIntent.FLAG_IMMUTABLE)).build()
 
     private var front = false
+    private var local: Boolean? = null
     private fun stop() { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf() }
     /** Swiped away among the recent apps: the screen that would hear the buttons is gone. */
     override fun onTaskRemoved(i: Intent?) { now = "none"; on = false; MainActivity.gone(); stop() }
@@ -99,13 +111,18 @@ class RemoteService : Service() {
 
     companion object {
         private const val CHANNEL = "tv"
+        private const val CHANNEL_HERE = "here"
         private var now = "none"
         var on = false; private set
+        private var own = false
+        /** It shows what this device plays itself. */
+        val here get() = on && own
 
-        /** Titles stay in this process: nothing of them goes into an intent. */
-        fun show(c: Context, text: String) {
+        /** Titles stay in this process: nothing of them goes into an intent. [own]: this device plays it, not a TV. */
+        fun show(c: Context, text: String, own: Boolean) {
             val old = now
             now = text
+            this.own = own
             // The loudness follows a finger: four times a second is enough for the notification.
             if (on && !later && loudness(old) != loudness(text) && old.still() == text.still()) {
                 later = true

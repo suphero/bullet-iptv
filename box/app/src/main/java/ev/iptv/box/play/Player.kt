@@ -43,6 +43,9 @@ class Player(private val context: Context) : Machine {
     var last: Last? = null
     var onPick: (Last) -> Unit = {}
 
+    /** Nobody looks, as behind a locked phone: without a surface there never is a first picture, so what is ready plays. */
+    var unseen = false
+
     private val main = Handler(Looper.getMainLooper())
     private val connection = OneConnection()
     private val sound = Sound(context)
@@ -181,6 +184,9 @@ class Player(private val context: Context) : Machine {
     /** The player's own volume, for boxes whose volume is fixed. */
     fun gain(v: Float) { exo.volume = v }
 
+    /** Keeps the processor and the Wi-Fi awake while it plays: a phone's screen may be off. */
+    fun steady() = exo.setWakeMode(C.WAKE_MODE_NETWORK)
+
     fun release() { close(); exo.release() }
 
     override fun status() = Status(item, phase, why, position(), length(), tracks(C.TRACK_TYPE_AUDIO), tracks(C.TRACK_TYPE_TEXT), radio)
@@ -228,9 +234,9 @@ class Player(private val context: Context) : Machine {
         if (resting || parked || phase == Phase.FAILED || phase == Phase.IDLE || exo.playbackState == ExoPlayer.STATE_IDLE) return
         val kinds = exo.currentTracks.groups
         val sound = Retry.soundAlone(exo.playbackState == ExoPlayer.STATE_READY, kinds.any { it.type == C.TRACK_TYPE_AUDIO }, kinds.any { it.type == C.TRACK_TYPE_VIDEO })
-        if (!shown && sound) {
+        if (!shown && (sound || (unseen && exo.playbackState == ExoPlayer.STATE_READY))) {
             Log.i("BOX", "play first_ms=${now() - began} sound only")
-            seen = true; shown = true; radio = true
+            seen = true; shown = true; radio = sound
         }
         if (!shown && Retry.tooLong(now() - began, now() - maxOf(began, heard))) return broke(if (exo.totalBufferedDuration > 0) Why.UNSUPPORTED else Why.UNAVAILABLE)
         if (exo.playbackState == ExoPlayer.STATE_ENDED) {

@@ -111,6 +111,7 @@ void shell_enter_account(void (^done)(NSString *)) {
 // The Mac has neither the phone's glass bars nor its lock screen.
 void bars_show(NSData *json) { (void)json; }
 void lock_show(NSData *news) { (void)news; }
+void here_show(NSData *news) { (void)news; }
 
 static NSString *after(NSString *word) {
     NSArray<NSString *> *all = NSProcessInfo.processInfo.arguments;

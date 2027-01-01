@@ -72,6 +72,8 @@ void stage_watch(void (^left)(void (^)(void)), void (^back)(void), void (^quiet)
     }];
     [nc addObserverForName:NSWorkspaceDidWakeNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; back(); }];
 }
+BOOL stage_behind(BOOL on) { (void)on; return NO; } // a Mac that sleeps plays nothing, and one that does not is never behind
+void stage_hold(double seconds) { (void)seconds; }
 /// Between the first byte for a Chromecast and the word that the provider was let go.
 static BOOL feeding;
 void stage_feed(BOOL on) {

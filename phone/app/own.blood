@@ -197,6 +197,7 @@ fn State.own_command(mut s: State, what: str, more: str) {
         // The screen says paused at once, so the player's own word is no news any more.
         s.own.paused_at = s.now
         s.own_say(what, more)
+        if s.link.asleep { s.own_rests() }
     }
     else if what == "resume" && (s.own.stage != .Open || s.own.parked || s.own.failed || s.own.over) {
         s.own_start(.Some(if s.own.over { 0 } else { s.link.state.pos }))
@@ -252,6 +253,7 @@ fn State.own_told(mut s: State, turn: u32, news: Option<BoxState>) {
     s.own.failed = new.phase == .Failed
     s.own.over = new.phase == .Ended
     if new.phase == .Paused && old.phase != .Paused { s.own.paused_at = s.now }
+    if new.phase == .Paused && s.link.asleep { s.own_rests() } // a call, or the headphones were pulled out
     let follows = s.on_tv.is_some() && s.cat.show_of(rec).is_some() && s.own.index + 1 < s.own.items.len()
     s.link.state.next = if follows { old.title.clone() } else { "" }
     if s.on_tv.is_some() && s.own.past.is_none() && (new.phase == .Playing || new.phase == .Paused || new.phase == .Ended) { s.saw(rec, if new.phase == .Ended { new.dur } else { new.pos }, new.dur) }
@@ -322,9 +324,21 @@ fn State.own_tick(mut s: State) {
     }
 }
 
-/// The app left the screen: nobody sees the picture, and a sleeping app could not let go of the stream later.
+/// Paused where nobody sees it: a sleeping app could not let go of the stream later, so it does now.
+priv fn State.own_rests(mut s: State) {
+    if s.far() || s.own.parked { return }
+    s.own.parked = true
+    if s.own.then.is_some() { s.own.then = .None }
+    else if s.own.stage == .Open { s.own_say("park", "") }
+}
+
+/// The app left the screen. On a phone or tablet what plays goes on behind it, and what is about to open opens. A Mac that sleeps plays nothing.
 fn State.own_sleep(mut s: State) {
     if s.far() { return }
+    if !s.mac {
+        if s.link.state.phase == .Paused { s.own_rests() }
+        return
+    }
     // What only waits to open must not open where nobody sees it.
     if s.own.then.is_some() {
         s.own.then = .None
