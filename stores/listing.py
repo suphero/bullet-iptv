@@ -182,6 +182,12 @@ The app does not record, save or convert streams into files. Source code: {URL}'
 # An app without a line has nothing new and is left out of the release. The key is the version in the file VERSION.
 NEWS = {
     '1.2.0': [
+        ('ios android',
+         'The sound goes on when the screen is locked or another app is open, with buttons on the lock screen. The settings turn it off.',
+         'Ekran kilitlenince ya da başka uygulamaya geçince ses devam eder, kilit ekranında tuşları çıkar. Ayarlardan kapatılır.'),
+        ('ios mac tvos android tv',
+         'Now also in German, French, Spanish, Italian, Dutch and Portuguese. Until you choose one, the app uses your device\'s language.',
+         'Artık Almanca, Fransızca, İspanyolca, İtalyanca, Felemenkçe ve Portekizce de var. Dil seçmediysen uygulama cihazının dilinde açılır.'),
         ('tvos tv',
          'After three hours without a key the TV asks whether anybody still watches, and stops when nobody answers. The settings change the hours or turn it off.',
          'Üç saat hiçbir tuşa basılmazsa TV hâlâ izleyen var mı diye sorar, cevap gelmezse durur. Süre ayarlardan değişir ya da kapatılır.'),
