@@ -26,6 +26,7 @@ priv fn full() -> State {
     s.house.size = 2
     s.house.ahead = 20
     s.house.slides = false
+    s.house.behind = false
     s
 }
 
@@ -41,7 +42,7 @@ test "a_backup_has_what_was_chosen_and_nothing_secret" {
     for no in ["secret", "ali", "gizli", s.house.pin.hash.clone(), s.house.pin.salt.clone(), "tv-id", "Salon", "http", "\"pin\"", "\"list\"", "\"guide\""] { assert !text.contains(no) }
     let b = read_backup(text)?
     assert b.house.favs == ["1:2:1:2:TRB", "1:1:1:2:TRA"] && b.house.wish(1, "Korku") == .Some(true) && b.house.recents.len() == 1
-    assert b.house.places.len() == 2 && b.house.size == 2 && b.house.ahead == 20 && !b.house.slides && b.house.lang == "tr" && b.made == s.day_ms()
+    assert b.house.places.len() == 2 && b.house.size == 2 && b.house.ahead == 20 && !b.house.slides && !b.house.behind && b.house.lang == "tr" && b.made == s.day_ms()
 }
 
 test "a_new_phone_gets_everything_back_after_a_yes" {
@@ -57,8 +58,19 @@ test "a_new_phone_gets_everything_back_after_a_yes" {
     apply(mut s, .BackupYes)
     assert s.house.favs == old.house.favs && s.house.recents == old.house.recents && s.house.wish(1, "Korku") == .Some(true)
     assert (s.house.places.lookup("1:1:1:2:TRA") ?? Place {}).pos == 700000 && (s.house.places.lookup(liste.NEWEST) ?? Place {}).pos == 1
-    assert s.house.size == 2 && s.house.ahead == 20 && !s.house.slides && s.house.lang == "tr" && s.backup.is_none()
+    assert s.house.size == 2 && s.house.ahead == 20 && !s.house.slides && !s.house.behind && s.house.lang == "tr" && s.backup.is_none()
     assert House.read(s.house.write()).favs == old.house.favs
+}
+
+test "a_backup_from_before_the_switch_leaves_it" {
+    let old = full()
+    apply(mut old, .BackupSave)
+    let (_, text) = saved(old)
+    let s = ready()
+    apply(mut s, .Behind)
+    filed(mut s, "text\n${text.replace("\"behind\":false,", "")}")
+    apply(mut s, .BackupYes)
+    assert s.backup.is_none() && !s.house.behind
 }
 
 test "what_is_newer_here_stays" {

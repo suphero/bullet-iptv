@@ -332,10 +332,17 @@ priv fn State.own_rests(mut s: State) {
     else if s.own.stage == .Open { s.own_say("park", "") }
 }
 
-/// The app left the screen. On a phone or tablet what plays goes on behind it, and what is about to open opens. A Mac that sleeps plays nothing.
+fn State.behind_switched(mut s: State) {
+    s.house.behind = !s.house.behind
+    s.house.dirty = true
+    s.house_write()
+}
+
+/// The app left the screen. On a phone or tablet what plays goes on behind it, and what is about to open opens, unless the settings say no.
+/// A Mac that sleeps plays nothing.
 fn State.own_sleep(mut s: State) {
     if s.far() { return }
-    if !s.mac {
+    if !s.mac && s.house.behind {
         if s.link.state.phase == .Paused { s.own_rests() }
         return
     }

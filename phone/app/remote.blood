@@ -335,8 +335,8 @@ fn State.now_news(mut s: State) -> Option<str> {
         s.lost_at = .Some(since)
         if s.now < since + LOST_MS { return .None }
     }
-    // On this phone or tablet itself. A Mac has its own keys.
-    let here = !s.far() && !s.mac && s.link.state.phase != .Idle
+    // On this phone or tablet itself. A Mac has its own keys. Without this news the shells let nothing go on behind a locked screen.
+    let here = !s.far() && !s.mac && s.house.behind && s.link.state.phase != .Idle
     // iOS may have started the app for one press: what the box plays is not known before it says so.
     if s.told_now.is_empty() && !s.link.heard_state && !here && !(s.keys_here && s.casting()) { return .None }
     let back = s.lost_at.is_some()
