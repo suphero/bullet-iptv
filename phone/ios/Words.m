@@ -12,9 +12,18 @@ static NSDictionary *read_words(NSString *c) {
     return [o isKindOfClass:NSDictionary.class] ? o : @{};
 }
 
+NSString *words_device(void) {
+    for (NSString *l in NSLocale.preferredLanguages) {
+        NSString *c = [l componentsSeparatedByString:@"-"].firstObject;
+        if (c.length && read_words(c)[@"language"]) return c;
+    }
+    return @"";
+}
+
 NSString *words_code(void) {
     // Kept here as well: the bars and the menu are there before the app has read its own file.
-    if (!code) code = [NSUserDefaults.standardUserDefaults stringForKey:kept] ?: @"en";
+    if (!code) code = [NSUserDefaults.standardUserDefaults stringForKey:kept] ?: words_device();
+    if (!code.length) code = @"en";
     return code;
 }
 

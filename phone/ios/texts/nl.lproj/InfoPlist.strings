@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "Om de QR-code op de tv te scannen en de Mi Box te koppelen.";
+NSLocalNetworkUsageDescription = "Om de Mi Box, de Chromecast en de Samsung-tv thuis te vinden en te bedienen.";

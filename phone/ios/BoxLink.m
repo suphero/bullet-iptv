@@ -270,7 +270,7 @@ void start_link(void (^to)(int code, NSData *data)) {
     deliver = to;
     cast_start(^(uint8_t kind, uint32_t number, NSData *body) { post(kind, number, body); });
     NSMutableData *house = [time_of_day() mutableCopy];
-    [house appendBytes:"\n" length:1];
+    [house appendData:[[NSString stringWithFormat:@" %@\n", words_device()] dataUsingEncoding:NSUTF8StringEncoding]];
     [house appendData:[NSData dataWithContentsOfURL:house_file()] ?: NSData.data];
     post(APP_LINK_HOUSE, 0, house);
     NSData *box = vault_get();

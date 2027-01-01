@@ -34,7 +34,7 @@ pub struct House {
     pub slides: bool = true
     /// The seconds of a channel a Chromecast gets before it begins to play.
     pub ahead: u32 = AHEAD_USUAL
-    /// The chosen language, like "tr"; empty for the default one.
+    /// The chosen language, like "tr"; empty for the one of the device.
     pub lang: str = ""
     /// The box has yet to be told of it.
     pub lang_due: bool = false

@@ -104,7 +104,7 @@ class BoxLink(private val context: Context, private val tell: (ByteArray) -> Uni
 
     fun open() {
         val kept = try { house.readFully() } catch (_: IOException) { ByteArray(0) }
-        post(HOUSE, 0, "${clock()}\n".toByteArray() + kept)
+        post(HOUSE, 0, "${clock()} ${Said.device()}\n".toByteArray() + kept)
         out.execute { post(OPEN, 0, vault.get() ?: ByteArray(0)) } // empty: there is no box
         if (!counting) { counting = true; minute() } // every new screen comes through here
     }

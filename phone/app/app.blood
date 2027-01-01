@@ -164,6 +164,8 @@ pub struct State {
     /// The language of the screens, and the one the shell was last told.
     pub tongue: Tongue = Tongue {}
     told_tongue: str = ""
+    /// The language of the device, like "de"; it counts until one is chosen.
+    native: str = ""
     toast_at: u64 = 0
     /// When the finger last left the screen, to measure how long a command takes to go.
     lifted_ns: u64 = 0

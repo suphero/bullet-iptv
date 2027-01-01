@@ -42,7 +42,7 @@ targets:
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         ITSAppUsesNonExemptEncryption: false # only the TLS of the system and of the video library
         CFBundleDevelopmentRegion: en
-        CFBundleLocalizations: [en, tr]
+        CFBundleLocalizations: [en, de, es, fr, it, nl, pt, tr]
         ATSApplicationFontsPath: .
         LSApplicationCategoryType: public.app-category.entertainment
         NSHighResolutionCapable: true

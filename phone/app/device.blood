@@ -21,7 +21,7 @@ pub const LINK_PRESS: u8 = 10
 pub const LINK_OWN: u8 = 11
 /// As LINK_CODE, but from outside the app: the person is asked first.
 pub const LINK_ASK: u8 = 12
-/// "time of day in milliseconds\nthe file `House` wrote", once at the start.
+/// "milliseconds minutes language\nthe file `House` wrote", once at the start; see `house_opened`.
 pub const LINK_HOUSE: u8 = 13
 /// About the list: "sha", "done", "address" or "kept", a new line, and what belongs to it.
 pub const LINK_LIST: u8 = 14

@@ -299,7 +299,7 @@ fn State.house_tick(mut s: State) {
     if due { s.house_write() }
 }
 
-/// "time of day\nthe file" at the start.
+/// "milliseconds minutes language\nthe file" at the start. The language is the device's, like "de"; empty when it has none of ours.
 fn State.house_opened(mut s: State, body: str) {
     let end = body.find("\n") catch { _ => return }
     s.tell_time(body[0..end])
@@ -332,10 +332,11 @@ fn State.note_away(mut s: State) {
     s.house_write()
 }
 
-/// "milliseconds minutes": the time of day, and how far east of UTC its clock is.
+/// "milliseconds minutes": the time of day, and how far east of UTC its clock is. At the start also the device's language.
 fn State.tell_time(mut s: State, text: str) {
     let f = text.split(" ")
     let t = std.num.parse_u64(f[0]) catch { _ => return }
     s.east = if f.len() > 1 { std.num.parse_i64(f[1]) catch { _ => 0 } } else { 0 }
+    if f.len() > 2 { s.native = "${f[2]}" }
     if t > s.now { s.wall = t - s.now }
 }

@@ -6,7 +6,7 @@ A fast player for large IPTV lists. You browse the list on an iPhone, an Android
 
 **This is a player only.** It contains no channels, movies or lists, and it does not say where to find any. You add your own M3U list from a file or from its address, and you are responsible for having the right to watch what is in it.
 
-The apps are in English and Turkish; more languages are [one file each](#languages). The apps are not in any store: you build and install them yourself. Bullet IPTV is not affiliated with Xiaomi, Google or Apple.
+The apps are in English, Turkish, German, French, Spanish, Italian, Dutch and Portuguese; more languages are [one file each](#languages). The apps are not in any store: you build and install them yourself. Bullet IPTV is not affiliated with Xiaomi, Google or Apple.
 
 ## What it does
 
@@ -91,9 +91,9 @@ The Apple TV app has only been tried in the simulator: `appletv/run.sh build && 
 
 ## Languages
 
-All texts are in `phone/words`, one file for each language. To add one, copy `en.json` to, say, `de.json`, translate the texts and set `"language"` to its own name; the next build puts it into every app and into the settings. `{0}` stands for what is filled in. A text about a number may have two forms, `{"one": "...", "other": "..."}`. What a file lacks is shown in English, and the build stops when the code asks for a text that `en.json` does not have.
+All texts are in `phone/words`, one file for each language. To add one, copy `en.json` to, say, `de.json`, translate the texts and set `"language"` to its own name; the next build puts it into every app and into the settings. An app begins in the language of its device, if there is a file for it, until another one is chosen. `{0}` stands for what is filled in. A text about a number may have two forms, `{"one": "...", "other": "..."}`. What a file lacks is shown in English, and the build stops when the code asks for a text that `en.json` does not have.
 
-The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/texts`.
+The permission texts of iOS and macOS are in `phone/ios/texts` and `phone/macos/texts`; `CFBundleLocalizations` in the three `project.yml` files names the languages.
 
 ## Tests
 

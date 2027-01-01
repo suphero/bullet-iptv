@@ -1,6 +1,6 @@
 namespace phoneapp
 
-const PARTS: [Part; 5] = [.List, .Guide, .Groups, .Playback, .About]
+const PARTS: [Part; 6] = [.List, .Guide, .Groups, .Playback, .Language, .About]
 
 /// The lines of the first page and of every part behind it.
 fn every_line(s: State) -> Vec<Setting> {

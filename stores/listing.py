@@ -33,7 +33,7 @@ PRIVATE
 • Your list and what you watch stay on your own devices
 • Open source, under the GPL
 
-English and Turkish.''',
+English, Turkish, German, French, Spanish, Italian, Dutch and Portuguese.''',
     news='First version.')
 
 TR = dict(
@@ -66,7 +66,7 @@ GİZLİ
 • Listen ve izlediklerin kendi cihazlarında kalır
 • Açık kaynak, GPL lisanslı
 
-Türkçe ve İngilizce.''',
+Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, İtalyanca, Felemenkçe ve Portekizce.''',
     news='İlk sürüm.')
 
 REVIEW = f'''Bullet IPTV is a player for M3U lists that people bring themselves. It contains no channels, films or lists, has no account, and offers no purchases.
@@ -112,7 +112,7 @@ PRIVATE
 • The address is kept encrypted, and what you watch stays on your Apple TV
 • Open source, under the GPL
 
-English and Turkish.''')
+English, Turkish, German, French, Spanish, Italian, Dutch and Portuguese.''')
 
 ATV_TR = dict(
     keywords='m3u,liste,oynatıcı,yayın,m3u8,canlı tv,video,kumanda,dizi,film,hls,player,kanal',
@@ -142,7 +142,7 @@ GİZLİ
 • Adres şifreli saklanır, izlediklerin Apple TV'nde kalır
 • Açık kaynak, GPL lisanslı
 
-Türkçe ve İngilizce.''')
+Türkçe, İngilizce, Almanca, Fransızca, İspanyolca, İtalyanca, Felemenkçe ve Portekizce.''')
 
 ATV_REVIEW = f'''Bullet IPTV is a player for M3U lists that people bring themselves. It contains no channels, films or lists, has no account, and offers no purchases.
 

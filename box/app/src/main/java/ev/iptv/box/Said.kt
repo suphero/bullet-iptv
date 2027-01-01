@@ -2,11 +2,12 @@ package ev.iptv.box
 
 import org.json.JSONObject
 
-/** Opens [Said] in the language that a phone chose last. */
-fun words(c: android.content.Context) =
-    Said.open(c.getSharedPreferences("box", android.content.Context.MODE_PRIVATE).getString("lang", null) ?: "en") { f ->
-        try { c.assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null }
-    }
+/** Opens [Said] in the language that was chosen last, here or on a phone; until then in the one of the box. */
+fun words(c: android.content.Context) {
+    val chosen = c.getSharedPreferences("box", android.content.Context.MODE_PRIVATE).getString("lang", null)
+    Said.open(chosen ?: "en") { f -> try { c.assets.open(f).bufferedReader().readText() } catch (_: java.io.IOException) { null } }
+    if (chosen == null) Said.speak(Said.device().ifEmpty { "en" })
+}
 
 /** The texts in the chosen language, from phone/words: one file for each language, English for what another lacks. */
 object Said {
@@ -27,6 +28,15 @@ object Said {
         this.lang = lang
         chosen = if (lang == "en") english else JSONObject(read("$lang.json") ?: "{}")
     }
+
+    /** The first language of the device that phone/words has, like "de", or an empty text. [Said] has to be open. */
+    @Synchronized fun device(): String {
+        // The system's own list: that of the app is put in another order for its resources.
+        val all = android.content.res.Resources.getSystem().configuration.locales
+        return first((0 until all.size()).map { all[it].toLanguageTag() })
+    }
+    /** The first of [tags], like "de-AT", that there is a file for. */
+    @Synchronized fun first(tags: List<String>): String = tags.map { it.substringBefore('-') }.firstOrNull { it.isNotEmpty() && read("$it.json") != null } ?: ""
 
     /** "1 episode", "3 episodes": the text for this many. */
     fun count(key: String, n: Int): String {

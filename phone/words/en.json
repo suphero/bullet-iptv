@@ -402,7 +402,7 @@
   "sound_and_subtitles": "Sound and subtitles",
   "address_help": "Paste the .m3u address from your provider. It is kept encrypted and not shown again.",
   "sign_in": "Sign in with user name",
-  "sign_in_help": "If your provider gave you a server, a user name and a password",
+  "sign_in_help": "With the server, user name and password you got",
   "sign_in_long": "Enter what your provider sent you. It is kept encrypted and not shown again.",
   "server": "Server (http://…)",
   "user_name": "User name",
