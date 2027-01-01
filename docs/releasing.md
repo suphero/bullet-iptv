@@ -13,8 +13,8 @@ One command on the Mac makes a release of every app:
 
 ## For each release
 
-1. Write what is new into `NEWS` in `stores/listing.py`, in English and Turkish. Each line names the apps it is true for. **An app without a line is left out of the release.** Google Play allows 500 characters.
-2. If the descriptions change, change them in `stores/listing.py` and by hand in the stores: the command sends only the news.
+1. Write what is new into `NEWS` in `stores/listing.py`, in English and Turkish. Each line names the apps it is true for. **An app without a line is left out of the release.** Google Play allows 500 characters. For the iPhone, also write it into `news` in `stores/languages.py`, in every language there; the command stops when one is missing.
+2. If the descriptions change, change them in `stores/listing.py` and `stores/languages.py`, and by hand in the stores: the command sends only the news.
 3. Commit, then run `./release.sh check`.
 4. Run `./release.sh 1.2.3`.
 

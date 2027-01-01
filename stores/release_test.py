@@ -1,19 +1,20 @@
 """The release command against made-up stores. `python3 stores/release_test.py`; needs no key and no network."""
 import contextlib, io, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import listing, release as r
+import languages, listing, release as r
 
 listing.NEWS['9.9.9'] = [('ios android', 'New here.', 'Burada yeni.'), ('tv', 'New on TV.', 'TV yeni.')]
+for d in languages.MORE.values(): d['news']['9.9.9'] = d['name'] + ' ' + d['subtitle']
 
 
 class FakeApple:
-    def __init__(self, versions, builds=('VALID',), open_=()): self.v, self.b, self.open, self.did = versions, list(builds), list(open_), []
+    def __init__(self, versions, builds=('VALID',), open_=(), more=()): self.v, self.b, self.open, self.did, self.more = versions, list(builds), list(open_), [], more
     def app(self): return 'APP'
     def versions(self, platform): return self.v
     def build(self, platform, version, number): return 'B', self.b.pop(0) if len(self.b) > 1 else self.b[0]
     def __call__(self, method, path, body=None):
         if method != 'GET': self.did.append((method, path, body)); return {'data': {'id': 'NEW'}}
-        if path.endswith('Localizations'): return {'data': [{'id': 'E', 'attributes': {'locale': 'en-US'}}, {'id': 'T', 'attributes': {'locale': 'tr'}}]}
+        if path.endswith('Localizations'): return {'data': [{'id': 'E', 'attributes': {'locale': 'en-US'}}, {'id': 'T', 'attributes': {'locale': 'tr'}}] + [{'id': l, 'attributes': {'locale': l}} for l in self.more]}
         return {'data': self.open if path.startswith('reviewSubmissions?') else []}
     def done(self): return [f'{m} {p}' for m, p, _ in self.did]
 
@@ -92,6 +93,23 @@ def without_an_answer_nothing_is_sent():
             stops(lambda: r.submit('9.9.9', a, g), 'Nothing was sent'); assert not [d for d in a.done() if 'review' in d] and not g.did
         r.note = lambda v, **k: {}; stops(lambda: r.submit('9.9.9', a, g), 'was not uploaded')
     finally: r.note, sys.stdin = was
+
+def every_store_page_gets_the_news_in_its_own_language():
+    a = FakeApple([OUT], more=languages.MORE); r.apple_prepare(a, 'ios', '9.9.9', 12, quiet)
+    said = {p.split('/')[1]: b['data']['attributes']['whatsNew'] for m, p, b in a.did if p.startswith('appStoreVersionLocalizations/')}
+    assert said == {'E': '• New here.', 'T': '• Burada yeni.', **{l: d['news']['9.9.9'] for l, d in languages.MORE.items()}}
+
+def a_page_without_its_own_text_gets_no_other_language():
+    for app, more in ('ios', ['ja']), ('mac', ['de-DE']):  # no such language; and these texts are the iPhone's
+        a = FakeApple([OUT], more=more); stops(lambda: r.apple_prepare(a, app, '9.9.9', 12, quiet), app, more[0], '9.9.9')
+        assert not [d for d in a.done() if 'Localizations/' in d]
+
+def a_language_without_news_is_found_before_anything_is_built():
+    assert languages.missing('9.9.9') == [] and languages.missing('8.8.8') == list(languages.MORE)
+    was = languages.MORE['it']['news'].pop('9.9.9')
+    try: assert languages.missing('9.9.9') == ['it']; stops(lambda: r.news_complete('9.9.9', ['ios', 'mac']), 'it', '9.9.9'); r.news_complete('9.9.9', ['mac', 'tv'])
+    finally: languages.MORE['it']['news']['9.9.9'] = was
+    r.news_complete('9.9.9', ['ios'])
 
 def every_news_line_names_apps_there_are():
     for v, lines in listing.NEWS.items():

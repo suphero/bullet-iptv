@@ -3,7 +3,7 @@ import base64, concurrent.futures, glob, json, os, plistlib, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'stores'))
-import listing
+import languages, listing
 
 ID, REPO, OUT = 'com.bulletiptv.app', 'suphero/bullet-iptv', os.path.join(ROOT, 'build', 'release')
 APPLE = {  # platform, build command, package, what altool calls it, archive
@@ -89,6 +89,19 @@ def apple_stand(versions, version):
     return 'new', None
 
 
+def apple_news(version, app, locale):
+    """What is new, in the language of that store page. A page without a text of its own stops the release: it must not show another language's."""
+    if locale.split('-')[0] in ('en', 'tr'): return listing.news(version, [app], locale[:2])
+    text = languages.MORE.get(locale, {}).get('news', {}).get(version) if app == 'ios' else None
+    if not text: raise Stop(f'{app}: the store page in {locale} has no news for {version}; see stores/languages.py')
+    return text
+
+
+def news_complete(version, apps):
+    lack = languages.missing(version) if 'ios' in apps else []
+    if lack: raise Stop(f'stores/languages.py has no news for {version} in: ' + ' '.join(lack))
+
+
 def apple_prepare(api, app, version, number, sleep=time.sleep):
     """The version, its notes and its build, ready to be sent. Gives its id, or None if it was sent before."""
     platform = APPLE[app][0]; versions = api.versions(platform); how, i = apple_stand(versions, version)
@@ -105,8 +118,8 @@ def apple_prepare(api, app, version, number, sleep=time.sleep):
         i = api('POST', 'appStoreVersions', {'data': {'type': 'appStoreVersions', 'attributes': {'platform': platform, 'versionString': version, 'releaseType': 'AFTER_APPROVAL'}, 'relationships': {'app': {'data': {'type': 'apps', 'id': api.app()}}}}})['data']['id']
     else: api('PATCH', f'appStoreVersions/{i}', {'data': {'type': 'appStoreVersions', 'id': i, 'attributes': {'versionString': version, 'releaseType': 'AFTER_APPROVAL'}}})
     if any(state in OUTSIDE for _, _, state in versions):  # an app that was never out has no "what's new"
-        for l in api('GET', f'appStoreVersions/{i}/appStoreVersionLocalizations')['data']:
-            text = listing.news(version, [app], 'tr' if l['attributes']['locale'].startswith('tr') else 'en')
+        pages = api('GET', f'appStoreVersions/{i}/appStoreVersionLocalizations')['data']
+        for l, text in [(l, apple_news(version, app, l['attributes']['locale'])) for l in pages]:  # all texts first, then the first change
             api('PATCH', f'appStoreVersionLocalizations/{l["id"]}', {'data': {'type': 'appStoreVersionLocalizations', 'id': l['id'], 'attributes': {'whatsNew': text}}})
     api('PATCH', f'appStoreVersions/{i}/relationships/build', {'data': {'type': 'builds', 'id': build}})
     return i
@@ -304,7 +317,8 @@ def main(words):
     ways = stand(apps, version, apple)
     if ways: print('In the way of a release:\n  ' + '\n  '.join(ways))
     if what == 'status': return
-    subprocess.run([sys.executable, '-I', 'stores/listing.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    for f in 'listing', 'languages': subprocess.run([sys.executable, '-I', f'stores/{f}.py'], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+    news_complete(version, apps)
     kept = {f: open(os.path.join(ROOT, f), encoding='utf8').read() for f in VERSIONED}
     if what == 'check':
         print('Tests')
