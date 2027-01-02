@@ -1,7 +1,7 @@
 /// Made by tools/words.py from phone/words and VERSION. Do not edit.
 namespace phoneapp
 
-const VERSION: str = "1.2.0"
+const VERSION: str = "1.2.1"
 
 const LANGUAGES: [(str, str); 8] = [("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("nl", "Nederlands"), ("pt", "Português"), ("tr", "Türkçe")]
 
