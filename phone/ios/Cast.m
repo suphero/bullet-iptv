@@ -1,4 +1,5 @@
 #import "Cast.h"
+#import "BoxLink.h"
 #import <Network/Network.h>
 #import "Samsung.h"
 #import "Stage.h"
@@ -87,6 +88,7 @@ static void dial(uint32_t gen, NSString *id_) {
     nw_connection_set_queue(c, dispatch_get_main_queue());
     nw_connection_set_state_changed_handler(c, ^(nw_connection_state_t state, nw_error_t error) {
         if (c != line) return;
+        if (state == nw_connection_state_waiting) link_waits(c);
         if (state == nw_connection_state_ready) { tell(APP_LINK_CAST_UP, gen, nil); hear(c, gen); }
         else if (state == nw_connection_state_failed || (state == nw_connection_state_waiting && error)) broken(c, gen);
     });

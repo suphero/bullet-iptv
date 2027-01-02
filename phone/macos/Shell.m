@@ -52,7 +52,8 @@ void app_ask(uint32_t what) {
         [NSWorkspace.sharedWorkspace openURL:page];
     });
     else if (what == APP_ASK_SETTINGS) dispatch_async(dispatch_get_main_queue(), ^{
-        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"]];
+        // macOS 27 has no address for its Local Network page: this is the one above it, and the notice says where to go on.
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"]];
     });
     else if (what == APP_ASK_SCAN) dispatch_async(dispatch_get_main_queue(), ^{
         // No camera here: the link a phone made was copied.

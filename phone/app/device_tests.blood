@@ -128,3 +128,10 @@ test "back_from_the_settings_the_devices_are_looked_for_again" {
     s.linked(text_event(LINK_WAKE, 0, "1000")) // the page is closed
     assert s.orders.filter { o => o is .CastFind }.is_empty()
 }
+
+test "a_mac_is_told_where_in_the_settings_the_network_is" {
+    let s = ready()
+    s.mac = true // its settings open one page above
+    s.linked(text_event(LINK_NETWORK, 1, ""))
+    assert s.trouble_text().contains("Gizlilik ve Güvenlik > Yerel Ağ")
+}

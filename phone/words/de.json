@@ -198,6 +198,7 @@
   "on_mi_box": "Auf der Mi Box",
   "the_camera_is_not_allowed_turn_on": "Die Kamera ist nicht erlaubt. Schalte in den Einstellungen des Geräts die Kamera für Bullet IPTV ein.",
   "local_network_off": "Lokales Netzwerk ist aus, daher werden die Geräte zu Hause nicht gefunden. Schalte es in den Einstellungen für Bullet IPTV ein.",
+  "local_network_off_mac": "Lokales Netzwerk ist aus, daher sind die Geräte zu Hause nicht erreichbar. Schalte Bullet IPTV unter Datenschutz & Sicherheit > Lokales Netzwerk ein.",
   "open_settings": "Einstellungen öffnen",
   "the_copied_text_is_not_a_bullet": "Der kopierte Text ist kein Link von Bullet IPTV. Tippe auf deinem Telefon auf „Mac hinzufügen“ und kopiere den Link erneut.",
   "the_link_has_expired_or_was_already": "Der Link ist abgelaufen oder wurde schon benutzt. Tippe auf deinem Telefon erneut auf „Mac hinzufügen“.",

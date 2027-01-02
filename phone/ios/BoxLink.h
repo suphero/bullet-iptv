@@ -1,5 +1,6 @@
 #pragma once
 #import <Foundation/Foundation.h>
+#import <Network/Network.h>
 
 /// Gives the screen the box from the vault and carries out what it asks of the connection (app_link).
 void start_link(void (^deliver)(int code, NSData *data));
@@ -21,3 +22,5 @@ void link_file(NSString *what);
 NSString *file_told(NSData *d);
 /// The person does not allow the camera.
 void link_no_camera(void);
+/// A connection to something at home waits: tells the app when the system is what keeps it from there, and again once it does not.
+void link_waits(nw_connection_t c);

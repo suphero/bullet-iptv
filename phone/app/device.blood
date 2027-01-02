@@ -259,7 +259,7 @@ pub fn State.where_now(s: State) -> str {
 }
 
 fn State.trouble_text(s: State) -> str {
-    if s.no_network { return s.say("local_network_off") } // first: without it no box answers either
+    if s.no_network { return if s.mac { s.say("local_network_off_mac") } else { s.say("local_network_off") } } // first: without it no box answers either
     if s.no_camera { return s.say("the_camera_is_not_allowed_turn_on") }
     if s.mac { // it has no camera, a phone gives it a link
         return match s.link.trouble {

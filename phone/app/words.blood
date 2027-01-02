@@ -5,7 +5,7 @@ const VERSION: str = "1.2.1"
 
 const LANGUAGES: [(str, str); 8] = [("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("nl", "Nederlands"), ("pt", "Português"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 540] = [
+const WORD_KEYS: [str; 541] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -259,6 +259,7 @@ const WORD_KEYS: [str; 540] = [
     "load_a_new_list_from_a_file",
     "loading",
     "local_network_off",
+    "local_network_off_mac",
     "medium",
     "menu.about",
     "menu.back_10",
@@ -548,7 +549,7 @@ const WORD_KEYS: [str; 540] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 8]; 540] = [
+const WORDS: [[str; 8]; 541] = [
     ["A stream of another device", "Ein Stream eines anderen Geräts", "Una emisión de otro dispositivo", "Un flux d’un autre appareil", "Uno streaming di un altro dispositivo", "Een stream van een ander apparaat", "Uma transmissão de outro aparelho", "Başka bir cihazın yayını"],
     ["About", "Info", "Acerca de", "À propos", "Informazioni", "Over", "Sobre", "Hakkında"],
     ["Add a Mac", "Mac hinzufügen", "Añadir un Mac", "Ajouter un Mac", "Aggiungi un Mac", "Mac toevoegen", "Adicionar um Mac", "Mac'i ekle"],
@@ -802,6 +803,7 @@ const WORDS: [[str; 8]; 540] = [
     ["Load a new list from a file", "Neue Liste aus einer Datei laden", "Cargar una lista nueva de un archivo", "Charger une nouvelle liste depuis un fichier", "Carica una nuova lista da un file", "Nieuwe lijst uit een bestand laden", "Carregar uma nova lista de um arquivo", "Dosyadan yeni liste yükle"],
     ["Loading", "Wird geladen", "Cargando", "Chargement", "Caricamento", "Laden", "Carregando", "Yükleniyor"],
     ["Local Network is off, so the devices at home cannot be found. Turn it on for Bullet IPTV in the settings.", "Lokales Netzwerk ist aus, daher werden die Geräte zu Hause nicht gefunden. Schalte es in den Einstellungen für Bullet IPTV ein.", "Red local está desactivada y no se encuentran los dispositivos de casa. Actívala para Bullet IPTV en los ajustes.", "Réseau local est désactivé : les appareils de la maison sont introuvables. Activez-le pour Bullet IPTV dans les réglages.", "Rete locale è disattivata, quindi i dispositivi di casa non si trovano. Attivala per Bullet IPTV nelle impostazioni.", "Lokaal netwerk staat uit, dus de apparaten thuis worden niet gevonden. Zet het aan voor Bullet IPTV in de instellingen.", "Rede Local está desativada, por isso os aparelhos de casa não são encontrados. Ative-a para o Bullet IPTV nos ajustes.", "Yerel Ağ izni kapalı, bu yüzden evdeki cihazlar bulunamıyor. Ayarlarda Bullet IPTV için Yerel Ağ'ı aç."],
+    ["Local Network is off, so the devices at home cannot be reached. Turn on Bullet IPTV under Privacy & Security > Local Network.", "Lokales Netzwerk ist aus, daher sind die Geräte zu Hause nicht erreichbar. Schalte Bullet IPTV unter Datenschutz & Sicherheit > Lokales Netzwerk ein.", "Red local está desactivada y no se puede acceder a los dispositivos de casa. Activa Bullet IPTV en Privacidad y seguridad > Red local.", "Réseau local est désactivé : les appareils de la maison sont inaccessibles. Activez Bullet IPTV dans Confidentialité et sécurité > Réseau local.", "Rete locale è disattivata, quindi i dispositivi di casa non sono raggiungibili. Attiva Bullet IPTV in Privacy e sicurezza > Rete locale.", "Lokaal netwerk staat uit, dus de apparaten thuis zijn niet bereikbaar. Zet Bullet IPTV aan bij Privacy en beveiliging > Lokaal netwerk.", "Rede Local está desativada, por isso não é possível acessar os aparelhos de casa. Ative o Bullet IPTV em Privacidade e Segurança > Rede Local.", "Yerel Ağ izni kapalı, bu yüzden evdeki cihazlara ulaşılamıyor. Gizlilik ve Güvenlik > Yerel Ağ bölümünde Bullet IPTV'yi aç."],
     ["Medium", "Mittel", "Mediano", "Moyenne", "Media", "Normaal", "Médio", "Orta"],
     ["About Bullet IPTV", "Über Bullet IPTV", "Acerca de Bullet IPTV", "À propos de Bullet IPTV", "Informazioni su Bullet IPTV", "Over Bullet IPTV", "Sobre o Bullet IPTV", "Bullet IPTV Hakkında"],
     ["Back 10 Seconds", "10 Sekunden zurück", "Retroceder 10 segundos", "Reculer de 10 secondes", "Indietro di 10 secondi", "10 seconden terug", "Voltar 10 Segundos", "10 Saniye Geri"],

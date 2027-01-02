@@ -114,6 +114,28 @@ static NSString *print_of(sec_trust_t t) {
     return [b stringByReplacingOccurrencesOfString:@"=" withString:@""];
 }
 
+// Whether the system lets this app see the home's network. iOS refuses already the search (see ask_network); a Mac lets
+// the search through and refuses only the connections.
+
+static nw_connection_t watch; // waits where a connection was refused, and is ready once the person allows it
+void link_waits(nw_connection_t c) {
+    nw_path_t path = nw_connection_copy_current_path(c);
+    if (watch || !path || nw_path_get_unsatisfied_reason(path) != nw_path_unsatisfied_reason_local_network_denied) return;
+    nw_connection_t mine = nw_connection_create(nw_connection_copy_endpoint(c), nw_parameters_create_secure_udp(NW_PARAMETERS_DISABLE_PROTOCOL, NW_PARAMETERS_DEFAULT_CONFIGURATION)); // nothing is ever sent
+    watch = mine;
+    nw_connection_set_queue(mine, dispatch_get_main_queue());
+    nw_connection_set_state_changed_handler(mine, ^(nw_connection_state_t state, nw_error_t error) {
+        (void)error;
+        if (mine != watch || (state != nw_connection_state_ready && state != nw_connection_state_failed)) return;
+        nw_connection_cancel(mine);
+        watch = nil;
+        if (state == nw_connection_state_ready) { app_note((const uint8_t *)"APP network allowed", 19); post(APP_LINK_NETWORK, 0, nil); }
+    });
+    nw_connection_start(mine);
+    app_note((const uint8_t *)"APP network refused", 19);
+    post(APP_LINK_NETWORK, 1, nil);
+}
+
 static void hang_up(void) {
     if (connection) nw_connection_cancel(connection);
     connection = nil;
@@ -150,6 +172,7 @@ static void dial(uint32_t gen, NSString *host, NSString *port, NSString *print) 
     nw_connection_set_state_changed_handler(c, ^(nw_connection_state_t state, nw_error_t error) {
         if (c != connection) return;
         if (state == nw_connection_state_ready) { post(APP_LINK_CONNECTED, gen, nil); hear(c, gen); return; }
+        if (state == nw_connection_state_waiting) link_waits(c);
         // Waiting may be the question about the local network being on the screen; a refusal is final.
         const BOOL refused = state == nw_connection_state_waiting && error && nw_error_get_error_domain(error) == nw_error_domain_posix
             && nw_error_get_error_code(error) == ECONNREFUSED;
@@ -160,7 +183,7 @@ static void dial(uint32_t gen, NSString *host, NSString *port, NSString *print) 
     start_ticks();
 }
 
-// Whether the system lets this app see the home's network. The browsers below only stay silent when it does not.
+// The browsers below only stay silent when the system hides the home's network from this app.
 
 static nw_browser_t probe;
 static void ask_network(void) {
@@ -177,7 +200,7 @@ static void ask_network(void) {
         const int n = snprintf(line, sizeof line, "APP network state=%d code=%d", (int)state, code);
         app_note((const uint8_t *)line, (size_t)n);
         if (code == kDNSServiceErr_PolicyDenied) { refused = YES; post(APP_LINK_NETWORK, 1, nil); }
-        else if (state == nw_browser_state_ready) { refused = NO; post(APP_LINK_NETWORK, 0, nil); }
+        else if (state == nw_browser_state_ready) { refused = NO; if (!watch) post(APP_LINK_NETWORK, 0, nil); }
     });
     nw_browser_start(mine);
     // A refused one stays: it tells when the person allows it.
