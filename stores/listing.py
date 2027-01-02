@@ -181,6 +181,11 @@ The app does not record, save or convert streams into files. Source code: {URL}'
 # What is new, line by line, each with the apps it is true for: ios, mac, tvos, android (phone and tablet), tv (Android TV).
 # An app without a line has nothing new and is left out of the release. The key is the version in the file VERSION.
 NEWS = {
+    '1.2.1': [
+        ('ios',
+         'When no devices are found because Local Network is off, the devices page now says so and opens the settings. Once it is on, the search starts again by itself.',
+         'Yerel Ağ izni kapalı olduğu için cihazlar bulunamıyorsa, cihazlar sayfası artık bunu söyler ve ayarları açar. İzin verilince arama kendiliğinden yeniden başlar.'),
+    ],
     '1.2.0': [
         ('ios android',
          'The sound goes on when the screen is locked or another app is open, with buttons on the lock screen. The settings turn it off.',

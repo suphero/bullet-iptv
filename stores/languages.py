@@ -33,7 +33,8 @@ PRIVAT
 • Open Source, unter der GPL
 
 Deutsch, Englisch, Türkisch, Französisch, Spanisch, Italienisch, Niederländisch und Portugiesisch.''',
-    news={'1.2.0': '''• Der Ton läuft weiter, wenn der Bildschirm gesperrt oder eine andere App offen ist, mit Tasten auf dem Sperrbildschirm. In den Einstellungen abschaltbar.
+    news={'1.2.1': '''• Werden keine Geräte gefunden, weil „Lokales Netzwerk“ aus ist, sagt das jetzt die Geräteseite und öffnet die Einstellungen. Ist es an, beginnt die Suche von selbst neu.''',
+          '1.2.0': '''• Der Ton läuft weiter, wenn der Bildschirm gesperrt oder eine andere App offen ist, mit Tasten auf dem Sperrbildschirm. In den Einstellungen abschaltbar.
 • Jetzt auch auf Deutsch, Französisch, Spanisch, Italienisch, Niederländisch und Portugiesisch. Bis du eine Sprache wählst, gilt die deines Geräts.'''}),
 
 'es-ES': dict(
@@ -66,7 +67,8 @@ PRIVADO
 • Código abierto, con licencia GPL
 
 Español, inglés, turco, alemán, francés, italiano, neerlandés y portugués.''',
-    news={'1.2.0': '''• El sonido sigue con la pantalla bloqueada o con otra app abierta, con botones en la pantalla de bloqueo. Se desactiva en los ajustes.
+    news={'1.2.1': '''• Si no se encuentran dispositivos porque Red local está desactivada, la página de dispositivos ahora lo dice y abre los ajustes. Al activarla, la búsqueda empieza de nuevo sola.''',
+          '1.2.0': '''• El sonido sigue con la pantalla bloqueada o con otra app abierta, con botones en la pantalla de bloqueo. Se desactiva en los ajustes.
 • Ahora también en alemán, francés, español, italiano, neerlandés y portugués. Hasta que elijas un idioma, se usa el de tu dispositivo.'''}),
 
 'fr-FR': dict(
@@ -99,7 +101,8 @@ PRIVÉ
 • Open source, sous licence GPL
 
 Français, anglais, turc, allemand, espagnol, italien, néerlandais et portugais.''',
-    news={'1.2.0': '''• Le son continue quand l’écran est verrouillé ou qu’une autre app est ouverte, avec des boutons sur l’écran verrouillé. Se désactive dans les réglages.
+    news={'1.2.1': '''• Si aucun appareil n’est trouvé parce que Réseau local est désactivé, la page des appareils le dit maintenant et ouvre les réglages. Une fois activé, la recherche reprend d’elle-même.''',
+          '1.2.0': '''• Le son continue quand l’écran est verrouillé ou qu’une autre app est ouverte, avec des boutons sur l’écran verrouillé. Se désactive dans les réglages.
 • Maintenant aussi en allemand, français, espagnol, italien, néerlandais et portugais. Tant que vous n’avez pas choisi de langue, c’est celle de votre appareil.'''}),
 
 'it': dict(
@@ -132,7 +135,8 @@ PRIVATO
 • Open source, con licenza GPL
 
 Italiano, inglese, turco, tedesco, francese, spagnolo, olandese e portoghese.''',
-    news={'1.2.0': '''• L’audio continua con lo schermo bloccato o con un’altra app aperta, con i pulsanti sulla schermata di blocco. Si disattiva nelle impostazioni.
+    news={'1.2.1': '''• Se non si trovano dispositivi perché Rete locale è disattivata, la pagina dei dispositivi ora lo dice e apre le impostazioni. Una volta attivata, la ricerca riparte da sola.''',
+          '1.2.0': '''• L’audio continua con lo schermo bloccato o con un’altra app aperta, con i pulsanti sulla schermata di blocco. Si disattiva nelle impostazioni.
 • Ora anche in tedesco, francese, spagnolo, italiano, olandese e portoghese. Finché non scegli una lingua, vale quella del dispositivo.'''}),
 
 'nl-NL': dict(
@@ -165,7 +169,8 @@ PRIVÉ
 • Open source, onder de GPL
 
 Nederlands, Engels, Turks, Duits, Frans, Spaans, Italiaans en Portugees.''',
-    news={'1.2.0': '''• Het geluid gaat door als het scherm vergrendeld is of een andere app open is, met knoppen op het toegangsscherm. Uit te zetten in de instellingen.
+    news={'1.2.1': '''• Worden er geen apparaten gevonden omdat Lokaal netwerk uit staat, dan zegt de apparatenpagina dat nu en opent ze de instellingen. Staat het aan, dan begint het zoeken vanzelf opnieuw.''',
+          '1.2.0': '''• Het geluid gaat door als het scherm vergrendeld is of een andere app open is, met knoppen op het toegangsscherm. Uit te zetten in de instellingen.
 • Nu ook in het Duits, Frans, Spaans, Italiaans, Nederlands en Portugees. Tot je een taal kiest, geldt die van je apparaat.'''}),
 
 'pt-BR': dict(
@@ -198,7 +203,8 @@ PRIVADO
 • Código aberto, sob a licença GPL
 
 Português, inglês, turco, alemão, francês, espanhol, italiano e holandês.''',
-    news={'1.2.0': '''• O som continua com a tela bloqueada ou com outro app aberto, com botões na tela de bloqueio. Dá para desativar nos ajustes.
+    news={'1.2.1': '''• Se nenhum aparelho é encontrado porque Rede Local está desativada, a página de aparelhos agora avisa e abre os ajustes. Depois de ativada, a busca recomeça sozinha.''',
+          '1.2.0': '''• O som continua com a tela bloqueada ou com outro app aberto, com botões na tela de bloqueio. Dá para desativar nos ajustes.
 • Agora também em alemão, francês, espanhol, italiano, holandês e português. Até você escolher um idioma, vale o do seu aparelho.'''}),
 }
 
