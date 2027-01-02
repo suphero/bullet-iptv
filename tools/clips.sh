@@ -18,4 +18,5 @@ f -f lavfi -i "$V" -f lavfi -i sine=440:r=48000 -i en.srt -i tr.srt -t 60 -map 0
 f -f lavfi -i "$V" -f lavfi -i sine=440:r=48000 -t 60 -c:v mpeg4 -vtag XVID -b:v 2M -c:a mp2 mp2.avi &
 f -f lavfi -i "$V" -f lavfi -i sine=440:r=48000 -t 12 "${T[@]}" -c:a aac short.mkv &
 wait
+f -i two.mkv -map 0 -c copy -metadata:s:a language=tur -metadata:s:s language=tur same.mkv # two sounds that call themselves Turkish
 f -i short.mkv -c copy -hls_time 4 -hls_list_size 0 hls.m3u8; ls -la

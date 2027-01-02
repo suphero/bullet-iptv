@@ -1,12 +1,23 @@
 package ev.iptv.box.play
 
-/** The languages a person picked last; no subtitle is null. */
-data class Last(val audio: String?, val sub: String?)
+/** The languages a person picked last; no subtitle is null. [spot] is the very tracks, as languages may be missing or the same. */
+data class Last(val audio: String?, val sub: String?, val spot: Spot? = null)
+
+/** The places among a film's sounds and subtitles; [layout] tells whether a film has the same ones. */
+data class Spot(val audio: Int, val sub: Int?, val layout: String)
 
 /** Which tracks to turn on. A null sound leaves the film's own one, a null subtitle means none. */
 data class Choice(val audio: Int?, val sub: Int?)
 
 object Tongue {
+    /** The very tracks picked last, if this is the same film or has the same tracks, as the next episode does; else null. */
+    fun again(audio: List<Track>, subs: List<Track>, last: Last?): Choice? {
+        val s = last?.spot?.takeIf { it.layout == layout(audio, subs) && it.audio in audio.indices } ?: return null
+        return Choice(s.audio, s.sub?.takeIf { it in subs.indices })
+    }
+
+    fun layout(audio: List<Track>, subs: List<Track>) = listOf(audio, subs).joinToString("\n\n") { all -> all.joinToString("\n") { "${it.lang}\t${it.name}" } }
+
     /** The last choice if the film has its sound; else Turkish sound; else the film's sound with Turkish subtitles. */
     fun choose(audio: List<String>, subs: List<String>, last: Last?): Choice {
         find(audio, last?.audio)?.let { return Choice(it, find(subs, last?.sub)) }

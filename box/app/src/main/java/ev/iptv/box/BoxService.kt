@@ -49,6 +49,7 @@ import ev.iptv.box.play.Phase
 import ev.iptv.box.play.Player
 import ev.iptv.box.play.PositionDb
 import ev.iptv.box.play.Positions
+import ev.iptv.box.play.Spot
 import ev.iptv.box.ui.Hours
 import ev.iptv.box.ui.Invite
 import ev.iptv.box.ui.PlayerView
@@ -183,8 +184,8 @@ class BoxService : Service() {
         val prefs = getSharedPreferences("box", MODE_PRIVATE)
         player = Player(this)
         shared = Shared(kept("shared.json")); positions = Positions(PositionDb(this), System::currentTimeMillis)
-        player.last = prefs.getString("audio", null)?.let { Last(it, prefs.getString("sub", null)) }
-        player.onPick = { prefs.edit().putString("audio", it.audio).putString("sub", it.sub).apply() }
+        player.last = prefs.getString("audio", null)?.let { Last(it, prefs.getString("sub", null), prefs.getString("tracks", null)?.let { t -> Spot(prefs.getInt("audioAt", 0), prefs.getInt("subAt", -1).takeIf { n -> n >= 0 }, t) }) }
+        player.onPick = { prefs.edit().putString("audio", it.audio).putString("sub", it.sub).putString("tracks", it.spot?.layout).putInt("audioAt", it.spot?.audio ?: 0).putInt("subAt", it.spot?.sub ?: -1).apply() }
         remote = Remote(player, Volume(this, player::gain), phones, positions, shared, ::answer,
             cast = { server?.broadcast(it) }, drop = { pairing.withdraw(); server?.drop(it) }, front = { if (MainActivity.shown == null) Awake.toFront(this) }, able = { Awake.able(Build.VERSION.SDK_INT, MainActivity.shown != null) },
             later = { ms, f -> val r = Runnable(f); main.postDelayed(r, ms); { main.removeCallbacks(r) } })

@@ -60,7 +60,7 @@ class Player(private val context: Context) : Machine {
     private var seen = false // this item had a picture
     private var radio = false // it has none, only sound
     @Volatile private var shown = false // this connection had a picture
-    private var chosen = false // languages were set for this item
+    private var chosen = false // languages were set since it was opened
     @Volatile private var tries = Tries(::now)
     private var parked = false // paused for long: nothing is open
     @Volatile private var known = 0L // the length, also while nothing is open
@@ -128,12 +128,10 @@ class Player(private val context: Context) : Machine {
     override fun play(item: Item, from: Long, wait: Long) {
         close()
         this.item = item
-        seen = false; radio = false; chosen = false; pickedAudio = null; pickedSub = null; tries = Tries(::now); why = null; choices = emptyList(); ratio = 0f
+        seen = false; radio = false; audioAt = null; subAt = null; tries = Tries(::now); why = null; choices = emptyList(); ratio = 0f
         keep = if (item.live) 0 else from
         asked = now() + wait
-        val p = exo.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-        // Asked for from the start: changing it later interrupts the sound.
-        exo.trackSelectionParameters = p.setPreferredAudioLanguages(*listOfNotNull(last?.audio, "tr").distinct().toTypedArray()).build()
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         exo.playWhenReady = true
         if (item.live && !exo.playWhenReady) return // the sound was refused, and [pause] parked it
         if (wait > 0) { resting = true; main.postDelayed(::open, wait) } else open()
@@ -201,7 +199,9 @@ class Player(private val context: Context) : Machine {
     }
 
     private fun open() {
-        shown = false; resting = false; parked = false; began = now(); stall.reset()
+        shown = false; resting = false; parked = false; chosen = false; began = now(); stall.reset()
+        // Asked for from the start: changing it later interrupts the sound.
+        exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setPreferredAudioLanguages(*listOfNotNull(last?.audio?.ifEmpty { null }, "tr").distinct().toTypedArray()).build()
         // An address of a kind that this player does not know throws here.
         try {
             val a = Address.of(item!!.url); val at = Uri.parse(a.url); val m = MediaItem.fromUri(at); val hls = Util.inferContentType(at) == C.CONTENT_TYPE_HLS
@@ -290,7 +290,9 @@ class Player(private val context: Context) : Machine {
         if (!chosen) {
             chosen = true
             val a = tracks(C.TRACK_TYPE_AUDIO); val s = tracks(C.TRACK_TYPE_TEXT)
-            Tongue.choose(a.map { it.lang }, s.map { it.lang }, last).sub?.let { pick(C.TRACK_TYPE_TEXT, s[it].id) }
+            val same = Tongue.again(a, s, last)
+            same?.audio?.let { if (!a[it].on) pick(C.TRACK_TYPE_AUDIO, a[it].id) }
+            (same ?: Tongue.choose(a.map { it.lang }, s.map { it.lang }, last)).sub?.let { pick(C.TRACK_TYPE_TEXT, s[it].id) }
         }
         onChange(status())
     }
@@ -306,16 +308,18 @@ class Player(private val context: Context) : Machine {
         val p = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(type, c == null)
         if (c != null) p.setOverrideForType(TrackSelectionOverride(c.first.mediaTrackGroup, c.second))
         exo.trackSelectionParameters = p.build()
-        if (type == C.TRACK_TYPE_AUDIO) pickedAudio = language(id) else pickedSub = language(id)
+        val at = tracks(type).indexOfFirst { it.id == id }.takeIf { it >= 0 }
+        if (type == C.TRACK_TYPE_AUDIO) audioAt = at else subAt = at
     }
 
-    private var pickedAudio: String? = null
-    private var pickedSub: String? = null
-    private fun language(id: Int) = choices.getOrNull(id)?.let { (g, i) -> g.getTrackFormat(i).language }
+    private var audioAt: Int? = null // the places of what was picked, among its kind
+    private var subAt: Int? = null
 
-    /** A person chose: remembers both languages for the next film. */
+    /** A person chose: remembers it for this film, should it be opened anew, and for the next one. */
     private fun picked() {
-        val l = Last(pickedAudio ?: tracks(C.TRACK_TYPE_AUDIO).firstOrNull { it.on }?.lang, pickedSub)
+        val a = tracks(C.TRACK_TYPE_AUDIO); val s = tracks(C.TRACK_TYPE_TEXT)
+        val at = audioAt ?: a.indexOfFirst { it.on }
+        val l = Last(a.getOrNull(at)?.lang, subAt?.let { s.getOrNull(it) }?.lang, Spot(at, subAt, Tongue.layout(a, s)))
         last = l; onPick(l)
     }
 

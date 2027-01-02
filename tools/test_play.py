@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Plays the clips of clips.sh from server.py on the paired box and checks what it reports.
-usage: test_play.py <server as the box sees it> <server as this computer sees it> formats|errors|breaks|swap|list|stops|park"""
+usage: test_play.py <server as the box sees it> <server as this computer sees it> formats|errors|breaks|swap|list|stops|tracks|park"""
 import json, os, select, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from boxctl import hello, play, until
@@ -67,6 +67,13 @@ if PART == 'stops':
     b.ask({'t': 'resume'}); s, t = until(b, playing); check('and comes back', True, '%.1f s' % t)
     play(b, U + '/f/x.mpd'); s, _ = until(b, lambda s: s['phase'] == 'failed'); check('an unknown kind of address is refused', s['why'] == 'unsupported')
     play(b, U + '/f/hls.m3u8'); until(b, playing); check('HLS plays', True)
+if PART == 'tracks':
+    for f in ('two.mkv', 'same.mkv'):
+        which = lambda s: [[i for i, t in enumerate(s[k]) if t['on']] for k in ('audio', 'subs')]
+        def begin(): play(b, U + '/f/' + f, **{'from': 0}); until(b, lambda s: playing(s) and s['audio']); return rest(6)
+        for a in (0, 1):
+            s = begin(); b.ask({'t': 'audio', 'id': s['audio'][a]['id']}); b.ask({'t': 'subtitle', 'id': s['subs'][1]['id']}); rest(1); b.ask({'t': 'stop'})
+            s = begin(); check('%s keeps sound %d and its subtitles when played again' % (f, a), which(s) == [[a], [1]], str(which(s)))
 if PART == 'park':
     play(b, U + '/f/two.mkv', **{'from': 30000}); until(b, playing); s, _ = b.ask({'t': 'pause'}) and until(b, lambda s: s['phase'] == 'paused'); [(rest(17), b.ask({'t': 'phones'})) for _ in range(10)]; a = count()['now']; rest(15); b.ask({'t': 'phones'}); z = count()['now']
     check('a long pause frees the connection', z == 0, 'before %d after %d' % (a, z)); b.ask({'t': 'resume'}); r, t = until(b, playing); check('and goes on at the same place', abs(r['pos'] - s['pos']) < 2000, '%d -> %d after %.1f s' % (s['pos'], r['pos'], t))
