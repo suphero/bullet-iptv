@@ -87,3 +87,44 @@ test "orders_are_written_for_the_shell" {
     s.linked(e)
     assert s.link.known is .Some(b) && b.token == "tok"
 }
+
+test "a_refused_network_is_told_with_a_way_to_the_settings" {
+    let s = ready()
+    apply(mut s, .Devices)
+    s.link.trouble = .NoAnswer
+    let without = s.devices_h()
+    s.linked(text_event(LINK_NETWORK, 1, ""))
+    assert s.trouble_text().contains("Yerel Ağ") // it is why the box did not answer
+    assert s.devices_h() > without // room for the button
+    apply(mut s, .Allow)
+    assert s.wishes == [ASK_SETTINGS]
+}
+
+test "an_allowed_network_is_searched_once_more" {
+    let s = ready()
+    apply(mut s, .Devices)
+    s.orders.clear()
+    s.linked(text_event(LINK_NETWORK, 0, ""))
+    assert s.orders.is_empty() // it was never refused
+    s.linked(text_event(LINK_NETWORK, 1, ""))
+    assert s.orders.is_empty()
+    s.linked(text_event(LINK_NETWORK, 0, ""))
+    assert s.trouble_text().is_empty()
+    assert s.orders.len() == 2 && s.orders[0] is .CastFind && s.orders[1] is .Browse { .. }
+    s.orders.clear()
+    s.linked(text_event(LINK_NETWORK, 0, "")) // what the second search says
+    assert s.orders.is_empty()
+}
+
+test "back_from_the_settings_the_devices_are_looked_for_again" {
+    let s = ready()
+    apply(mut s, .Devices)
+    s.linked(text_event(LINK_NETWORK, 1, ""))
+    s.orders.clear()
+    s.linked(text_event(LINK_WAKE, 0, "1000"))
+    assert s.orders.filter { o => o is .CastFind }.len() == 1
+    assert s.nav.back()
+    s.orders.clear()
+    s.linked(text_event(LINK_WAKE, 0, "1000")) // the page is closed
+    assert s.orders.filter { o => o is .CastFind }.is_empty()
+}

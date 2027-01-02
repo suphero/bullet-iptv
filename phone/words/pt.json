@@ -206,6 +206,8 @@
   "connecting": "Conectando",
   "on_mi_box": "No Mi Box",
   "the_camera_is_not_allowed_turn_on": "A câmera não está permitida. Ative a câmera para o Bullet IPTV nos ajustes do aparelho.",
+  "local_network_off": "Rede Local está desativada, por isso os aparelhos de casa não são encontrados. Ative-a para o Bullet IPTV nos ajustes.",
+  "open_settings": "Abrir ajustes",
   "the_copied_text_is_not_a_bullet": "O texto copiado não é um link do Bullet IPTV. Toque em “Adicionar um Mac” no celular e copie o link de novo.",
   "the_link_has_expired_or_was_already": "O link expirou ou já foi usado. Toque em “Adicionar um Mac” no celular de novo.",
   "pairing_no_answer_mac": "O Mi Box não respondeu. Veja se os dois estão na mesma rede e toque em “Adicionar um Mac” no celular de novo.",

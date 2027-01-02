@@ -133,6 +133,9 @@ void app_ask(uint32_t what) {
         NSURL *page = [NSURL URLWithString:what == APP_ASK_PRIVACY ? @APP_PAGE_PRIVACY : @APP_PAGE_LICENCES];
         [UIApplication.sharedApplication openURL:page options:@{} completionHandler:nil];
     });
+    else if (what == APP_ASK_SETTINGS) dispatch_async(dispatch_get_main_queue(), ^{
+        [UIApplication.sharedApplication openURL:[NSURL URLWithString:UIApplicationOpenSettingsURLString] options:@{} completionHandler:nil];
+    });
     else if (what == APP_ASK_SCAN) dispatch_async(dispatch_get_main_queue(), ^{ scan_code(the_screen); });
     else if (what == APP_ASK_CHOOSE) dispatch_async(dispatch_get_main_queue(), ^{
         static Chooser *chooser;

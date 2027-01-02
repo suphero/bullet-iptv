@@ -112,6 +112,8 @@ pub enum Msg {
     LeaveBox
     UseCast { id: str }
     Scan
+    /// To the system's settings, where the home's network is allowed.
+    Allow
     Remote
     Tracks { audio: bool }
     Toggle
@@ -133,6 +135,8 @@ pub struct State {
     link: Link
     orders: Vec<Order> = []
     no_camera: bool = false
+    /// The system hides the home's network from this app.
+    no_network: bool = false
     /// To be sent to the box, the entry it plays now, and the key that was found by.
     want: Option<Want> = .None
     want_at: u64 = 0
@@ -776,8 +780,7 @@ fn State.act(mut s: State, msg: Msg) {
         .SubSize { .. } => { s.steer(msg) }
         .Speak { code } => { s.speak(code) }
         .Devices => {
-            s.orders.push(.CastFind)
-            s.orders.push(.Browse { id: "" })
+            s.look_around()
             s.asked_box = false
             s.sure = false
             if s.nav.page() != .Device {
@@ -813,6 +816,7 @@ fn State.act(mut s: State, msg: Msg) {
             s.link.trouble = .None
             s.wishes.push(ASK_SCAN)
         }
+        .Allow => { s.wishes.push(ASK_SETTINGS) }
         .ChooseList => { s.choose_file() }
         .Privacy => { s.wishes.push(ASK_PRIVACY) }
         .Licences => { s.wishes.push(ASK_LICENCES) }

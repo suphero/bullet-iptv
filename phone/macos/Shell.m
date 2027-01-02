@@ -51,6 +51,9 @@ void app_ask(uint32_t what) {
         NSURL *page = [NSURL URLWithString:what == APP_ASK_PRIVACY ? @APP_PAGE_PRIVACY : @APP_PAGE_LICENCES];
         [NSWorkspace.sharedWorkspace openURL:page];
     });
+    else if (what == APP_ASK_SETTINGS) dispatch_async(dispatch_get_main_queue(), ^{
+        [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"]];
+    });
     else if (what == APP_ASK_SCAN) dispatch_async(dispatch_get_main_queue(), ^{
         // No camera here: the link a phone made was copied.
         NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString] ?: [NSURL URLFromPasteboard:NSPasteboard.generalPasteboard].absoluteString ?: @"";

@@ -200,6 +200,8 @@
   "connecting": "Verbinden",
   "on_mi_box": "Op de Mi Box",
   "the_camera_is_not_allowed_turn_on": "De camera is niet toegestaan. Zet Camera voor Bullet IPTV aan in de instellingen van het apparaat.",
+  "local_network_off": "Lokaal netwerk staat uit, dus de apparaten thuis worden niet gevonden. Zet het aan voor Bullet IPTV in de instellingen.",
+  "open_settings": "Open instellingen",
   "the_copied_text_is_not_a_bullet": "De gekopieerde tekst is geen link van Bullet IPTV. Tik op je telefoon op “Mac toevoegen” en kopieer de link opnieuw.",
   "the_link_has_expired_or_was_already": "De link is verlopen of al gebruikt. Tik op je telefoon opnieuw op “Mac toevoegen”.",
   "pairing_no_answer_mac": "De Mi Box antwoordde niet. Kijk of beide op hetzelfde netwerk zitten en tik op je telefoon opnieuw op “Mac toevoegen”.",

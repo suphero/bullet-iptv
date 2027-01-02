@@ -35,10 +35,14 @@ pub const LINK_CAST_DOWN: u8 = 18
 pub const LINK_SERVE: u8 = 19
 /// What came of an `Order.Backup`, see `State.file_told`.
 pub const LINK_FILE: u8 = 20
+/// Whether the system lets this app see the home's network: its number is 1 when it does not, 0 when it does.
+pub const LINK_NETWORK: u8 = 21
 
 pub struct Offer { pub code: str, pub name: str }
 
 pub const ASK_SCAN: u32 = 4
+/// The system's settings of this app.
+pub const ASK_SETTINGS: u32 = 7
 
 fn State.happen(mut s: State, move ev: LinkEvent) {
     let before = s.link.state.clone()
@@ -151,6 +155,7 @@ fn State.linked(mut s: State, data: [u8]) {
         s.happen(.Wake)
         s.slides_wake()
         s.look_quietly()
+        if s.no_network && s.nav.page() == .Device { s.look_around() } // perhaps from the settings
     }
     else if kind == LINK_PRESS {
         s.press(body)
@@ -158,6 +163,17 @@ fn State.linked(mut s: State, data: [u8]) {
     }
     else if kind == LINK_FILE { s.file_told(body) }
     else if kind == LINK_NO_CAMERA { s.no_camera = true }
+    else if kind == LINK_NETWORK {
+        let was = std.mem.replace<bool>(mut s.no_network, gen == 1)
+        // The search that was refused found nothing, and does not go on by itself.
+        if was && !s.no_network && s.nav.page() == .Device { s.look_around() }
+    }
+}
+
+/// Looks for all that can play on the home's network.
+fn State.look_around(mut s: State) {
+    s.orders.push(.CastFind)
+    s.orders.push(.Browse { id: "" })
 }
 
 priv fn port_of(text: str) -> u32 { (std.num.parse_u64(text) catch { _ => 0 }).to_u32() }
@@ -243,6 +259,7 @@ pub fn State.where_now(s: State) -> str {
 }
 
 fn State.trouble_text(s: State) -> str {
+    if s.no_network { return s.say("local_network_off") } // first: without it no box answers either
     if s.no_camera { return s.say("the_camera_is_not_allowed_turn_on") }
     if s.mac { // it has no camera, a phone gives it a link
         return match s.link.trouble {
@@ -285,6 +302,7 @@ fn State.devices_h(s: State) -> f32 {
     }
     if s.link.known.is_none() { out += 80.0 }
     if !s.trouble_text().is_empty() { out += 70.0 }
+    if s.no_network { out += 80.0 }
     out
 }
 
@@ -324,6 +342,7 @@ priv fn devices(s: State, mut v: ui.View<Msg>) {
                 let warn = v.style(words(15.0, SEMIBOLD, amber()))
                 v.text("trouble", trouble, warn)
             }
+            if s.no_network { button(mut v, "allow", s.say("open_settings"), true, .Allow) }
             v.text("one", s.say("your_subscription_plays_in_one_place_at"), quiet)
             // A Mac has no camera for the code on the TV.
             if on && s.link.phase == .Up && !s.mac {

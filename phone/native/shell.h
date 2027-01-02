@@ -7,7 +7,7 @@
 
 enum { APP_LIST_READY = 1, APP_LIST_MISSING = 2, APP_POSTER = 3, APP_SCROLL_TEST = 4, APP_OPEN_TAB = 5, APP_LIST_NEWS = 6, APP_LINK = 7, APP_GLASS = 8, APP_BAR = 9, APP_WINDOW = 10, APP_GUIDE_READY = 11, APP_EDGE = 12 };
 /* What app_ask asks for; TAKING and UNREADABLE go beside enum list_verdict in APP_LIST_NEWS. */
-enum { APP_ASK_CHOOSE = 1, APP_ASK_ACCEPT = 2, APP_ASK_DISCARD = 3, APP_ASK_SCAN = 4, APP_ASK_PRIVACY = 5, APP_ASK_LICENCES = 6 };
+enum { APP_ASK_CHOOSE = 1, APP_ASK_ACCEPT = 2, APP_ASK_DISCARD = 3, APP_ASK_SCAN = 4, APP_ASK_PRIVACY = 5, APP_ASK_LICENCES = 6, APP_ASK_SETTINGS = 7 /* the system's, where the home's network is allowed */ };
 #define APP_PAGE_PRIVACY "https://github.com/suphero/bullet-iptv/blob/main/PRIVACY.md"
 #define APP_PAGE_LICENCES "https://github.com/suphero/bullet-iptv/blob/main/THIRD-PARTY-NOTICES.md"
 enum { APP_TAKING = 7, APP_UNREADABLE = 8 };
@@ -19,7 +19,7 @@ void app_note(const uint8_t *line, size_t n);
 void app_ask(uint32_t what);
 
 /* First byte of APP_LINK; then the connection's number as u32 (little end first), then what belongs to it. */
-enum { APP_LINK_TICK, APP_LINK_CONNECTED, APP_LINK_BYTES, APP_LINK_CLOSED, APP_LINK_FOUND, APP_LINK_OPEN, APP_LINK_CODE, APP_LINK_SLEEP, APP_LINK_WAKE, APP_LINK_NO_CAMERA, APP_LINK_PRESS, APP_LINK_OWN, APP_LINK_ASK, APP_LINK_HOUSE, APP_LINK_LIST, APP_LINK_CAST_FOUND, APP_LINK_CAST_UP, APP_LINK_CAST_SAID, APP_LINK_CAST_DOWN, APP_LINK_SERVED, APP_LINK_FILE };
+enum { APP_LINK_TICK, APP_LINK_CONNECTED, APP_LINK_BYTES, APP_LINK_CLOSED, APP_LINK_FOUND, APP_LINK_OPEN, APP_LINK_CODE, APP_LINK_SLEEP, APP_LINK_WAKE, APP_LINK_NO_CAMERA, APP_LINK_PRESS, APP_LINK_OWN, APP_LINK_ASK, APP_LINK_HOUSE, APP_LINK_LIST, APP_LINK_CAST_FOUND, APP_LINK_CAST_UP, APP_LINK_CAST_SAID, APP_LINK_CAST_DOWN, APP_LINK_SERVED, APP_LINK_FILE, APP_LINK_NETWORK /* number 1: the system hides the home's network from this app, 0: it does not */ };
 enum { APP_LINK_DIAL = 1, APP_LINK_SEND = 2, APP_LINK_HANG_UP = 3, APP_LINK_BROWSE = 4, APP_LINK_KEEP = 5, APP_LINK_FORGET = 6, APP_LINK_NOW = 7 /* what plays, for the lock screen; number 1: on this device itself, 0: on a TV */, APP_LINK_PLAYER = 8, APP_LINK_BARS = 9, APP_LINK_KEEP_HOUSE = 10, APP_LINK_LISTS = 11, APP_LINK_CAST_DIAL = 12, APP_LINK_CAST_SEND = 13, APP_LINK_CAST_HANG_UP = 14, APP_LINK_SERVE = 15, APP_LINK_CAST_FIND = 16, APP_LINK_SHARE = 17, APP_LINK_SPEAK = 18, APP_LINK_SLIDE = 19, APP_LINK_BACKUP = 21 /* 1 saves the body (the file's name, a line end, the file), 2 reads one: APP_LINK_FILE gets "saved", "failed", "big" or "text" and the file behind a line end */, APP_LINK_LATER = 20 /* one more tick, after as many milliseconds as the number says */ };
 /* The number of an APP_LINK_LISTS order; see renew.blood, guide.blood and lists.blood. */
 enum { APP_LIST_GET = 1, APP_LIST_PUT, APP_LIST_FETCH, APP_LIST_ADDRESS, APP_LIST_ENTER, APP_LIST_TELL, APP_LIST_STOP, APP_GUIDE_GET, APP_GUIDE_FETCH, APP_GUIDE_ADDRESS, APP_GUIDE_ENTER, APP_GUIDE_TELL, APP_GUIDE_STOP, APP_LIST_USE, APP_LIST_DROP, APP_LIST_PLACE, APP_LIST_NAME, APP_LIST_GUIDE, APP_LIST_ENDS };

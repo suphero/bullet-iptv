@@ -11,6 +11,7 @@
 #import <Network/Network.h>
 #import <Security/Security.h>
 #include <arpa/inet.h>
+#include <dns_sd.h>
 #include "shell.h"
 
 static void (^deliver)(int code, NSData *data);
@@ -159,6 +160,32 @@ static void dial(uint32_t gen, NSString *host, NSString *port, NSString *print) 
     start_ticks();
 }
 
+// Whether the system lets this app see the home's network. The browsers below only stay silent when it does not.
+
+static nw_browser_t probe;
+static void ask_network(void) {
+    if (probe) nw_browser_cancel(probe);
+    nw_parameters_t how = nw_parameters_create();
+    nw_browser_t mine = nw_browser_create(nw_browse_descriptor_create_bonjour_service("_iptvbox._tcp", "local."), how);
+    probe = mine;
+    __block BOOL refused = NO;
+    nw_browser_set_queue(mine, dispatch_get_main_queue());
+    nw_browser_set_state_changed_handler(mine, ^(nw_browser_state_t state, nw_error_t error) {
+        if (mine != probe) return;
+        const int code = error && nw_error_get_error_domain(error) == nw_error_domain_dns ? nw_error_get_error_code(error) : 0;
+        char line[48];
+        const int n = snprintf(line, sizeof line, "APP network state=%d code=%d", (int)state, code);
+        app_note((const uint8_t *)line, (size_t)n);
+        if (code == kDNSServiceErr_PolicyDenied) { refused = YES; post(APP_LINK_NETWORK, 1, nil); }
+        else if (state == nw_browser_state_ready) { refused = NO; post(APP_LINK_NETWORK, 0, nil); }
+    });
+    nw_browser_start(mine);
+    // A refused one stays: it tells when the person allows it.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (mine == probe && !refused) { nw_browser_cancel(mine); probe = nil; }
+    });
+}
+
 // Looking for a box whose address changed
 
 #pragma clang diagnostic push
@@ -228,6 +255,7 @@ void app_link(uint32_t op, uint32_t gen, const uint8_t *data, size_t n) {
             static Finder *finder;
             if (!finder) finder = [Finder new];
             [finder look];
+            ask_network();
         } else if (op == APP_LINK_DIAL) {
             NSArray<NSString *> *f = [[[NSString alloc] initWithData:body encoding:NSUTF8StringEncoding] componentsSeparatedByString:@"\n"];
             if (f.count == 3) dial(gen, f[0], f[1], f[2]);

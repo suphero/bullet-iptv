@@ -170,6 +170,8 @@
   "connecting": "Bağlanıyor",
   "on_mi_box": "Mi Box'ta",
   "the_camera_is_not_allowed_turn_on": "Kameraya izin verilmemiş. Cihazın ayarlarında Bullet IPTV için Kamera iznini aç.",
+  "local_network_off": "Yerel Ağ izni kapalı, bu yüzden evdeki cihazlar bulunamıyor. Ayarlarda Bullet IPTV için Yerel Ağ'ı aç.",
+  "open_settings": "Ayarları aç",
   "the_copied_text_is_not_a_bullet": "Kopyalanan metin bir Bullet IPTV bağlantısı değil. Telefonunda Mac'i ekle'ye bas ve bağlantıyı yeniden kopyala.",
   "the_link_has_expired_or_was_already": "Bağlantının süresi dolmuş ya da daha önce kullanılmış. Telefonunda Mac'i ekle'ye yeniden bas.",
   "pairing_no_answer_mac": "Mi Box yanıt vermedi. İkisinin aynı ağda olduğuna bak, sonra telefonunda Mac'i ekle'ye yeniden bas.",

@@ -5,7 +5,7 @@ const VERSION: str = "1.2.0"
 
 const LANGUAGES: [(str, str); 8] = [("en", "English"), ("de", "Deutsch"), ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("nl", "Nederlands"), ("pt", "Português"), ("tr", "Türkçe")]
 
-const WORD_KEYS: [str; 538] = [
+const WORD_KEYS: [str; 540] = [
     "a_stream_of_another_device",
     "about",
     "add_a_mac",
@@ -258,6 +258,7 @@ const WORD_KEYS: [str; 538] = [
     "live_groups",
     "load_a_new_list_from_a_file",
     "loading",
+    "local_network_off",
     "medium",
     "menu.about",
     "menu.back_10",
@@ -310,6 +311,7 @@ const WORD_KEYS: [str; 538] = [
     "only_by_hand",
     "open_bullet_on_the_mi_box_and",
     "open_bullet_on_the_mi_box_its",
+    "open_settings",
     "opening",
     "opening_the_list",
     "outside_request_code",
@@ -546,7 +548,7 @@ const WORD_KEYS: [str; 538] = [
     "your_subscription_plays_in_one_place_at",
 ]
 
-const WORDS: [[str; 8]; 538] = [
+const WORDS: [[str; 8]; 540] = [
     ["A stream of another device", "Ein Stream eines anderen Geräts", "Una emisión de otro dispositivo", "Un flux d’un autre appareil", "Uno streaming di un altro dispositivo", "Een stream van een ander apparaat", "Uma transmissão de outro aparelho", "Başka bir cihazın yayını"],
     ["About", "Info", "Acerca de", "À propos", "Informazioni", "Over", "Sobre", "Hakkında"],
     ["Add a Mac", "Mac hinzufügen", "Añadir un Mac", "Ajouter un Mac", "Aggiungi un Mac", "Mac toevoegen", "Adicionar um Mac", "Mac'i ekle"],
@@ -799,6 +801,7 @@ const WORDS: [[str; 8]; 538] = [
     ["Live groups", "Live-Gruppen", "Grupos en directo", "Groupes en direct", "Gruppi in diretta", "Livegroepen", "Grupos ao vivo", "Canlı grupları"],
     ["Load a new list from a file", "Neue Liste aus einer Datei laden", "Cargar una lista nueva de un archivo", "Charger une nouvelle liste depuis un fichier", "Carica una nuova lista da un file", "Nieuwe lijst uit een bestand laden", "Carregar uma nova lista de um arquivo", "Dosyadan yeni liste yükle"],
     ["Loading", "Wird geladen", "Cargando", "Chargement", "Caricamento", "Laden", "Carregando", "Yükleniyor"],
+    ["Local Network is off, so the devices at home cannot be found. Turn it on for Bullet IPTV in the settings.", "Lokales Netzwerk ist aus, daher werden die Geräte zu Hause nicht gefunden. Schalte es in den Einstellungen für Bullet IPTV ein.", "Red local está desactivada y no se encuentran los dispositivos de casa. Actívala para Bullet IPTV en los ajustes.", "Réseau local est désactivé : les appareils de la maison sont introuvables. Activez-le pour Bullet IPTV dans les réglages.", "Rete locale è disattivata, quindi i dispositivi di casa non si trovano. Attivala per Bullet IPTV nelle impostazioni.", "Lokaal netwerk staat uit, dus de apparaten thuis worden niet gevonden. Zet het aan voor Bullet IPTV in de instellingen.", "Rede Local está desativada, por isso os aparelhos de casa não são encontrados. Ative-a para o Bullet IPTV nos ajustes.", "Yerel Ağ izni kapalı, bu yüzden evdeki cihazlar bulunamıyor. Ayarlarda Bullet IPTV için Yerel Ağ'ı aç."],
     ["Medium", "Mittel", "Mediano", "Moyenne", "Media", "Normaal", "Médio", "Orta"],
     ["About Bullet IPTV", "Über Bullet IPTV", "Acerca de Bullet IPTV", "À propos de Bullet IPTV", "Informazioni su Bullet IPTV", "Over Bullet IPTV", "Sobre o Bullet IPTV", "Bullet IPTV Hakkında"],
     ["Back 10 Seconds", "10 Sekunden zurück", "Retroceder 10 segundos", "Reculer de 10 secondes", "Indietro di 10 secondi", "10 seconden terug", "Voltar 10 Segundos", "10 Saniye Geri"],
@@ -851,6 +854,7 @@ const WORDS: [[str; 8]; 538] = [
     ["Only by hand", "Nur von Hand", "Solo a mano", "À la main uniquement", "Solo a mano", "Alleen met de hand", "Só manualmente", "Yalnızca elle"],
     ["Open Bullet IPTV on the Mi Box and scan the QR code", "Öffne Bullet IPTV auf der Mi Box und scanne den QR-Code", "Abre Bullet IPTV en el Mi Box y escanea el código QR", "Ouvrez Bullet IPTV sur la Mi Box et scannez le QR code", "Apri Bullet IPTV sul Mi Box e scansiona il codice QR", "Open Bullet IPTV op de Mi Box en scan de QR-code", "Abra o Bullet IPTV no Mi Box e escaneie o código QR", "Mi Box'ta Bullet IPTV uygulamasını aç, ekrandaki QR kodu okut"],
     ["Open Bullet IPTV on the Mi Box. If it shows no QR code, choose Settings, then Pair a phone or a Mac.", "Öffne Bullet IPTV auf der Mi Box. Wenn kein QR-Code zu sehen ist, wähle Einstellungen, dann „Telefon oder Mac koppeln“.", "Abre Bullet IPTV en el Mi Box. Si no muestra un código QR, elige Ajustes y luego «Vincular un teléfono o un Mac».", "Ouvrez Bullet IPTV sur la Mi Box. Si aucun QR code ne s’affiche, choisissez Réglages, puis « Associer un téléphone ou un Mac ».", "Apri Bullet IPTV sul Mi Box. Se non mostra un codice QR, scegli Impostazioni, poi “Abbina un telefono o un Mac”.", "Open Bullet IPTV op de Mi Box. Zie je geen QR-code, kies dan Instellingen en “Telefoon of Mac koppelen”.", "Abra o Bullet IPTV no Mi Box. Se não aparecer um código QR, escolha Ajustes e depois “Parear um celular ou um Mac”.", "Mi Box'ta Bullet IPTV uygulamasını aç. QR kod görünmüyorsa Ayarlar'dan Telefon ya da Mac eşleştir'i seç."],
+    ["Open Settings", "Einstellungen öffnen", "Abrir ajustes", "Ouvrir les réglages", "Apri impostazioni", "Open instellingen", "Abrir ajustes", "Ayarları aç"],
     ["Opening", "Wird geöffnet", "Abriendo", "Ouverture", "Apertura", "Openen", "Abrindo", "Açılıyor"],
     ["Opening the list", "Die Liste wird geöffnet", "Abriendo la lista", "Ouverture de la liste", "Apertura della lista", "De lijst wordt geopend", "Abrindo a lista", "Liste açılıyor"],
     ["This request came from outside the app. Address: {0}. Cancel if you did not scan the code on the TV yourself.", "Diese Anfrage kam von außerhalb der App. Adresse: {0}. Brich ab, wenn du den Code auf dem TV nicht selbst gescannt hast.", "Esta petición viene de fuera de la app. Dirección: {0}. Cancela si no escaneaste tú el código de la TV.", "Cette demande vient de l’extérieur de l’app. Adresse : {0}. Annulez si vous n’avez pas scanné vous-même le code sur la télé.", "Questa richiesta viene da fuori dell’app. Indirizzo: {0}. Annulla se non hai scansionato tu il codice sulla TV.", "Dit verzoek kwam van buiten de app. Adres: {0}. Annuleer als je de code op de tv niet zelf hebt gescand.", "Este pedido veio de fora do app. Endereço: {0}. Cancele se não foi você que escaneou o código na TV.", "Bu istek uygulamanın dışından geldi. Adres: {0}. TV'deki kodu sen okutmadıysan vazgeç."],
